@@ -241,7 +241,7 @@ function startAttack(s, b, def) {
   else if (kind === 'whip') { b.dur = 1.2; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8.5, dur: 0.75, damage: 22, kind }); }
   else if (kind === 'pound') { b.dur = 1.6; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8, dur: 1.0, damage: 28, kind });
     for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = 9 + roll(s) * 5; hazard(s, { shape: 'circle', x: b.x + Math.sin(a) * r, z: b.z + Math.cos(a) * r, r: 2.2, dur: 1.0, damage: 10, linger: 7, kind: 'lava' }); } }
-  else if (kind === 'breath') { b.dur = 2.0; hazard(s, { shape: 'line', x: b.x, z: b.z, yaw: toward, len: 17, width: 4.4, dur: 1.0, damage: 28, kind }); }
+  else if (kind === 'breath') { b.dur = 2.0; hazard(s, { shape: 'line', x: b.x, z: b.z, yaw: toward, len: 17, width: 4.4, dur: 0.8, damage: 28, kind }); }
 }
 
 function updateBoss(s, dt) {
