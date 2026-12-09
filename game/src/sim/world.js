@@ -214,10 +214,10 @@ export function sites(seed) {
   const rand = rng(seed + 9001), list = [], lairs = predators(seed);
   const clear = (x, z, gap) => standable(seed, x, z, 2.5) && Math.hypot(x - POD.x, z - POD.z) > 12 && Math.hypot(x, z) > 25
     && !list.some((s) => Math.hypot(s.x - x, s.z - z) < gap) && !lairs.some((l) => Math.hypot(l.lairX - x, l.lairZ - z) < 18)
-    && !rocks(seed).some((k) => k.radius && Math.hypot(k.x - x, k.z - z) < k.radius + 3);
+    && !rocks(seed).some((k) => (k.radius || gap === 30) && Math.hypot(k.x - x, k.z - z) < (gap === 30 ? 16 + (k.radius || 1) : k.radius + 3));   // the altar gets an open arena for its fight
   for (const [type, def] of Object.entries(SITE_TYPES)) {
     for (let i = 0; i < def.count; i++) {
-      for (let tries = 0; tries < 60; tries++) {
+      for (let tries = 0; tries < (type === 'altar' ? 400 : 60); tries++) {
         const far = type === 'altar', a = rand() * Math.PI * 2, r = far ? 150 + rand() * 40 : 30 + Math.sqrt(rand()) * (PLAY_RADIUS - 45);
         const x = Math.cos(a) * r, z = Math.sin(a) * r;
         if (!clear(x, z, far ? 30 : 24)) continue;
