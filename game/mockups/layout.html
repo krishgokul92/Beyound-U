@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Beyound-U layout mockup</title>
+<style>
+  /* A mockup of the proposed screen layout over a real game frame. Not part of the game build. */
+  :root { --panel: rgba(22, 26, 34, 0.82); --line: rgba(255, 255, 255, 0.10); --text: #f1e9dc; --dim: #b9b3a8;
+    --cyan: #3bf3fa; --green: #3fe08a; --blue: #4aa8ff; --red: #ff5a6a; --amber: #ffb53a; --gap: 14px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10141c url(./bg.jpg) center / cover no-repeat; color: var(--text);
+    font: 600 14px/1.2 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  kbd { background: var(--amber); color: #1a1d24; border-radius: 4px; padding: 0 5px; font: inherit; font-size: 12px; font-weight: 700; }
+
+  /* left column: one compact status panel, the goals right under it */
+  .left { position: absolute; left: var(--gap); top: var(--gap); width: 212px; display: grid; gap: 8px; }
+  .status { padding: 8px 10px 9px; display: grid; gap: 5px; }
+  .role { display: flex; align-items: center; gap: 6px; color: var(--amber); font-size: 13px; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+  .role img { width: 18px; height: 18px; }
+  .vital { display: grid; grid-template-columns: 16px 1fr 34px; gap: 8px; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .vital svg { width: 15px; height: 15px; fill: var(--c); }
+  .vital .bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+  .vital .bar i { display: block; height: 100%; width: var(--v); background: var(--c); border-radius: 4px; }
+  .vital span { text-align: right; }
+  .goals { padding: 7px 10px; display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
+  .goals h5 { margin: 0 0 1px; font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
+  .goals div { display: flex; gap: 6px; align-items: center; } .goals b { width: 11px; height: 11px; border: 2px solid var(--dim); border-radius: 3px; flex: none; }
+  .goals .now { color: var(--amber); } .goals .now b { border-color: var(--amber); } .goals em { color: var(--dim); font-style: normal; margin-left: auto; }
+
+  /* vitals: four ring gauges in a row, icon inside, percentage under; a low one turns red and pulses */
+  .vitals { position: absolute; left: var(--gap); top: var(--gap); display: flex; gap: 8px; }
+  .gauge { position: relative; width: 48px; height: 62px; display: grid; justify-items: center; }
+  .gauge .ring { width: 48px; height: 48px; transform: rotate(-90deg); }
+  .gauge .bg { fill: rgba(22, 26, 34, .82); stroke: rgba(255, 255, 255, .16); stroke-width: 5; }
+  .gauge .fg { fill: none; stroke: var(--c); stroke-width: 5; stroke-linecap: round; }
+  .gauge .ic { position: absolute; top: 13px; width: 22px; height: 22px; fill: var(--c); }
+  .gauge span { font-size: 11px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; margin-top: -2px; }
+  .gauge.low { --c: #ff5a6a; animation: beat 1s infinite; } .gauge.low span { color: #ff9aa5; }
+  @keyframes beat { 50% { transform: scale(1.08); } }
+  /* the other style: icons only, a tile that fills up from the bottom; the number shows only when it gets low */
+  body.icons .gauge { width: 40px; height: 40px; border-radius: 10px; overflow: hidden; background: rgba(22, 26, 34, .82); border: 1px solid var(--line); }
+  body.icons .gauge::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--v) * 1%); background: var(--c); opacity: .28; }
+  body.icons .gauge .ring { display: none; } body.icons .gauge .ic { top: 9px; width: 22px; height: 22px; }
+  body.icons .gauge span { display: none; } body.icons .gauge.low span { display: block; position: absolute; bottom: -16px; font-size: 11px; }
+  body.icons .gauge.low { overflow: visible; border-color: var(--red); }
+
+  /* goals: back at the bottom left, compact, never wider than the space beside the hotbar */
+  .goals { position: absolute; left: var(--gap); bottom: var(--gap); width: min(230px, calc((100vw - 497px) / 2 - 2 * var(--gap)));
+    padding: 6px 9px 7px; display: grid; gap: 3px; font-size: 12px; font-weight: 500; }
+  .goals .head { display: flex; align-items: center; gap: 5px; color: var(--amber); font-size: 12px; font-weight: 600; padding-bottom: 3px; border-bottom: 1px solid var(--line); margin-bottom: 1px; }
+  .goals .head img { width: 16px; height: 16px; } .goals h5 { margin: 0 0 0 auto; font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
+  .goals div { display: flex; gap: 6px; align-items: center; min-width: 0; } .goals b { width: 10px; height: 10px; border: 2px solid var(--dim); border-radius: 3px; flex: none; }
+  .goals p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .goals .now { color: var(--amber); } .goals .now b { border-color: var(--amber); } .goals em { color: var(--dim); font-style: normal; margin-left: auto; padding-left: 6px; }
+  @media (max-width: 1000px) { .goals div:not(.now):not(.head) { display: none; } }   /* very narrow: only the current goal */
+
+  /* top centre: the guide, kept between the two columns */
+  .guide { position: absolute; top: var(--gap); left: 50%; transform: translateX(-50%); width: min(520px, calc(100vw - 2 * 222px - 4 * var(--gap)));
+    display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-left: 5px solid var(--cyan); }
+  .guide svg { width: 22px; height: 22px; fill: var(--amber); flex: none; transform: rotate(-0.3rad); }
+  .guide b { display: block; font-size: 14px; } .guide b::before { content: 'Goal: '; color: var(--amber); }
+  .guide span { display: block; color: var(--dim); font-weight: 500; font-size: 12px; margin-top: 2px; }
+  .guide em { font-style: normal; color: var(--amber); font-size: 12px; white-space: nowrap; margin-left: auto; }
+
+  /* right column: one info strip above the map, two small chips under it, all the map's width */
+  .right { position: absolute; right: var(--gap); top: var(--gap); width: 170px; display: grid; gap: 6px; justify-items: center; }
+  .strip { width: 100%; padding: 5px 8px; text-align: center; font-size: 12px; }
+  .strip small { color: var(--dim); font-weight: 500; }
+  .map { position: relative; width: 160px; height: 160px; border-radius: 50%; border: 4px solid rgba(241, 233, 220, .9);
+    background: radial-gradient(circle at 42% 38%, #f4a05e 0, #e9873f 45%, #d96f2c 100%); overflow: visible; }
+  .map i { position: absolute; width: 6px; height: 6px; border-radius: 50%; }
+  .map .me { left: 50%; top: 50%; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 16px solid #fff; transform: translate(-50%, -60%); border-radius: 0; }
+  .map .n { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; background: #161a22; display: grid; place-content: center; font-size: 13px; }
+  .pin { position: absolute; display: flex; align-items: center; gap: 4px; transform: translate(-50%, -50%); }
+  .pin u { width: 24px; height: 24px; border-radius: 50%; display: grid; place-content: center; border: 2px solid #161a22; text-decoration: none; }
+  .pin u img { width: 16px; height: 16px; }
+  .pin span { background: rgba(22, 26, 34, .9); border-radius: 5px; padding: 1px 5px; font-size: 11px; white-space: nowrap; }
+  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; }
+  .chip { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 6px; font-size: 12px; }
+  .chip img { width: 16px; height: 16px; } .chip.temp { color: #ffd28a; } .chip.money { color: var(--amber); }
+
+  /* bottom: prompt over the hotbar, buttons and messages on the right, bottom-left left free for the phone's stick */
+  .hotbar { position: absolute; left: 50%; bottom: var(--gap); transform: translateX(-50%); display: flex; gap: 7px; }
+  .slot { width: 56px; height: 56px; position: relative; display: grid; place-content: center; border-radius: 10px; }
+  .slot img { width: 40px; height: 40px; } .slot .k { position: absolute; left: 5px; top: 3px; font-size: 10px; color: var(--dim); }
+  .slot .n { position: absolute; right: 5px; bottom: 3px; font-size: 12px; } .slot.empty img { opacity: .4; filter: grayscale(.6); }
+  .prompt { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); padding: 7px 14px; font-size: 14px; }
+  .buttons { position: absolute; right: var(--gap); bottom: var(--gap); display: flex; gap: 10px; }
+  .round { width: 56px; height: 56px; border-radius: 50%; display: grid; place-content: center; position: relative; border: 2px solid var(--amber); background: rgba(22, 26, 34, .88); }
+  .round img { width: 34px; height: 34px; } .round b { font-size: 24px; } .round kbd { position: absolute; right: -3px; top: -5px; }
+  .round.c { border-color: var(--cyan); } .round.h { border-color: var(--line); }
+  .toast { position: absolute; right: var(--gap); bottom: 84px; padding: 6px 11px; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .toast img { width: 20px; height: 20px; }
+
+  /* narrower screens: the four buttons fold into a 2 x 2 block so the hotbar never reaches them */
+  @media (max-width: 1180px) { .buttons { display: grid; grid-template-columns: 56px 56px; gap: 8px; } .toast { bottom: 150px; } }
+
+  /* numbered notes for the review, explained in the message */
+  .note { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #ff3d7f; color: #fff; display: grid; place-content: center; font-size: 14px; font-weight: 800;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, .85); z-index: 5; }
+  .label { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+  <div class="vitals"><div class="gauge" style="--c:#3bf3fa;--v:82" title="Oxygen"><svg class="ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="82 100"/></svg><svg class="ic" viewBox="0 0 24 24"><path d="M11 3h2v7.2c1-2.6 2.6-4 4.6-4 2.6 0 3.9 3.8 3.9 8.3 0 3.6-1 5.5-3.3 5.5-2.2 0-5.2-1.6-5.2-4.6V13h-2v2.4c0 3-3 4.6-5.2 4.6C3.5 20 2.5 18.1 2.5 14.5c0-4.5 1.3-8.3 3.9-8.3 2 0 3.6 1.4 4.6 4z"/></svg><span>82%</span></div><div class="gauge" style="--c:#3fe08a;--v:96" title="Food"><svg class="ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="96 100"/></svg><svg class="ic" viewBox="0 0 24 24"><path d="M7 2v8a2 2 0 0 0 1.5 1.9V22h2V11.9A2 2 0 0 0 12 10V2h-1.5v6h-1V2h-1v6h-1V2zm9 0c-1.7 0-3 2.2-3 5.5 0 2.6.9 4.3 2 5V22h2V2z"/></svg><span>96%</span></div><div class="gauge low" style="--c:#4aa8ff;--v:22" title="Water"><svg class="ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="22 100"/></svg><svg class="ic" viewBox="0 0 24 24"><path d="M12 2.5C8.5 7 6 10.3 6 14a6 6 0 0 0 12 0c0-3.7-2.5-7-6-11.5z"/></svg><span>22%</span></div><div class="gauge" style="--c:#ff5a6a;--v:100" title="Health"><svg class="ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="100 100"/></svg><svg class="ic" viewBox="0 0 24 24"><path d="M12 21C6 16.5 2.5 13 2.5 8.8A5 5 0 0 1 12 6.5a5 5 0 0 1 9.5 2.3C21.5 13 18 16.5 12 21z"/></svg><span>100%</span></div></div>
+
+  <div class="panel goals">
+    <div class="head"><img src="/icons/pickaxe.png" alt=""><span>Newcomer · Lv 1</span><h5>Goals</h5></div>
+    <div class="now"><b></b><p>Harvest 3 Oxy blooms</p><em>0/3</em></div>
+    <div><b></b><p>Harvest 2 Aqua pods</p><em>0/2</em></div>
+    <div><b></b><p>Harvest 2 Ember bulbs</p><em>0/2</em></div>
+  </div>
+
+  <div class="panel guide">
+    <svg viewBox="0 0 20 20"><path d="M10 1 L18 18 L10 13 L2 18 Z"/></svg>
+    <div><b>Harvest 3 Oxy blooms (0 / 3)</b><span>Oxy blooms give you air. Walk up to one and hold <kbd>E</kbd>.</span></div>
+    <em>Oxy bloom · 16 m</em>
+  </div>
+
+  <div class="right">
+    <div class="panel strip">Nerith · Day 1 · 07:13</div>
+    <div class="map">
+      <i style="left:40%;top:30%;background:#3bf3fa"></i><i style="left:62%;top:44%;background:#3fe08a"></i><i style="left:28%;top:58%;background:#4aa8ff"></i>
+      <i style="left:70%;top:66%;background:#e23acb"></i><i style="left:52%;top:72%;background:#3bf3fa"></i><i style="left:35%;top:42%;background:#d9dde6"></i>
+      <i class="me"></i><span class="n">N</span>
+      <div class="pin" style="left:8%;top:78%"><u style="background:#ffb53a"><img src="/icons/rocket.png" alt=""></u><span>Pod 84 m</span></div>
+    </div>
+    <div class="chips"><div class="panel chip temp"><img src="/icons/temperature.png" alt="">18°C</div><div class="panel chip money"><img src="/icons/credits.png" alt="">46</div></div>
+  </div>
+
+  <div class="panel prompt"><kbd>E</kbd> Harvest Oxy bloom</div>
+  <div class="hotbar">
+    <div class="panel slot"><span class="k">1</span><img src="/icons/oxy.png" alt=""><span class="n">×2</span></div>
+    <div class="panel slot"><span class="k">2</span><img src="/icons/food.png" alt=""><span class="n">×1</span></div>
+    <div class="panel slot empty"><span class="k">3</span><img src="/icons/water.png" alt=""><span class="n">×0</span></div>
+    <div class="panel slot empty"><span class="k">4</span><img src="/icons/medkit.png" alt=""><span class="n">×0</span></div>
+    <div class="panel slot"><img src="/icons/crystal.png" alt=""><span class="n">×3</span></div>
+    <div class="panel slot"><img src="/icons/ore.png" alt=""><span class="n">×2</span></div>
+    <div class="panel slot"><img src="/icons/pickaxe.png" alt=""></div>
+    <div class="panel slot empty"><span class="k">F</span><img src="/icons/blaster.png" alt=""></div>
+  </div>
+  <div class="panel toast"><img src="/icons/craft.png" alt="">Done: Craft a Pickaxe</div>
+  <div class="buttons">
+    <div class="round h"><b>?</b><kbd>H</kbd></div>
+    <div class="round"><img src="/icons/rocket.png" alt=""><kbd>B</kbd></div>
+    <div class="round c"><img src="/icons/build.png" alt=""><kbd>V</kbd></div>
+    <div class="round"><img src="/icons/craft.png" alt=""><kbd>C</kbd></div>
+  </div>
+
+  <div id="notes">
+    <span class="note" style="left:240px;top:22px">1</span>
+    <span class="note" id="n2">2</span>
+    <span class="note" style="right:190px;top:16px">3</span>
+    <span class="note" style="right:190px;top:226px">4</span>
+    <span class="note" style="right:192px;top:150px">5</span>
+    <span class="note" id="n6">6</span>
+  </div>
+  <script>
+    // place note 6 on the "back to pod" button, wherever the buttons end up
+    const b = document.querySelectorAll('.round')[1].getBoundingClientRect(), n6 = document.getElementById('n6');
+    n6.style.left = b.left + 14 + 'px'; n6.style.top = b.top - 34 + 'px';
+    const g = document.querySelector('.goals').getBoundingClientRect(), n2 = document.getElementById('n2');
+    n2.style.left = g.right + 6 + 'px'; n2.style.top = g.top - 4 + 'px';
+    if (location.search.includes('icons')) document.body.classList.add('icons');
+    if (location.search.includes('clean')) document.getElementById('notes').remove();
+  </script>
+</body>
+</html>

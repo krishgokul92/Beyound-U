@@ -1,0 +1,92 @@
+// The guide: at any moment, the one thing the player most needs to know, how to deal with it, and where to go.
+// Pure game logic (no drawing), so it can be tested.
+import { envOf, lavaAt, POD } from './world.js';
+import { ITEMS, HUNTERS, held, itemsFor, localName, nearestOf, openObjectives, goalText, sheltered, warmed, isNight, dayPhase, chargeMax } from './sim.js';
+import { talkTarget, CAPTURE_TIME } from './society.js';
+
+const an = (name) => (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
+const KEY = { air: '1', food: '2', water: '3', heal: '4' };
+const VITAL = [['o2', 'air', 'Oxygen'], ['water', 'water', 'Water'], ['food', 'food', 'Food']];
+const carried = (s, cls) => itemsFor(s, cls).find((k) => s.player.inventory[k] > 0 && ITEMS[k].restores);
+const home = (s) => s.buildings.find((b) => b.type === 'shelter' && (b.doneAt || 0) <= s.clock);
+const toHome = (s) => { const h = home(s); return h ? { x: h.x, z: h.z, label: 'Your shelter' } : null; };
+
+/**
+ * What to tell the player now. level: 'danger' (act now), 'warn' (soon), 'tip' (a better way), 'goal' (what to do next), 'intro'.
+ * Returns { level, id, title, text, target: {x, z, label} | null }. id stays the same while the advice is about the same thing.
+ */
+/** Where home is: your shelter if you have one, otherwise the pod you landed in. */
+export const homeTarget = (s) => toHome(s) || (s.planet === 0 ? { x: POD.x, z: POD.z, label: 'Landing pod' } : (() => { const r = s.buildings.find((b) => b.type === 'rocket'); return r ? { x: r.x, z: r.z, label: 'Your rocket' } : { x: 0, z: 0, label: 'Landing site' }; })());
+
+export function advise(s, opts = {}) {
+  const p = s.player, env = envOf(s.seed);
+  if (p.dead > 0) return null;
+
+  // ---- danger: something will kill you soon
+  if (lavaAt(s.seed, p.x, p.z) && !p.driving) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
+  const hunter = s.predators.find((c) => c.state === 'chase' || c.state === 'attack' || c.state === 'spit' || c.state === 'emerge');
+  if (hunter && Math.hypot(hunter.x - p.x, hunter.z - p.z) < 30) {
+    const name = HUNTERS[hunter.kind].name, armed = p.tools.blaster && p.charge >= 1;
+    const how = hunter.kind === 'spitter' ? 'Watch for the red ring and step out of it before the fire lands.' : armed ? 'Press F to fire your blaster; keep moving between shots.' : 'Run, or get to a shelter: it will not follow you in.';
+    return { level: 'danger', id: 'hunter', title: `A ${name.toLowerCase()} is attacking you`, text: armed && hunter.kind === 'spitter' ? how + ' Press F to shoot back.' : how, target: armed ? null : toHome(s) };
+  }
+  for (const [stat, cls, label] of VITAL) {
+    if (p[stat] >= 25) continue;
+    const item = carried(s, cls);
+    if (item) return { level: 'danger', id: 'low-' + cls, title: `${label} is running out (${Math.round(p[stat])}%)`, text: `Press ${KEY[cls]} to use your ${ITEMS[item].name}.`, target: null };
+    if (cls === 'air' && home(s)) return { level: 'danger', id: 'low-air', title: `Oxygen is running out (${Math.round(p.o2)}%)`, text: 'Get to your shelter: its air refills you. Or harvest any glowing air plant on the way.', target: toHome(s) };
+    return { level: 'danger', id: 'low-' + cls, title: `${label} is running out (${Math.round(p[stat])}%)`, text: `Find ${an(localName(s, cls))} and hold E beside it, then press ${KEY[cls]} to use it.`, target: nearestOf(s, cls) };
+  }
+  if (p.health < 30) {
+    const kit = carried(s, 'heal');
+    return { level: 'danger', id: 'low-health', title: `Health is low (${Math.round(p.health)}%)`,
+      text: kit ? `Press 4 to use your ${ITEMS[kit].name}.` : home(s) ? 'Rest in your shelter to heal fast, and keep air, water and food above a third.' : 'Keep air, water and food above a third and you heal slowly. A Medkit (C) heals at once.', target: kit ? null : toHome(s) };
+  }
+  if (s.weather.storm && env.hazard === 'blizzard' && !sheltered(s) && !p.tools.thermal && !warmed(s) && !p.driving) {
+    const herd = s.creatures.reduce((b, c) => (!b || Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? c : b), null);
+    return { level: 'danger', id: 'blizzard', title: 'Blizzard: you are freezing', text: 'Get into a shelter or your rover, or stand right among the woolbacks: their warmth protects you.', target: toHome(s) || (herd && { x: herd.x, z: herd.z, label: 'Woolbacks' }) };
+  }
+  if (s.weather.storm && env.hazard === 'lava') return { level: 'warn', id: 'eruption', title: 'Eruption: embers are falling', text: 'Keep moving and step out of any red ring on the ground. A shelter keeps you safe.', target: toHome(s) };
+  if (s.weather.storm && env.hazard === 'spores' && !sheltered(s)) return { level: 'warn', id: 'spores', title: 'Night spores: your air runs out fast', text: 'Carry spare air plants, or wait for dawn in your shelter.', target: toHome(s) };
+
+  const attack = s.raids.find((r) => r.to === 'player');
+  if (attack) return { level: 'danger', id: 'raid', title: `${s.colonies[attack.from].raider ? 'Raiders are' : s.colonies[attack.from].name + ' is'} attacking your shelter`, text: 'Get back and drive them off (F), or they take part of your storage.', target: toHome(s) };
+  const taking = s.colonies.find((c) => c.capture > 0);
+  if (taking) return { level: 'warn', id: 'capture', title: `Taking ${taking.name}: ${Math.ceil(CAPTURE_TIME - taking.capture)} s`, text: 'Hold their land with nobody of theirs left standing and they surrender.', target: { x: taking.x, z: taking.z, label: taking.name } };
+
+  // ---- warnings: fix this soon
+  for (const [stat, cls, label] of VITAL) {
+    if (p[stat] >= 45) continue;
+    const item = carried(s, cls);
+    return { level: 'warn', id: 'mid-' + cls, title: `${label} ${Math.round(p[stat])}%`,
+      text: item ? `Press ${KEY[cls]} to use your ${ITEMS[item].name}.` : `Collect ${an(localName(s, cls))} (hold E beside it) before it runs low.`, target: item ? null : nearestOf(s, cls) };
+  }
+  const phase = dayPhase(s);
+  if (phase > 0.7 && phase < 0.77 && !home(s) && env.hunter.kind === 'stalker')
+    return { level: 'warn', id: 'dusk', title: 'Night is coming', text: 'Stalkers roam further after dark and see you from twice as far. Stay in the open where you can see them coming.', target: null };
+  if (p.tools.blaster && p.charge < 1 && s.predators.some((c) => c.state === 'chase')) return { level: 'warn', id: 'charge', title: 'Your blaster is empty', text: `It refills by itself (${chargeMax(s)} shots). Get some distance first.`, target: null };
+
+  // ---- asked to go home (B)
+  if (opts.home) return { level: 'home', id: 'home', title: 'Back to base', text: 'Follow the arrow and the light. Press B again to stop.', target: homeTarget(s) };
+
+  // ---- the first steps
+  if (s.stats.distance < 6 && s.played < 120)
+    return { level: 'intro', id: 'move', title: `Welcome to ${s.planets[s.planet].name}`, text: 'Move with W A S D (or the left stick). Drag with the mouse to look around. H shows all controls.', target: null };
+
+  // ---- what to do next
+  const who = talkTarget(s);
+  if (who && who.kind === 'settler') return { level: 'tip', id: 'settler', title: `${who.name} wants a home`, text: 'Press T to talk, and invite them if you have a shelter with room.', target: null };
+  const goal = openObjectives(s)[0];
+  if (!goal) return { level: 'goal', id: 'free', title: 'Your planet, your rules', text: 'Explore, grow your colony, trade or fight. H shows all controls.', target: null };
+  const value = Math.min(goal.goal, goal.value(s));
+  return { level: 'goal', id: 'goal-' + goal.id, title: goalText(s, goal) + (goal.goal > 1 ? ` (${value.toLocaleString()} / ${goal.goal.toLocaleString()})` : ''),
+    text: goal.hint ? goal.hint(s) : '', target: goal.where ? goal.where(s) : null };
+}
+
+/** Every control, for the help screen. */
+export const CONTROLS = [
+  ['W A S D', 'Move (hold Shift to walk)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building'],
+  ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster'], ['T', 'Talk, trade, star map at your rocket'],
+  ['R', 'Get in or out of the rover'], ['V', 'Colony view'], ['M', 'Big map'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
+];
+export { isNight };

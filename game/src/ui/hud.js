@@ -1,0 +1,550 @@
+// The on-screen display, built to docs/visual-gdd/VISUAL_GDD.md sections 1, 2 and 4. Plain HTML over the 3D view.
+import { BUILD_TIME, BUILDINGS, ready, buildLeft, ITEMS, TOOLS, RECIPES, BLASTER, HUNTERS, CLASS_NAME, isClass, held, itemsFor, chargeMax, recipeName, craftCheck, sheltered, nearRover, harvestTime, dayPhase, temperature, nodeReady, openObjectives, goalText, DAY_LENGTH } from '../sim/sim.js';
+import { heightAt, REGION_HALF, kindOf, KINDS, envOf, nodeDef, lavaAt, LAVA_LEVEL } from '../sim/world.js';
+import { PALETTES } from '../render/palette.js';
+import { advise, homeTarget, CONTROLS } from '../sim/guide.js';
+import { POD } from '../sim/world.js';
+import { travelCost, travelProblem, planetNow } from '../sim/sim.js';
+import { talkTarget, priceFor, PRICES, ALLY_AT, GIFT, FEUD, PACT, forSale, tradable, roomForSettler, shielded, protectedFromRaids, defenceStrength, PROTECTION, RAID_STRENGTH, SHIELD_COST, SHIELD_TIME, GUARD, guardsOf, guardRoom, canAfford } from '../sim/society.js';
+import { fbm } from '../sim/noise.js';
+
+const svg = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="currentColor" ${extra}>${d}</svg>`;
+const SYMBOL = {
+  o2: svg('<path d="M11 3h2v7.2c1-2.6 2.6-4 4.6-4 2.6 0 3.9 3.8 3.9 8.3 0 3.6-1 5.5-3.3 5.5-2.2 0-5.2-1.6-5.2-4.6V13h-2v2.4c0 3-3 4.6-5.2 4.6C3.500 20 2.500 18.100 2.500 14.500c0-4.500 1.300-8.300 3.900-8.300 2 0 3.600 1.400 4.600 4z"/>'),
+  food: svg('<path d="M7 2v8a2 2 0 0 0 1.5 1.900V22h2V11.900A2 2 0 0 0 12 10V2h-1.500v6h-1V2h-1v6h-1V2zm9 0c-1.700 0-3 2.200-3 5.500 0 2.600.900 4.300 2 5V22h2V2z"/>'),
+  water: svg('<path d="M12 2.500C8.500 7 6 10.300 6 14a6 6 0 0 0 12 0c0-3.700-2.500-7-6-11.500z"/>'),
+  health: svg('<path d="M12 21C6 16.500 2.500 13 2.500 8.800A5 5 0 0 1 12 6.500a5 5 0 0 1 9.500 2.300C21.500 13 18 16.500 12 21z"/>'),
+  temp: svg('<path d="M10 3a2 2 0 0 1 4 0v10.300a4.500 4.500 0 1 1-4 0zm1.200 4v7.400a2.700 2.700 0 1 0 1.600 0V7z"/>'),
+};
+const VITALS = [['o2', 'Oxygen', '#3bf3fa'], ['food', 'Food', '#3fe08a'], ['water', 'Water', '#4aa8ff'], ['health', 'Health', '#ff5a6a']];
+// hotbar: things you use (keys 1-4), then what you carry, then your tools
+// hotbar: what keeps you alive (keys 1-4, whichever of that kind you carry), then gems and ore, then your tools
+const SLOTS = [['air', '1'], ['food', '2'], ['water', '3'], ['heal', '4'], ['gem', ''], ['ore', ''], ['pickaxe', ''], ['blaster', 'F']];
+// Icon file for an item, tool or class. Most items have a picture named after them; a class shows this planet's own item of that class.
+const ICON_FILE = { stone: 'ore', stim: 'medkit', heal: 'medkit', capacitor: 'energy', plating: 'shield', thermal: 'temperature' };
+const classIcon = {};
+const ICON = new Proxy({}, { get: (_, key) => ICON_FILE[key] || classIcon[key] || key });
+const CLS_COLOR = { air: '#3bf3fa', food: '#3fe08a', water: '#4aa8ff', gem: '#e23acb', ore: '#d9dde6' };
+const CLS_SHAPE = { air: 'plant', food: 'plant', water: 'water', gem: 'crystal', ore: 'ore' };
+const costName = (k) => (isClass(k) ? 'any ' + CLASS_NAME[k] : (ITEMS[k]?.name || k).toLowerCase());
+
+function terrainTexture(seed) {
+  const N = 220, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N), look = PALETTES[kindOf(seed)];
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const hot = envOf(seed).hazard === 'lava';
+  const dk = rgb(look.groundDk), lt = rgb(look.groundLt), dust = rgb(look.dust), mtn = rgb(look.mtnDk);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -REGION_HALF + (i + 0.5) / N * REGION_HALF * 2, z = -REGION_HALF + (j + 0.5) / N * REGION_HALF * 2;
+    const h = heightAt(seed, x, z), k = fbm(x * 0.02, z * 0.02, seed + 11, 2);
+    let c = dk.map((v, n) => v + (lt[n] - v) * k);
+    if (fbm(x * 0.012, z * 0.012, seed + 21, 2) > 0.6) c = dust;
+    const m = Math.min(1, Math.max(0, (h - 7) / 14));
+    if (hot && h < LAVA_LEVEL) c = [255, 120, 30];
+    const o = (j * N + i) * 4;
+    for (let n = 0; n < 3; n++) img.data[o + n] = c[n] + (mtn[n] - c[n]) * m;
+    img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+export function createHud(root, state, on) {
+  for (const [key, def] of Object.entries(envOf(state.seed).nodes)) classIcon[def.cls] = ICON_FILE[key] || key;
+  root.addEventListener('error', (e) => { const img = e.target; if (img.tagName === 'IMG' && !img.dataset.fallback) { img.dataset.fallback = 1; img.src = './icons/scanner.png'; } }, true);   // a picture not drawn yet
+  const onUse = on.use;
+  root.innerHTML = `
+    <div class="vignette"></div>
+    <div class="vitals">
+      <div class="gauges">${VITALS.map(([k, name, color]) => `
+        <div class="gauge" data-k="${k}" style="--c:${color}" title="${name}"><svg class="ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="100 100"/></svg><span class="ic">${SYMBOL[k]}</span><b class="val"></b></div>`).join('')}
+      </div>
+      <div class="env">
+        <div class="thermo" title="Temperature: blue is freezing, green is comfortable, red is scorching"><span class="ic">${SYMBOL.temp}</span><div class="scale"><i></i></div><b></b></div>
+        <div class="money" id="purse" title="Credits"><img src="./icons/credits.png" alt=""><span>0</span></div>
+      </div>
+    </div>
+    <div class="topright"><div class="chip" id="clock"></div><canvas id="minimap" width="300" height="300"></canvas><div class="chip" id="weather"></div></div>
+    <div class="bottomleft"><div class="objectives"><div class="ohead"><img src="./icons/pickaxe.png" alt=""><span class="rolename"></span><h5>Goals</h5></div><div class="olist"></div></div></div>
+    <div class="tcard"><span class="label"></span><div class="bar"><i></i></div></div>
+    <div class="toasts"></div>
+    <div class="banner"></div>
+    <div class="hotbar">${SLOTS.map(([k, key]) => `<div class="slot" data-k="${k}"><span class="key">${key}</span><img src="./icons/${ICON[k]}.png" alt=""><span class="n"></span></div>`).join('')}</div>
+    <div class="round" id="craftbtn"><img src="./icons/craft.png" alt=""><kbd>C</kbd></div>
+    <div class="hpbars"></div>
+    <div class="craft"><header><img src="./icons/craft.png" alt="">Craft<button class="x">×</button></header><div class="store"><header><img src="./icons/backpack.png" alt="">Shelter storage <small>kept if you die</small></header><div class="rows"></div></div><div class="list"></div></div>
+    <div class="chip" id="battery"></div>
+    <div class="tags"></div>
+    <div class="guide"><i class="dir"><svg viewBox="0 0 20 20"><path d="M10 1 L18 18 L10 13 L2 18 Z"/></svg></i><div><b></b><span></span></div><em></em></div>
+    <div class="round" id="helpbtn"><b>?</b><kbd>H</kbd></div>
+    <div class="round" id="homebtn" title="Back to base: the guide leads you home"><img src="./icons/rocket.png" alt=""><kbd>B</kbd></div>
+    <div class="help"><header>How to play<button class="x">×</button></header><div class="body"></div></div>
+    <div class="round" id="colonybtn"><img src="./icons/build.png" alt=""><kbd>V</kbd></div>
+    <div class="colonypanel"><header><img src="./icons/build.png" alt="">Your colony<button class="x">×</button></header><div class="body"></div></div>
+    <div class="craft talk"><header><img src="./icons/trade.png" alt=""><span class="who"></span><button class="x">×</button></header><div class="body"></div></div>
+    <div class="touch" id="stick"><i></i></div>
+    <div class="touch" id="act"><img src="./icons/oxy.png" alt=""><span>Harvest</span></div>
+    <div class="touch mini" id="t-use"><img src="./icons/medkit.png" alt=""><span>Use</span></div>
+    <div class="touch mini" id="t-craft"><img src="./icons/craft.png" alt=""><span>Craft</span></div>
+    <div class="touch mini" id="t-map"><img src="./icons/map.png" alt=""><span>Map</span></div>
+    <div class="touch mini" id="t-drive"><img src="./icons/rover.png" alt=""><span>Drive</span></div>
+    <div class="touch mini" id="t-talk"><img src="./icons/trade.png" alt=""><span>Talk</span></div>
+    <div class="touch mini" id="t-fire"><img src="./icons/blaster.png" alt=""><span>Fire</span></div>`;
+  const q = (s) => root.querySelector(s);
+  const vitals = Object.fromEntries([...root.querySelectorAll('.gauge')].map((el) => [el.dataset.k, el]));
+  const needle = q('.thermo .scale i'), tval = q('.thermo b');
+  const slots = Object.fromEntries([...root.querySelectorAll('.slot')].map((el) => [el.dataset.k, el]));
+  for (const [k, el] of Object.entries(slots)) el.addEventListener('pointerdown', () => { if (['air', 'food', 'water', 'heal'].includes(k)) onUse(k); });
+  const reticle = { style: {} }, card = q('.tcard'), toasts = q('.toasts'), banner = q('.banner'), clock = q('#clock');
+  const roleEl = q('.rolename'), objEl = q('.olist'), vignette = q('.vignette');
+  const map = q('#minimap'), ctx = map.getContext('2d'), terrain = terrainTexture(state.seed);
+  const craftEl = q('.craft'), listEl = q('.craft .list'), hpEl = q('.hpbars');
+  let craftOpen = false, craftKey = '', bigMap = false;
+  const setCraft = (open) => { craftOpen = open; craftEl.classList.toggle('open', open); craftKey = ''; if (open && talkOpen) setTalk(false); };
+  q('#craftbtn').addEventListener('pointerdown', () => setCraft(!craftOpen));
+  q('#t-craft').addEventListener('pointerdown', () => setCraft(!craftOpen));
+  q('.craft .x').addEventListener('pointerdown', () => setCraft(false));
+  const toggleMap = () => { bigMap = !bigMap; map.classList.toggle('big', bigMap); };
+  q('#t-map').addEventListener('pointerdown', toggleMap);
+  q('#t-use').addEventListener('pointerdown', () => { const k = neediest(state); if (k) onUse(k); });
+  listEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-id]'); if (b && !b.disabled) { on.craft(b.dataset.id); if (b.dataset.kind === 'build') setCraft(false); } });
+  banner.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-cp]'); if (b) on.checkpoint(Number(b.dataset.cp)); });
+  /** The item that would help most right now (the phone's Use button). */
+  function neediest(s) {
+    const p = s.player, options = [['heal', p.health, 60], ['air', p.o2, 70], ['water', p.water, 70], ['food', p.food, 70]];
+    const usable = options.filter(([k, v, below]) => held(s, k) > 0 && v < below).sort((a, b) => a[1] - b[1]);
+    return usable.length ? usable[0][0] : null;
+  }
+  // ---- talking to a colony or the trader
+  const talkEl = q('.talk'), talkBody = q('.talk .body'), tagsEl = q('.tags'), purse = q('#purse span');
+  let talkOpen = false, talkKey = '';
+  const setTalk = (open) => { talkOpen = open; talkEl.classList.toggle('open', open); talkKey = ''; if (open) setCraft(false); };
+  q('.talk .x').addEventListener('pointerdown', () => setTalk(false));
+  q('#t-talk').addEventListener('pointerdown', () => setTalk(!talkOpen));
+  talkBody.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.trade) on.trade(b.dataset.trade, Number(b.dataset.n)); else if (b.dataset.act) on.politics(b.dataset.act, Number(b.dataset.id));
+    talkKey = '';
+  });
+  const STATUS = { neutral: ['Neutral', '#f1e9dc'], ally: ['Ally', '#3fe08a'], enemy: ['Enemy', '#ff5a6a'], vassal: ['Vassal: answers to you', '#3bf3fa'] };
+  function drawTalk(s) {
+    const t = talkTarget(s), p = s.player;
+    if (!t) return setTalk(false);
+    const col = t.kind === 'colony' ? s.colonies[t.id] : null;
+    const key = t.kind + (t.id ?? '') + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
+    if (key === talkKey) return;
+    talkKey = key;
+    q('.talk .who').textContent = t.name;
+    let html = '';
+    if (col) {
+      const [label, color] = STATUS[col.status];
+      html += `<div class="standing"><b style="color:${color}">${label}</b><div class="bar"><i style="width:${(col.standing + 100) / 2}%;background:${color}"></i><u style="left:${(ALLY_AT + 100) / 2}%"></u></div><em>${col.standing > 0 ? '+' : ''}${col.standing}</em></div>
+        <small>Colony level ${col.level}. An alliance needs +${ALLY_AT}: their shelters become yours and they defend you.</small>
+        <div class="acts"><button data-act="gift" data-id="${col.id}" ${p.inventory.crystal >= GIFT ? '' : 'disabled'}>Gift ${GIFT} crystal</button>
+        <button data-act="ally" data-id="${col.id}" ${col.status === 'neutral' && col.standing >= ALLY_AT ? '' : 'disabled'}>${col.status === 'ally' ? 'Allied' : 'Propose alliance'}</button>
+        <button class="war" data-act="war" data-id="${col.id}" ${col.status === 'enemy' || col.status === 'vassal' ? 'disabled' : ''}>${col.status === 'enemy' ? 'At war' : col.status === 'vassal' ? 'Yours' : 'Declare enemy'}</button></div>`;
+    }
+    if (col) {
+      const ties = s.colonies.filter((k) => k !== col && !k.raider).map((k) => { const v = s.relations[col.id][k.id]; return v <= FEUD ? `<b style="color:#ff5a6a">at war with ${k.name}</b>` : v >= PACT ? `<b style="color:#3fe08a">in a pact with ${k.name}</b>` : `${v < -15 ? 'wary of' : v > 15 ? 'friendly with' : 'indifferent to'} ${k.name}`; });
+      html += `<small>They are ${ties.join(', ')}.</small>`;
+    }
+    if (t.kind === 'rocket') html += `<small>You are on ${planetNow(s).name}, ${KINDS[planetNow(s).kind].label.toLowerCase()}. Your rocket and what you carry go with you; what you built stays and waits.</small>` + s.planets.filter((pl) => pl.id !== s.planet).map((pl) => {
+      const cost = travelCost(s, pl.id), why = travelProblem(s, pl.id), seen = (s.stats.seen || [0]).includes(pl.id);
+      return `<div class="planet"><i style="background:${PALETTES[pl.kind].ground};box-shadow:inset -7px -5px 0 ${PALETTES[pl.kind].mtnDk}"></i><div><b>${pl.name}</b> <em>${KINDS[pl.kind].label}${seen ? ' · visited' : ''}</em><small>${KINDS[pl.kind].text}</small>
+        <span class="${p.inventory.fuel >= cost.fuel ? 'have' : 'need'}"><img src="./icons/fuel.png" alt="">${p.inventory.fuel}/${cost.fuel}</span> <span class="${p.inventory.food >= cost.food ? 'have' : 'need'}"><img src="./icons/food.png" alt="">${p.inventory.food}/${cost.food}</span> <span>${cost.days} day${cost.days > 1 ? 's' : ''}</span></div>
+        <button data-act="travel" data-id="${pl.id}" ${why ? 'disabled' : ''}>${why ? 'Not ready' : 'Launch'}</button></div>`; }).join('');
+    else if (t.kind === 'settler') html += `<small>${t.name} is looking for a home. A settler lives at your shelter, gathers by day and puts what they find in your storage. Each finished shelter houses two. If you do not take them in, they will join another colony.</small>
+        <div class="acts"><button data-act="invite" data-id="0" ${roomForSettler(s) ? '' : 'disabled'}>${roomForSettler(s) ? 'Invite to your colony' : 'Needs a finished shelter with room'}</button></div>`;
+    else if (col && col.status === 'enemy') html += '<small>They will not trade with an enemy. Gifts can mend it.</small>';
+    else html += [...forSale(s), ...Object.keys(ITEMS).filter((k) => tradable(k) && !forSale(s).includes(k) && p.inventory[k] > 0)].map((k) => { const local = forSale(s).includes(k), buy = priceFor(s, t, k, 'buy'), sell = priceFor(s, t, k, 'sell');
+      return `<div class="row"><img src="./icons/${ICON[k]}.png" alt=""><span>${ITEMS[k].name}</span><em>you have ${p.inventory[k]}</em><button data-trade="${k}" data-n="1" ${local && s.credits >= buy ? '' : 'disabled'}>${local ? 'Buy ' + buy : 'Not sold here'}</button><button data-trade="${k}" data-n="-1" ${p.inventory[k] ? '' : 'disabled'}>Sell ${sell}</button></div>`; }).join('');
+    talkBody.innerHTML = html;
+  }
+  function drawTags(s, view) {
+    const p = s.player;
+    let html = '';
+    const tag = (c, title, color) => {
+      if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 > 38 * 38 || c.state === 'down' || c.state === 'away') return;
+      const at = view.project(c.x, view.groundAt(c.x, c.z) + 2.05, c.z);
+      if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:${color}">${c.sayT > 0 ? `<q>${c.say}</q>` : ''}<span>${title}</span></div>`;
+    };
+    for (const c of s.colonists) { const col = s.colonies[c.colony]; tag(c, col.raider ? 'Raider' : col.player ? `${c.name} · ${c.guard ? 'guard' : 'yours'}` : `${c.name} · ${col.name}`, col.status === 'enemy' ? '#ff5a6a' : col.status === 'ally' ? '#3fe08a' : col.status === 'vassal' ? '#3bf3fa' : col.color); }
+    tag(s.trader, s.trader.name, '#ffb53a');
+    if (s.settler) tag(s.settler, `${s.settler.name} · settler`, '#ffffff');
+    for (const b of s.rover ? [...s.buildings, s.rover] : s.buildings) {            // what is still being built, and how long is left
+      if (ready(s, b)) continue;
+      const left = buildLeft(s, b), at = view.project(b.x, view.groundAt(b.x, b.z) + (b.type === 'shelter' ? 4.2 : 2.4), b.z);
+      if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:#3bf3fa"><span>Building ${b.type ? BUILDINGS[b.type].name : 'Rover'} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</span></div>`;
+    }
+    if (html !== tagsEl.innerHTML) tagsEl.innerHTML = html;
+  }
+
+  // ---- the colony view's panel: people, defence, shield, and building by pointing at the ground
+  const colEl = q('.colonypanel'), colBody = q('.colonypanel .body');
+  let colKey = '';
+  q('#colonybtn').addEventListener('pointerdown', () => on.colony());
+  q('.colonypanel .x').addEventListener('pointerdown', () => on.colony());
+  colBody.addEventListener('change', (e) => {
+    const sel = e.target.closest('select[data-guard]'); if (!sel) return;
+    const [kind, arg] = sel.value.split(':');
+    if (kind === 'hold') { on.pickSpot((spot) => on.guardOrder(Number(sel.dataset.guard), 'hold', spot)); toast('Click the ground where the guard should stand'); }
+    else on.guardOrder(Number(sel.dataset.guard), kind, arg === undefined ? undefined : Number(arg));
+    colKey = '';
+  });
+  colBody.addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.id) on.craft(b.dataset.id); else if (b.dataset.act === 'shield') on.shield(); else if (b.dataset.act === 'train') on.train(); else if (b.dataset.order) on.orders(b.dataset.order, Number(b.dataset.col)); colKey = ''; });
+  const hours = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.floor(sec % 3600 / 60)} min` : `${Math.ceil(sec / 60)} min`);
+  const JOB = { hold: 'Holding a spot', defend: 'Defending home', patrol: 'On watch', follow: 'With you', march: 'Marching', idle: 'Resting', stroll: 'Resting', out: 'Walking out', harvest: 'Gathering', home: 'Carrying home', fight: 'Fighting', flee: 'Running home', down: 'Down' };
+  function drawColony(s) {
+    const p = s.player, pc = s.colonies.find((c) => c.player), all = s.colonists.filter((c) => c.colony === pc.id), mine = all.filter((c) => !c.guard), guards = guardsOf(s);
+    const order = s.orders || { kind: 'guard' }, enemies = s.colonies.filter((c) => c.status === 'enemy' && !c.raider), training = s.training || [];
+    const homes = s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).length, gen = s.buildings.some((b) => b.type === 'shieldgen' && ready(s, b));
+    const up = shielded(s), crystals = p.inventory.crystal + s.storage.crystal, strength = defenceStrength(s);
+    const key = [homes, gen, up && Math.floor((s.shieldUntil - s.clock) / 60), Math.floor(Math.max(0, PROTECTION - s.clock) / 60), crystals, strength, all.map((c) => c.state + (c.hunger || '') + JSON.stringify(c.order || '')).join(), s.buildings.length, order.kind + (order.colony ?? ''), enemies.length, training.map((j) => Math.ceil((j.doneAt - s.clock) / 10)).join(), canAfford(s, GUARD.cost), guardRoom(s),
+      Object.values(s.storage).join(), RECIPES.map((r) => craftCheck(s, r.id).ok).join()].join('|');
+    if (key === colKey) return;
+    colKey = key;
+    const safe = s.clock < PROTECTION ? `<b class="good">New-colony protection: ${hours(PROTECTION - s.clock)} left</b>` : up ? `<b class="good">Shield up: ${hours(s.shieldUntil - s.clock)} left</b>` : '<b class="bad">No protection: raiders may come</b>';
+    const stored = Object.entries(s.storage).filter(([, n]) => n > 0).map(([k, n]) => `<span><img src="./icons/${ICON[k]}.png" alt="">${n}</span>`).join('') || '<em>empty</em>';
+    colBody.innerHTML = !homes ? '<small>Finish a shelter to found your colony. Its land reaches 22 m around it.</small>' : `
+      <div class="line">${safe}</div>
+      <div class="line">Defence <b class="${strength >= RAID_STRENGTH ? 'good' : 'bad'}">${strength} / ${RAID_STRENGTH}</b><small>needed to hold off a raid while you are away. A turret counts 2, an armed settler 1.</small></div>
+      <div class="line"><button data-act="shield" ${gen && crystals >= SHIELD_COST ? '' : 'disabled'}>${gen ? `${up ? 'Extend' : 'Raise'} shield · ${SHIELD_TIME / 3600} h · ${SHIELD_COST} crystal` : 'Shield needs a generator'}</button></div>
+      <h4>People (${mine.length} / ${homes * 2})</h4>${mine.map((c) => `<div class="row"><span>${c.name}</span><em>${JOB[c.state] || 'Busy'}</em></div>`).join('') || '<small>Nobody yet. Settlers land at the landing site about once a day.</small>'}
+      <h4>Defence force (${guards.length} / ${homes * GUARD.perShelter})</h4>
+      ${guards.map((c) => { const o = c.order ? (c.order.kind === 'attack' ? 'attack:' + c.order.colony : c.order.kind) : 'squad';
+        return `<div class="row guardrow"><span>${c.name}${c.hunger ? ' <i class="hungry">hungry</i>' : ''}</span><select data-guard="${c.id}">
+          <option value="squad" ${o === 'squad' ? 'selected' : ''}>Squad order</option><option value="guard" ${o === 'guard' ? 'selected' : ''}>Guard home</option>
+          <option value="follow" ${o === 'follow' ? 'selected' : ''}>Follow me</option><option value="hold" ${o === 'hold' ? 'selected' : ''}>${o === 'hold' ? 'Holding a spot' : 'Hold a spot (click ground)'}</option>
+          ${enemies.map((e) => `<option value="attack:${e.id}" ${o === 'attack:' + e.id ? 'selected' : ''}>Attack ${e.name}</option>`).join('')}</select><em>${JOB[c.state] || 'Fighting'}</em></div>`; }).join('')}${training.map((j) => `<div class="row"><span>Recruit</span><em>training · ${hours(Math.max(1, j.doneAt - s.clock))}</em></div>`).join('')}
+      <div class="line"><button data-act="train" ${guardRoom(s) && canAfford(s, GUARD.cost) ? '' : 'disabled'}>${guardRoom(s) ? `Train a guard · ${GUARD.time / 60} min · ${Object.entries(GUARD.cost).map(([k, n]) => `${n} ${costName(k)}`).join(', ')}` : 'Barracks full: build another shelter'}</button></div>
+      ${guards.length ? `<div class="orders"><button data-order="guard" class="${order.kind === 'guard' ? 'on' : ''}">Guard home</button><button data-order="follow" class="${order.kind === 'follow' ? 'on' : ''}">Follow me</button>${enemies.map((c) => `<button data-order="attack" data-col="${c.id}" class="war ${order.kind === 'attack' && order.colony === c.id ? 'on' : ''}">Attack ${c.name}</button>`).join('')}</div>${enemies.length ? '' : '<small>Declare a colony your enemy (talk to it) to be able to attack it.</small>'}` : ''}
+      <h4>Stored</h4><div class="stored">${stored}</div>
+      <h4>Build <small>then click the ground</small></h4><div class="acts">${RECIPES.filter((r) => r.kind === 'build').map((r) => { const c = craftCheck(s, r.id);
+        return `<button data-id="${r.id}" ${c.ok ? '' : 'disabled'} title="${r.text}"><img src="./icons/${r.icon}.png" alt="">${recipeName(r)}<i>${Object.entries(r.cost).map(([k, n]) => `${n} ${costName(k)}`).join(', ')}${c.bench ? ' · needs workbench near you' : ''}</i></button>`; }).join('')}</div>`;
+  }
+
+  // ---- the guide: one line at the top saying what matters most right now, and which way to go
+  const guideEl = q('.guide'), guideTitle = q('.guide b'), guideText = q('.guide span'), guideDist = q('.guide em'), guideDir = q('.guide .dir');
+  const helpEl = q('.help'), helpBody = q('.help .body');
+  let advice = null, guideKey = '', goingHome = false;
+  const setHome = (on) => { goingHome = on; q('#homebtn').classList.toggle('on', on); if (on) toast('Guiding you back to base', 'rocket'); };
+  q('#homebtn').addEventListener('pointerdown', () => setHome(!goingHome));
+  const keys = (t) => t.replace(/\b(Press|press|hold|Hold) (W A S D|Esc|[A-Z0-9])\b/g, '$1 <kbd>$2</kbd>').replace(/\(([A-Z])\)/g, '(<kbd>$1</kbd>)');
+  function drawGuide(s, view) {
+    advice = advise(s, { home: goingHome });
+    if (advice && advice.id === 'home' && Math.hypot(advice.target.x - s.player.x, advice.target.z - s.player.z) < 6) { setHome(false); toast(`You are back at ${advice.target.label.toLowerCase()}`, 'checkpoint'); advice = advise(s); }
+    guideEl.style.display = advice ? 'flex' : 'none';
+    if (!advice) return;
+    const key = advice.id + advice.title + advice.text;
+    if (key !== guideKey) { guideKey = key; guideEl.className = 'guide ' + advice.level; guideTitle.textContent = advice.title; guideText.innerHTML = keys(advice.text); }
+    const t = advice.target, p = s.player;
+    const d = t ? Math.hypot(t.x - p.x, t.z - p.z) : 0;
+    guideDir.style.display = guideDist.style.display = t && d > 3 ? '' : 'none';
+    if (t && d > 3) {
+      const forward = view.cam.yaw + Math.PI, bearing = Math.atan2(t.x - p.x, t.z - p.z);
+      const turn = ((forward - bearing) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;   // -π..π: never spins the long way round
+      guideDir.style.transform = `rotate(${turn.toFixed(3)}rad)`;                      // up on the arrow = straight ahead of the camera
+      guideDist.textContent = `${t.label} · ${Math.round(d)} m`;
+    }
+  }
+  function setHelp(open) {
+    helpEl.classList.toggle('open', open);
+    if (!open) return;
+    const s = state, goals = openObjectives(s).slice(0, 6);
+    advice = advice || advise(s);
+    helpBody.innerHTML = `<h4>Right now</h4><p>${advice ? `<b>${advice.title}</b><br>${keys(advice.text)}` : ''}</p>
+      <h4>Your next goals</h4>${goals.map((o, i) => `<p class="${i ? '' : 'now'}"><b>${goalText(s, o)}</b><br>${o.hint ? keys(o.hint(s)) : ''}</p>`).join('')}
+      <h4>Staying alive</h4><p>Oxygen, water and food run down all the time. Each planet has its own plants for them: look for the glowing ones, hold <kbd>E</kbd> to collect, then press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to use. If one reaches zero you start to lose health. A shelter refills your air and heals you.</p>
+      <h4>Sound</h4><div class="volumes">${[['music', 'Music'], ['ambience', 'Surroundings'], ['effects', 'Effects']].map(([k, label]) => `<label>${label}<input type="range" min="0" max="100" data-vol="${k}" value="${Math.round((on.volume?.()[k] ?? 0.7) * 100)}"></label>`).join('')}</div>
+      <h4>Controls</h4><div class="keys">${CONTROLS.map(([k, what]) => `<kbd>${k}</kbd><span>${what}</span>`).join('')}</div>`;
+  }
+  q('#helpbtn').addEventListener('pointerdown', () => setHelp(!helpEl.classList.contains('open')));
+  helpBody.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) on.setVolume?.(k, e.target.value / 100); });
+  q('.help .x').addEventListener('pointerdown', () => setHelp(false));
+
+  const storeEl = q('.craft .store'), rowsEl = q('.craft .rows'), battery = q('#battery');
+  let storeKey = '';
+  q('#t-drive').addEventListener('pointerdown', () => on.drive());
+  rowsEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-k]'); if (b && !b.disabled) on.stash(b.dataset.k, Number(b.dataset.n)); });
+  function drawStore(s) {
+    const p = s.player, safe = sheltered(s);
+    storeEl.style.display = safe ? 'block' : 'none';
+    const keys = Object.keys(s.storage), key = safe + keys.map((k) => s.storage[k] + ':' + (k in TOOLS ? +p.tools[k] : p.inventory[k])).join(',');
+    if (!safe || key === storeKey) return;
+    storeKey = key;
+    rowsEl.innerHTML = keys.map((k) => {
+      const tool = k in TOOLS, have = tool ? +p.tools[k] : p.inventory[k], kept = s.storage[k];
+      if (!have && !kept) return '';
+      return `<div class="row"><img src="./icons/${ICON[k]}.png" alt=""><span>${ITEMS[k]?.name || TOOLS[k]}</span><em>carried ${have} · stored ${kept}</em><button data-k="${k}" data-n="999" ${have ? '' : 'disabled'}>Store</button><button data-k="${k}" data-n="-999" ${kept ? '' : 'disabled'}>Take</button></div>`;
+    }).join('') || '<div class="row"><em>Nothing to store yet.</em></div>';
+  }
+  function drawCraft(s) {
+    const p = s.player;
+    drawStore(s);
+    const key = RECIPES.map((r) => { const c = craftCheck(s, r.id); return r.id + c.ok + c.bench + c.owned + Object.keys(r.cost).map((k) => Math.min(held(s, k), r.cost[k])).join(','); }).join('|');
+    if (key === craftKey) return;
+    craftKey = key;
+    listEl.innerHTML = RECIPES.map((r) => {
+      const c = craftCheck(s, r.id);
+      const cost = Object.entries(r.cost).map(([k, n]) => `<span class="${held(s, k) >= n ? 'have' : 'need'}" title="${costName(k)}"><img src="./icons/${ICON[k]}.png" alt="">${Math.min(held(s, k), n)}/${n} <u>${costName(k)}</u></span>`).join('');
+      const label = c.owned ? 'Owned' : c.bench ? 'Needs a workbench nearby' : r.kind === 'build' ? `Place · ${BUILD_TIME[r.id] / 60} min` : r.kind === 'vehicle' ? `Build · ${BUILD_TIME[r.id] / 60} min` : 'Craft';
+      return `<div class="recipe${c.ok ? ' ok' : ''}"><img class="big" src="./icons/${r.icon}.png" alt=""><div><b>${recipeName(r)}</b><small>${r.text}</small><div class="cost">${cost}</div></div><button data-id="${r.id}" data-kind="${r.kind}" ${c.ok ? '' : 'disabled'}>${label}</button></div>`;
+    }).join('');
+  }
+  let bannerTimer = 0, objKey = '', hurt = 0, awayText = '';
+  const WEATHER_TEXT = {
+    blizzard: ['Blizzard', 'You are freezing. Get to a shelter, into your rover, or among a woolback herd.', 'The blizzard has passed'],
+    spores: ['Night spores', 'The air is thick with spores: your oxygen runs down far faster until dawn. A shelter is safe.', 'Dawn: the spores have settled'],
+    eruption: ['Eruption', 'Embers are falling. Step out of the red rings, or get to a shelter.', 'The eruption is over'],
+  };
+  const weatherChip = q('#weather');
+
+  function toast(text, icon) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = (icon ? `<img src="./icons/${icon}.png" alt="">` : '') + `<span>${text}</span>`;
+    toasts.appendChild(el);
+    setTimeout(() => el.remove(), 3300);
+    while (toasts.children.length > 4) toasts.firstChild.remove();
+  }
+  function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
+
+  function handle(ev) {
+    if (ev.by !== undefined || ev.colonist !== undefined) return;       // something another colonist did
+    if (ev.type === 'raid' && ev.to === 'player') return showBanner(`${ev.band ? 'Raiders are' : ev.name + ' is'} heading for your shelter<small>Drive them off or lose part of what you stored. Guards at home and turrets help.</small>`, 6, 'red');
+    if (ev.type === 'news') toast(ev.text, /war|raid|loot|down|quarrel|enemy/.test(ev.text) ? 'war' : /deal/.test(ev.text) ? 'trade' : 'alliance');
+    else if (ev.type === 'trade') toast(`${ev.n > 0 ? 'Bought' : 'Sold'} ${Math.abs(ev.n)} ${ITEMS[ev.key].name}`, 'credits');
+    else if (ev.type === 'harvest') toast(`+${ev.amount} ${ITEMS[ev.item].name}`, ICON[ev.item]);
+    else if (ev.type === 'crafted' && ev.id === 'rover') toast(`Building started: Rover (${Math.round(BUILD_TIME.rover / 60)} min)`, 'rover');
+    else if (ev.type === 'crafted') toast(`Crafted: ${ITEMS[ev.id]?.name || TOOLS[ev.id]}`, ICON[ev.id]);
+    else if (ev.type === 'built') toast(`Building started: ${BUILDINGS[ev.id].name} (${Math.round(BUILD_TIME[ev.id] / 60)} min)`, 'build');
+    else if (ev.type === 'finished') toast(`${ev.id === 'rover' ? 'Rover' : BUILDINGS[ev.id].name} is ready`, 'build');
+    else if (ev.type === 'spotted') toast(`A ${HUNTERS[ev.kind].name.toLowerCase()} has seen you`, 'war');
+    else if (ev.type === 'emerge') toast('A burrower bursts out of the snow!', 'war');
+    else if (ev.type === 'kill') toast('Hunter driven off', 'blaster');
+    else if (ev.type === 'weather') { if (ev.on) showBanner(WEATHER_TEXT[ev.kind][0] + `<small>${WEATHER_TEXT[ev.kind][1]}</small>`, 6, 'red'); else toast(WEATHER_TEXT[ev.kind][2]); }
+    else if (ev.type === 'hurt') { hurt = 1; }
+    else if (ev.type === 'respawn') { banner.style.display = 'none'; bannerTimer = 0; }
+    else if (ev.type === 'use') { const slot = slots[ITEMS[ev.item].cls]; if (slot) { slot.classList.add('flash'); setTimeout(() => slot.classList.remove('flash'), 300); } }
+    else if (ev.type === 'checkpoint') toast('Checkpoint saved', 'checkpoint');
+    else if (ev.type === 'objective') toast(`Done: ${ev.text}`);
+    else if (ev.type === 'role') showBanner(`${ev.name} · Level ${ev.level}<small>Role earned from what you do</small>`, 3.5, 'gold');
+    else if (ev.type === 'death') {
+      const cps = state.checkpoints.map((cp, i) => `<button data-cp="${i}">${i === state.checkpoints.length - 1 ? 'Latest' : 'Earlier'} · ${Math.max(0, Math.round((state.time - cp.time) / 60))} min ago</button>`).reverse().join('');
+      showBanner(`You did not make it<small>Carried items and tools are lost. What you built stays.</small><div class="cps"><span>Wake at</span>${cps}</div>`, 9, 'red');
+    }
+    else if (ev.type === 'training') toast(`Guard training started (${GUARD.time / 60} min)`, 'shield');
+    else if (ev.type === 'conquered') showBanner('Colony taken<small>It now pays you tribute, and its land and shelters are yours to use.</small>', 6, 'gold');
+    else if (ev.type === 'landed') showBanner(`Landed on ${planetNow(state).name}<small>${KINDS[planetNow(state).kind].label}. ${KINDS[planetNow(state).kind].text}</small>`, 8, 'gold');
+    else if (ev.type === 'shield') toast('Shield raised over your colony', 'shield');
+    else if (ev.type === 'hungry') toast(`${ev.n} of your people went hungry: store food in your shelter`, 'food');
+    else if (ev.type === 'planetaway') {
+      const parts = [`${ev.days} days passed`];
+      if (ev.gathered) parts.push(`your settlers gathered ${ev.gathered} things into storage`);
+      if (ev.eaten) parts.push(`your people ate ${ev.eaten} food`);
+      const r = ev.raids;
+      if (r && r.looted) parts.push(`${r.looted} raid${r.looted > 1 ? 's' : ''} got through and took ${r.taken} items`);
+      else if (r && r.defended) parts.push(`your defences drove off ${r.defended} raid${r.defended > 1 ? 's' : ''}`);
+      else if (r && r.protectedBy) parts.push(r.protectedBy === 'shield' ? 'your shield kept raiders away' : 'new-colony protection kept raiders away');
+      awayText = parts.join('; ');
+      setTimeout(() => showBanner(`Back on ${planetNow(state).name}<small>While you were away: ${awayText}.</small>`, 9, r && r.looted ? 'red' : 'gold'), 8500);
+    }
+    else if (ev.type === 'awayraids') {
+      const parts = [];
+      if (ev.protectedBy === 'new') parts.push('new-colony protection kept raiders away');
+      if (ev.protectedBy === 'shield') parts.push('your shield turned raiders back');
+      if (ev.defended) parts.push(`your defences drove off ${ev.defended} raid${ev.defended > 1 ? 's' : ''}`);
+      if (ev.looted) parts.push(`${ev.looted} raid${ev.looted > 1 ? 's' : ''} got through and took ${ev.taken} items from storage`);
+      if (parts.length) { awayText = parts.join('; '); showBanner(`Welcome back<small>While you were away: ${awayText}.</small>`, 9, ev.looted ? 'red' : 'gold'); }
+    }
+    else if (ev.type === 'away' && !awayText) showBanner(`Welcome back<small>The planet kept turning for ${Math.round(ev.seconds / 60)} minutes.</small>`, 5);
+  }
+
+  function update(s, target, view, dt, placing, colony) {
+    root.classList.toggle('incolony', !!colony);
+    if (colony) drawColony(s);
+    const p = s.player;
+    for (const [k] of VITALS) {
+      const el = vitals[k], v = Math.round(p[k]);
+      if (el.dataset.v === String(v)) continue;
+      el.dataset.v = v;
+      el.querySelector('.val').textContent = v + '%';
+      el.querySelector('.fg').setAttribute('stroke-dasharray', `${Math.max(0.01, v)} 100`);
+      el.classList.toggle('low', v < 25);
+    }
+    // temperature: a needle on a cold-to-hot scale; the value turns blue when freezing and red when scorching
+    const temp = Math.round(temperature(s));
+    needle.style.left = Math.min(100, Math.max(0, (temp + 30) / 75 * 100)) + '%';
+    tval.textContent = temp + '°C';
+    tval.className = temp < 0 ? 'cold' : temp > 34 ? 'hot' : '';
+    for (const k of Object.keys(slots)) {
+      const tool = k in TOOLS, n = slots[k].querySelector('.n'), count = tool ? 0 : held(s, k);
+      n.textContent = tool ? (k === 'blaster' && p.tools.blaster ? Math.floor(p.charge) + '/' + chargeMax(s) : '') : '×' + count;
+      slots[k].classList.toggle('empty', tool ? !p.tools[k] : count === 0);
+      slots[k].classList.toggle('tool', tool && p.tools[k]);
+      if (!tool) {                                           // show the item of this kind you actually carry
+        const best = itemsFor(s, k).find((item) => p.inventory[item] > 0), file = best ? ICON[best] : ICON[k], img = slots[k].querySelector('img');
+        if (img.dataset.file !== file) { img.dataset.file = file; delete img.dataset.fallback; img.src = `./icons/${file}.png`; slots[k].title = best ? ITEMS[best].name : CLASS_NAME[k]; }
+      }
+    }
+    const hazard = envOf(s.seed).hazard, inLava = lavaAt(s.seed, p.x, p.z) && !p.driving;
+    const warn = inLava ? 'You are standing in lava!' : s.weather.storm ? WEATHER_TEXT[hazard === 'lava' ? 'eruption' : hazard][0] : '';
+    weatherChip.style.display = warn ? 'block' : 'none'; if (warn) weatherChip.textContent = warn;
+    if (craftOpen) drawCraft(s);
+    if (talkOpen) drawTalk(s);
+    drawTags(s, view);
+    purse.textContent = s.credits;
+    const who = talkTarget(s);
+    root.classList.toggle('cantalk', !!who);
+    root.classList.toggle('armed', p.tools.blaster && !p.driving);
+    root.classList.toggle('rover', p.driving || nearRover(s));
+    battery.style.display = p.driving ? 'block' : 'none';
+    if (p.driving) { battery.textContent = `Rover battery ${Math.round(s.rover.battery)}%  ·  R to get out`; battery.classList.toggle('low', s.rover.battery < 15); }
+    const safe = sheltered(s);
+    const mins = Math.floor(dayPhase(s) * 24 * 60);
+    clock.textContent = `${planetNow(s).name} · Day ${1 + Math.floor(s.time / DAY_LENGTH)} - ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}` + (safe ? '  ·  Sheltered' : '');
+    clock.classList.toggle('safe', safe);
+    const open = openObjectives(s).slice(0, 3), key = s.role.name + s.role.level + open.map((o) => o.id + goalText(s, o) + Math.min(o.goal, o.value(s))).join('|');
+    if (key !== objKey) {
+      objKey = key;
+      roleEl.textContent = `${s.role.name} · Lv ${s.role.level}`;
+      objEl.innerHTML = open.map((o, i) => `<div class="${i ? '' : 'now'}"><b></b><p>${goalText(s, o)}</p><em>${Math.min(o.goal, o.value(s)).toLocaleString()}/${o.goal.toLocaleString()}</em></div>`).join('') || '<div><b class="done"></b>All first objectives done</div>';
+    }
+    // low oxygen: the screen edge reddens (GDD section 5)
+    hurt = Math.max(0, hurt - dt * 2.2);
+    const danger = p.dead > 0 ? 1 : Math.max(hurt, (15 - p.o2) / 15, (20 - p.health) / 20);
+    vignette.style.opacity = danger > 0 ? (0.35 + 0.65 * danger) * (0.8 + 0.2 * Math.sin(performance.now() / 180)) : 0;
+
+    // health bars over stalkers that are hunting or hurt
+    let bars = '';
+    for (const c of s.predators) {
+      const full = HUNTERS[c.kind].hp;
+      if (c.state === 'dead' || c.state === 'gone' || c.state === 'buried' || (c.hp >= full && c.state !== 'chase' && c.state !== 'attack' && c.state !== 'spit')) continue;
+      const at = view.project(c.x, view.groundAt(c.x, c.z) + 1.5 * c.scale, c.z);
+      if (at.visible) bars += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px"><i style="width:${Math.max(0, c.hp / full * 100)}%"></i></div>`;
+    }
+    if (bars !== hpEl.innerHTML) hpEl.innerHTML = bars;
+
+    if (placing) {
+      reticle.style.display = 'none'; card.style.display = 'block'; card.classList.add('fixed'); card.style.left = card.style.top = '';
+      card.querySelector('.label').innerHTML = placing.problem ? `<span class="bad">${placing.spot.x > 1e5 ? 'Point at the ground' : placing.problem}</span> · <kbd>Esc</kbd> Cancel` : `<kbd>${placing.byPointer ? 'Click' : 'E'}</kbd> Place ${placing.name} · <kbd>Esc</kbd> Cancel`;
+      card.querySelector('i').style.width = '0%';
+    } else if (who && !target && !talkOpen) {
+      reticle.style.display = 'none'; card.style.display = 'block'; card.classList.add('fixed'); card.style.left = card.style.top = '';
+      card.querySelector('.label').innerHTML = `<kbd>T</kbd> Talk to ${who.who || who.name}`; card.querySelector('i').style.width = '0%';
+    } else if (nearRover(s) && !target && p.dead <= 0) {
+      reticle.style.display = 'none'; card.style.display = 'block'; card.classList.add('fixed'); card.style.left = card.style.top = '';
+      card.querySelector('.label').innerHTML = '<kbd>R</kbd> Drive the rover'; card.querySelector('i').style.width = '0%';
+    } else if (target && p.dead <= 0 && !p.driving) {
+      const prog = p.harvest ? p.harvest.progress : 0;
+      card.style.display = 'block'; card.classList.add('fixed'); card.style.left = card.style.top = '';
+      const def = nodeDef(s.seed, target.type), verb = def.mined ? 'Mine' : 'Harvest', slow = def.slow && !p.tools.pickaxe ? ' <small>(slow by hand)</small>' : '';
+      card.querySelector('.label').innerHTML = prog > 0 ? `${verb === 'Mine' ? 'Mining' : 'Harvesting'} ${ITEMS[target.type].name}…` : `<kbd>E</kbd> ${verb} ${ITEMS[target.type].name}${slow}`;
+      card.querySelector('i').style.width = Math.min(100, prog * 100) + '%';
+    } else { reticle.style.display = 'none'; card.style.display = 'none'; }
+    if (bannerTimer > 0 && (bannerTimer -= dt) <= 0) banner.style.display = 'none';
+    drawGuide(s, view);
+    drawMap(s, view.cam.yaw);
+  }
+
+  // ---- minimap: terrain colour, a shape per kind of marker, N on the rim, up = where the camera looks
+  const SHAPES = {
+    plant() { ctx.beginPath(); ctx.arc(0, 0, 3.4, 0, 6.3); ctx.fill(); },
+    ore() { ctx.beginPath(); ctx.moveTo(-5, 4); ctx.lineTo(-3, -4); ctx.lineTo(3, -5); ctx.lineTo(6, 1); ctx.lineTo(2, 5); ctx.closePath(); ctx.fill(); },
+    threat() { ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(8, 7); ctx.lineTo(-8, 7); ctx.closePath(); ctx.fill(); },
+    home() { ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(10, -1); ctx.lineTo(7, -1); ctx.lineTo(7, 8); ctx.lineTo(-7, 8); ctx.lineTo(-7, -1); ctx.lineTo(-10, -1); ctx.closePath(); ctx.fill(); },
+    rover() { ctx.fillRect(-7, -4, 14, 7); for (const dx of [-5, 0, 5]) { ctx.beginPath(); ctx.arc(dx, 5, 2.6, 0, 6.3); ctx.fill(); } },
+    pod() { ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, -2); ctx.lineTo(6, 5); ctx.lineTo(9, 9); ctx.lineTo(-9, 9); ctx.lineTo(-6, 5); ctx.lineTo(-6, -2); ctx.closePath(); ctx.fill(); },
+    person() { ctx.beginPath(); ctx.arc(0, -4, 3.2, 0, 6.3); ctx.fill(); ctx.fillRect(-3.5, 0, 7, 7); },
+    bench() { ctx.fillRect(-7, -4, 14, 5); ctx.fillRect(-6, 1, 3, 6); ctx.fillRect(3, 1, 3, 6); },
+    water() { ctx.beginPath(); ctx.moveTo(0, -7); ctx.bezierCurveTo(6, 0, 5, 6, 0, 6); ctx.bezierCurveTo(-5, 6, -6, 0, 0, -7); ctx.fill(); },
+    crystal() { ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 0); ctx.lineTo(0, 7); ctx.lineTo(-5, 0); ctx.closePath(); ctx.fill(); },
+    creature() { ctx.beginPath(); ctx.arc(0, 2.5, 4.2, 0, 6.3); ctx.fill(); for (const dx of [-5, 0, 5]) { ctx.beginPath(); ctx.arc(dx, -3.5 - (dx === 0 ? 1.5 : 0), 2, 0, 6.3); ctx.fill(); } },
+    flag() { ctx.fillRect(-4, -8, 2, 16); ctx.beginPath(); ctx.moveTo(-2, -8); ctx.lineTo(7, -4.5); ctx.lineTo(-2, -1); ctx.closePath(); ctx.fill(); },
+  };
+  function drawMap(s, yaw) {
+    const W = map.width, R = bigMap ? 150 : 52, k = W / 2 / R, big = bigMap ? 1.6 : 1, p = s.player, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    ctx.clearRect(0, 0, W, W);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2 - 3, 0, 6.3); ctx.clip();
+    ctx.translate(W / 2, W / 2);
+    ctx.save();
+    ctx.rotate(yaw);
+    ctx.drawImage(terrain, (-REGION_HALF - p.x) * k, (-REGION_HALF - p.z) * k, REGION_HALF * 2 * k, REGION_HALF * 2 * k);
+    ctx.restore();
+    const mark = (x, z, color, shape) => {
+      const dx = x - p.x, dz = z - p.z;
+      if (dx * dx + dz * dz > R * R) return;
+      ctx.save();
+      ctx.translate((dx * cs - dz * sn) * k, (dx * sn + dz * cs) * k);
+      ctx.scale(0.95 * big, 0.95 * big);
+      ctx.fillStyle = 'rgba(20,24,32,.55)'; ctx.translate(1, 1.5); SHAPES[shape](); ctx.translate(-1, -1.5);
+      ctx.fillStyle = color; SHAPES[shape]();
+      ctx.restore();
+    };
+    for (const n of s.nodes) if (nodeReady(s, n)) { const cls = ITEMS[n.type].cls; mark(n.x, n.z, CLS_COLOR[cls], CLS_SHAPE[cls]); }
+    for (const col of s.colonies) if (!col.raider) mark(col.x, col.z, col.status === 'enemy' ? '#ff5a6a' : col.color, 'home');
+    for (const r of s.raids) {                                   // a raid in progress pulses on the map
+      const dx = r.x - p.x, dz = r.z - p.z;
+      if (dx * dx + dz * dz < R * R) { ctx.strokeStyle = '#ff5a6a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc((dx * cs - dz * sn) * k, (dx * sn + dz * cs) * k, 14 + 6 * Math.sin(performance.now() / 160), 0, 6.3); ctx.stroke(); }
+    }
+    for (const c of s.colonists) if (c.state !== 'down' && c.state !== 'away') mark(c.x, c.z, s.colonies[c.colony].status === 'enemy' ? '#ff5a6a' : s.colonies[c.colony].color, 'person');
+    mark(s.trader.x, s.trader.z, '#ffb53a', 'person');
+    if (s.settler) mark(s.settler.x, s.settler.z, '#ffffff', 'person');
+    if (s.rover && !p.driving) mark(s.rover.x, s.rover.z, '#3bf3fa', 'rover');
+    for (const b of s.buildings) mark(b.x, b.z, '#3bf3fa', b.type === 'shelter' ? 'home' : 'bench');
+    for (const c of s.predators) if (c.state !== 'dead' && c.state !== 'gone' && c.state !== 'buried') mark(c.x, c.z, '#ff5a6a', 'threat');
+    for (const c of s.creatures) mark(c.x, c.z, '#ffb53a', 'creature');
+    for (const cp of s.checkpoints) mark(cp.x, cp.z, '#3bf3fa', 'flag');
+    const pin = (x, z, color, label, shape) => {          // always on the map: inside it as a marker, or on the rim with how far it is
+      const dx = x - p.x, dz = z - p.z, sx = (dx * cs - dz * sn) * k, sy = (dx * sn + dz * cs) * k, d = Math.hypot(sx, sy), edge = W / 2 - 22;
+      if (d < edge) { mark(x, z, color, shape); return; }
+      const ex = sx / d * edge, ey = sy / d * edge;
+      ctx.fillStyle = '#161a22'; ctx.beginPath(); ctx.arc(ex, ey, 13, 0, 6.3); ctx.fill();
+      ctx.save(); ctx.translate(ex, ey); ctx.scale(0.85, 0.85); ctx.fillStyle = color; SHAPES[shape](); ctx.restore();
+      ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textAlign = ex > 0 ? 'right' : 'left'; ctx.textBaseline = 'middle';
+      const text = `${label} ${Math.round(Math.hypot(dx, dz))} m`, tx = ex + (ex > 0 ? -18 : 18), ty = Math.max(-W / 2 + 30, Math.min(W / 2 - 30, ey));
+      ctx.fillStyle = 'rgba(22,26,34,.85)'; const tw = ctx.measureText(text).width; ctx.fillRect(ex > 0 ? tx - tw - 4 : tx - 4, ty - 11, tw + 8, 22);
+      ctx.fillStyle = color; ctx.fillText(text, tx, ty + 1);
+    };
+    if (s.planet === 0) pin(POD.x, POD.z, '#ffb53a', 'Pod', 'pod');
+    const rocket = s.buildings.find((b) => b.type === 'rocket');
+    if (rocket) pin(rocket.x, rocket.z, '#ffb53a', 'Rocket', 'pod');
+    const shelter = s.buildings.find((b) => b.type === 'shelter');
+    if (shelter) pin(shelter.x, shelter.z, '#3bf3fa', 'Home', 'home');
+    const gt = advice && advice.target;
+    if (gt) {                                            // where the guide is sending you: an amber ring, or an arrow on the rim if it is off the map
+      const dx = gt.x - p.x, dz = gt.z - p.z, sx = (dx * cs - dz * sn) * k, sy = (dx * sn + dz * cs) * k, d = Math.hypot(sx, sy), edge = W / 2 - 16;
+      ctx.strokeStyle = '#ffb53a'; ctx.fillStyle = '#ffb53a'; ctx.lineWidth = 4;
+      if (d < edge) { ctx.beginPath(); ctx.arc(sx, sy, 11 + 3 * Math.sin(performance.now() / 200), 0, 6.3); ctx.stroke(); }
+      else { ctx.save(); ctx.translate(sx / d * edge, sy / d * edge); ctx.rotate(Math.atan2(sy, sx) + Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(9, 7); ctx.lineTo(-9, 7); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    }
+    ctx.rotate(yaw - p.yaw + Math.PI);                 // the player's arrow
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(20,24,32,.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(241,233,220,.9)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2 - 4, 0, 6.3); ctx.stroke();
+    const nx = W / 2 + sn * (W / 2 - 18), ny = W / 2 - cs * (W / 2 - 18);     // north is -z
+    ctx.fillStyle = '#161a22'; ctx.beginPath(); ctx.arc(nx, ny, 14, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#f1e9dc'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny + 1);
+  }
+  return { update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
+    /** The journey between planets: the system with your ship crossing it. Resolves when it arrives. */
+    transit(planets, from, to, days) {
+      const el = document.createElement('div');
+      el.className = 'transit';
+      const R = [70, 120, 170, 220], spot = (pl, i) => { const a = i * 1.9 + pl.orbit; return [Math.cos(a) * R[pl.orbit], Math.sin(a) * R[pl.orbit] * 0.42]; };
+      const pos = planets.map(spot), [x0, y0] = pos[from], [x1, y1] = pos[to];
+      el.innerHTML = `<div class="sys"><i class="sun"></i>${R.map((r) => `<b style="width:${r * 2}px;height:${r * 0.84}px"></b>`).join('')}
+        ${planets.map((pl, i) => `<u style="margin-left:${pos[i][0]}px;margin-top:${pos[i][1]}px;background:${PALETTES[pl.kind].ground}"><span>${pl.name}</span></u>`).join('')}
+        <em class="ship" style="margin-left:${x0}px;margin-top:${y0}px"></em></div>
+        <h2>${planets[from].name} → ${planets[to].name}</h2><p>${days} day${days === 1 ? '' : 's'} in flight</p>`;
+      root.appendChild(el);
+      requestAnimationFrame(() => { el.classList.add('on'); const ship = el.querySelector('.ship'); setTimeout(() => { ship.style.marginLeft = x1 + 'px'; ship.style.marginTop = y1 + 'px'; }, 300); });
+      return new Promise((resolve) => setTimeout(resolve, 3400));
+    }, toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
+    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), toggleMap };
+}

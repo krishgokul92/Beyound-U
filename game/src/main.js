@@ -1,0 +1,149 @@
+import { ready, travel, travelProblem, travelCost, planetNow, useClass } from './sim/sim.js';
+import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
+import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder } from './sim/society.js';
+import { createView } from './render/view.js';
+import { createHud } from './ui/hud.js';
+import { createInput } from './ui/input.js';
+import { createSound } from './ui/sound.js';
+
+const SAVE_KEY = 'beyound-u-save-v1';
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('game');
+
+const raw = localStorage.getItem(SAVE_KEY) || '';
+let state = params.has('new') ? null : deserialize(raw);
+if (!state && raw && !params.has('new')) localStorage.setItem(SAVE_KEY + '-unreadable', raw);   // never overwrite a save we could not read
+if (!state) state = newGame(Number(params.get('seed')) || 1337);
+const save = () => { try { localStorage.setItem(SAVE_KEY, serialize(state)); } catch { /* storage full or blocked: keep playing */ } };
+
+const low = params.get('q') === 'low' || (params.get('q') !== 'high' && /Android|iPhone|iPad/i.test(navigator.userAgent));
+const input = createInput(canvas);
+const sound = createSound();
+/** Fly to another planet. The view is rebuilt for the new world by loading the page afresh. */
+async function fly(id) {
+  if (travelProblem(state, id) || cinematic) return false;
+  cinematic = true;
+  hud.closeCraft(); if (colony) toggleColony();
+  const from = planetNow(state), rocket = state.buildings.find((b) => b.type === 'rocket' && Math.hypot(b.x - state.player.x, b.z - state.player.z) < 8);
+  sound.handle({ type: 'launch' }, state);
+  await view.launch(rocket);
+  const days = travelCost(state, id).days;
+  if (!travel(state, id)) { cinematic = false; return false; }
+  state.arrival = state.events.splice(0).filter((e) => e.type !== 'landed');      // what happened back there is told after landing
+  state.justLanded = true;
+  save();
+  await hud.transit(state.planets, from.id, id, days);
+  location.replace(location.pathname);
+  return true;
+}
+let lastDanger = '', pickingSpot = null, cinematic = false;     // cinematic: a launch or landing is playing; the player waits               // pickingSpot: waiting for a click on the ground, then calls back with it
+let colony = false;                             // looking down on the colony instead of over the astronaut's shoulder
+function toggleColony() {
+  colony = !colony && state.player.dead <= 0 && !state.player.driving;
+  const home = state.buildings.find((b) => b.type === 'shelter' && ready(state, b)) || state.player;
+  view.setColony(colony, home.x, home.z);
+  placing = null;
+}
+let placing = null;                             // the kind of building the player is choosing a spot for
+function startCraft(id) {
+  const r = RECIPES.find((k) => k.id === id);
+  if (!craftCheck(state, id).ok) return;
+  if (r.kind === 'build') placing = id; else craft(state, id);
+}
+const hud = createHud(document.getElementById('hud'), state, { use: (key) => input.queueUse(key), craft: startCraft, checkpoint: (i) => chooseCheckpoint(state, i),
+  stash: (key, n) => stash(state, key, n), drive: () => toggleDrive(state), trade: (key, n) => trade(state, key, n),
+  politics: (act, id) => (act === 'travel' ? fly(id) : ({ gift, ally: proposeAlliance, war: declareEnemy, invite: inviteSettler })[act](state, id)),
+  volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
+  shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
+  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
+input.bindTouch(hud.stick, hud.act, hud.fire);
+if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
+
+document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
+const view = await createView(canvas, state, { low });
+const firstTime = state.played < 1 && !localStorage.getItem('beyound-u-seen-help');
+if (state.justLanded) {
+  delete state.justLanded;
+  cinematic = true;
+  const arrival = state.arrival || []; delete state.arrival;
+  view.landing().then(() => { cinematic = false; state.events.push({ type: 'landed', planet: state.planet }, ...arrival); });
+  setTimeout(() => sound.handle({ type: 'launch', landing: true }, state), 300);
+}
+document.getElementById('loading').classList.add('done');
+setTimeout(() => document.getElementById('loading').remove(), 900);
+
+let fps = 60;
+function frame(dt) {
+  const inp = input.read();
+  document.body.classList.toggle('cine', cinematic);
+  if (cinematic) { inp.x = inp.y = 0; inp.harvest = inp.fire = false; inp.use = []; inp.pressed = []; }
+  view.orbit(inp.camDX, inp.camDY, inp.zoom);
+  for (const key of inp.use) useClass(state, key);
+  let place = null, confirm = false;
+  for (const code of inp.pressed) {
+    if (code === 'KeyC') { placing = null; hud.toggleCraft(); }
+    else if (code === 'KeyM') hud.toggleMap();
+    else if (code === 'KeyH') hud.toggleHelp();
+    else if (code === 'KeyB') hud.toggleHome();
+    else if (code === 'KeyN') hud.toast(sound.toggle() ? 'Sound off' : 'Sound on');
+    else if (code === 'KeyR') toggleDrive(state);
+    else if (code === 'KeyV') toggleColony();
+    else if (code === 'Click' && colony && pickingSpot) { const at = view.pick(inp.pointer.x, inp.pointer.y); if (at) { pickingSpot(at); pickingSpot = null; } }
+    else if (code === 'Click' && colony) confirm = true;
+    else if (code === 'KeyT') hud.toggleTalk();
+    else if (code === 'Escape') { if (!placing && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
+    else if ((code === 'KeyE' || code === 'Space' || code === 'Enter') && !colony) confirm = true;
+  }
+  if (placing && (state.player.dead > 0 || !craftCheck(state, placing).ok)) placing = null;
+  if (placing) {
+    const at = colony ? view.pick(inp.pointer.x, inp.pointer.y) : null;
+    const spot = colony ? { x: at ? at.x : 1e6, z: at ? at.z : 1e6, rot: view.cam.yaw } : placementSpot(state, placing), problem = placeProblem(state, placing, spot.x, spot.z);
+    if (confirm && !problem) { craft(state, placing, spot); placing = null; }
+    else place = { type: placing, spot, problem, name: BUILDINGS[placing].name, byPointer: colony };
+    inp.harvest = false;
+  }
+  view.setGhost(place ? place.type : null, place?.spot, place && !place.problem);
+  const yaw = view.cam.yaw;                       // move relative to where the camera looks
+  const mx = Math.cos(yaw) * inp.x - Math.sin(yaw) * inp.y, mz = -Math.sin(yaw) * inp.x - Math.cos(yaw) * inp.y;
+  if (colony && (state.player.dead > 0 || state.player.driving)) toggleColony();
+  if (colony) { view.pan(inp.x, inp.y, dt); tick(state, dt, {}); }
+  else tick(state, dt, { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire });
+  for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); }
+  state.events.length = 0;
+  const target = state.player.dead > 0 || place || colony ? null : nearestNode(state);
+  view.update(state, dt, target);
+  hud.update(state, target, view, dt, place, colony);
+  const advice = hud.advice;                       // the guide: a beacon in the world, and a warning sound when danger starts
+  view.setGuide(advice && advice.target ? advice.target : null);
+  const danger = advice && advice.level === 'danger' ? advice.id : '';
+  if (danger && danger !== lastDanger) sound.handle({ type: 'alert' }, state);
+  lastDanger = danger;
+  sound.update(state);
+  view.render();
+}
+
+let last = performance.now(), sinceSave = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
+  frame(dt);
+  if ((sinceSave += dt) > 10) { sinceSave = 0; save(); }
+  requestAnimationFrame(loop);
+}
+if (firstTime) { localStorage.setItem('beyound-u-seen-help', '1'); setTimeout(() => hud.toggleHelp(), 1200); }
+requestAnimationFrame(loop);
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+// hooks for automated play-testing
+window.__game = {
+  toggleColony, get colony() { return colony; },
+  sound,
+  drive: () => toggleDrive(state), stash: (k, n) => stash(state, k, n),
+  craft: startCraft, get placing() { return placing; },
+  get state() { return state; }, view, save, fps: () => fps,
+  step(seconds, inp = {}, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) { tick(state, dt, inp); for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); } state.events.length = 0; view.update(state, dt, null); } frame(0.0001); },
+  setPhase(p) { state.time = (Math.floor(state.time / 720) + p) * 720; frame(0.0001); },
+  teleport(x, z) { state.player.x = x; state.player.z = z; frame(0.0001); },
+};

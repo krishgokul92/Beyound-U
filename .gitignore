@@ -1,0 +1,10 @@
+# installed packages and build output: recreated by npm install / npm run build
+game/node_modules/
+game/dist/
+# Blender's automatic backup copies and Python caches
+*.blend1
+__pycache__/
+*.pyc
+# machine-specific
+.DS_Store
+Thumbs.db

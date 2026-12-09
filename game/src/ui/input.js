@@ -1,0 +1,74 @@
+// Keyboard, mouse and touch, reduced to one small object the game reads each frame.
+export function createInput(canvas) {
+  const keys = new Set();
+  const st = { x: 0, y: 0, walk: false, harvest: false, camDX: 0, camDY: 0, zoom: 0, use: [], pressed: [] };
+  const touch = { stick: null, sx: 0, sy: 0, act: false, fire: false, cam: null };
+  const useKeys = { Digit1: 'air', Digit2: 'food', Digit3: 'water', Digit4: 'heal' };       // a class: whichever item of that kind you carry
+
+  addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    keys.add(e.code);
+    if (useKeys[e.code]) st.use.push(useKeys[e.code]);
+    st.pressed.push(e.code);
+  });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('blur', () => keys.clear());
+
+  let drag = null, down = null;
+  const pointer = { x: 0, y: 0 };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') { document.body.classList.add('touch-on'); touch.cam = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
+    drag = { x: e.clientX, y: e.clientY };
+    down = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') {
+      if (touch.cam && touch.cam.id === e.pointerId) { st.camDX += e.clientX - touch.cam.x; st.camDY += e.clientY - touch.cam.y; touch.cam.x = e.clientX; touch.cam.y = e.clientY; }
+      return;
+    }
+    pointer.x = e.clientX; pointer.y = e.clientY;
+    if (!drag) return;
+    st.camDX += e.clientX - drag.x; st.camDY += e.clientY - drag.y;
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  const end = (e) => { if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) { pointer.x = e.clientX; pointer.y = e.clientY; st.pressed.push('Click'); } down = null; drag = null; if (touch.cam && touch.cam.id === e.pointerId) touch.cam = null; };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('wheel', (e) => { st.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  function bindTouch(stickEl, actEl, fireEl) {
+    fireEl.addEventListener('pointerdown', (e) => { touch.fire = true; fireEl.setPointerCapture(e.pointerId); });
+    for (const type of ['pointerup', 'pointercancel']) fireEl.addEventListener(type, () => { touch.fire = false; });
+    const knob = stickEl.querySelector('i');
+    const move = (e) => {
+      const r = stickEl.getBoundingClientRect();
+      let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      const m = Math.hypot(dx, dy);
+      if (m > 1) { dx /= m; dy /= m; }
+      touch.sx = dx; touch.sy = -dy;
+      knob.style.transform = `translate(${dx * 36}px, ${dy * 36}px)`;
+    };
+    stickEl.addEventListener('pointerdown', (e) => { touch.stick = e.pointerId; stickEl.setPointerCapture(e.pointerId); move(e); });
+    stickEl.addEventListener('pointermove', (e) => { if (touch.stick === e.pointerId) move(e); });
+    const up = () => { touch.stick = null; touch.sx = touch.sy = 0; knob.style.transform = ''; };
+    stickEl.addEventListener('pointerup', up);
+    stickEl.addEventListener('pointercancel', up);
+    actEl.addEventListener('pointerdown', (e) => { touch.act = true; st.pressed.push('KeyE'); actEl.setPointerCapture(e.pointerId); });
+    actEl.addEventListener('pointerup', () => { touch.act = false; });
+    actEl.addEventListener('pointercancel', () => { touch.act = false; });
+  }
+
+  function read() {
+    const k = (c) => keys.has(c);
+    let x = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
+    let y = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
+    if (touch.stick !== null) { x = touch.sx; y = touch.sy; }
+    const out = { x, y, walk: k('ShiftLeft') || k('ShiftRight'), harvest: k('KeyE') || k('Space') || touch.act,
+      fire: k('KeyF') || touch.fire, camDX: st.camDX, camDY: st.camDY, zoom: st.zoom, use: st.use, pressed: st.pressed, pointer };
+    st.camDX = st.camDY = st.zoom = 0; st.use = []; st.pressed = [];
+    return out;
+  }
+  return { read, bindTouch, queueUse: (key) => st.use.push(key) };
+}

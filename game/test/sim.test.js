@@ -1,0 +1,1145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newGame, tick, nearestNode, useItem, serialize, deserialize, nodeReady, HARVEST_TIME, openObjectives, craft, craftCheck, placeProblem, placementSpot,
+  sheltered, chooseCheckpoint, harvestTime, STALKER, BLASTER, VERSION, stash, toggleDrive, nearRover, ROVER } from '../src/sim/sim.js';
+import { heightAt, generate, rocks } from '../src/sim/world.js';
+import { talkTarget, trade, gift, proposeAlliance, declareEnemy, colonyBuildings, PRICES, ALLY_AT, GIFT, FEUD, protectedFromRaids } from '../src/sim/society.js';
+import { DAY_LENGTH, BUILD_TIME, ready, buildLeft } from '../src/sim/sim.js';
+import { inviteSettler, roomForSettler, RAIDER_HP, PROTECTION, SHIELD_TIME, SHIELD_COST, raiseShield, shielded, defenceStrength, TURRET } from '../src/sim/society.js';
+import { inTerritory } from '../src/sim/sim.js';
+import { kindOf, envOf, seedFor, makePlanets, KINDS, POD } from '../src/sim/world.js';
+import { travel, travelCost, travelProblem, planetNow, temperature, newWorld, HUNTERS, hurt, useClass, chargeMax } from '../src/sim/sim.js';
+import { lavaAt } from '../src/sim/world.js';
+
+import { trainGuard, setOrders, setGuardOrder, guardsOf, guardRoom, GUARD, friendly, CAPTURE_TIME } from '../src/sim/society.js';
+
+const run = (s, seconds, input, dt = 0.05) => { for (let t = 0; t < seconds; t += dt) tick(s, dt, input); };
+
+test('same seed makes the same world', () => {
+  assert.deepEqual(generate(42), generate(42));
+  assert.notDeepEqual(generate(42).nodes[10], generate(43).nodes[10]);
+  assert.equal(heightAt(42, 0, 0), 0);
+});
+
+test('player walks, and mountains stop them', () => {
+  const s = newGame(7);
+  run(s, 5, { mx: 1, mz: 0 });
+  assert.ok(s.player.x > 14 && s.player.x < 19, 'ran about 17 m');
+  run(s, 200, { mx: 1, mz: 0 });
+  assert.ok(Math.hypot(s.player.x, s.player.z) < 250, 'stopped by the mountain ring');
+});
+
+test('harvest a nearby plant and use it', () => {
+  const s = newGame(7);
+  const n = s.nodes.find((k) => k.type === 'oxy');
+  s.player.x = n.x + 1; s.player.z = n.z;
+  assert.equal(nearestNode(s).id, n.id);
+  run(s, HARVEST_TIME + 0.2, { mx: 0, mz: 0, harvest: true });
+  assert.ok(s.player.inventory.oxy >= 1);
+  assert.ok(!nodeReady(s, n), 'plant is gone until it regrows');
+  s.player.o2 = 20;
+  assert.ok(useItem(s, 'oxy'));
+  assert.equal(s.player.o2, 55);
+  run(s, 250, {});
+  assert.ok(nodeReady(s, n), 'plant regrew');
+});
+
+test('running out of air kills; items vanish; restart at a checkpoint', () => {
+  const s = newGame(7);
+  s.player.inventory.crystal = 5;
+  s.player.x = 50;
+  run(s, 600, {});
+  assert.equal(s.deaths, 1);
+  assert.equal(s.player.inventory.crystal, 0);
+  assert.equal(s.player.x, 50, 'back at the latest automatic checkpoint');
+  assert.equal(s.checkpoints.length <= 3, true);
+});
+
+test('checkpoints: 3 most recent are kept', () => {
+  const s = newGame(7);
+  for (let i = 0; i < 6; i++) { s.player.o2 = s.player.food = s.player.water = 100; run(s, 125, {}); }
+  assert.equal(s.checkpoints.length, 3);
+});
+
+test('creatures flee from the player', () => {
+  const s = newGame(7);
+  const c = s.creatures[0];
+  s.player.x = c.x + 3; s.player.z = c.z;
+  const before = Math.hypot(c.x - s.player.x, c.z - s.player.z);
+  run(s, 4, {});
+  assert.equal(c.state, 'flee');
+  assert.ok(Math.hypot(c.x - s.player.x, c.z - s.player.z) > before + 2, 'it turned and got away');
+});
+
+test('save and load; time away regrows plants; bad saves are rejected', () => {
+  const s = newGame(7);
+  const n = s.nodes[0];
+  n.readyAt = s.time + 200;
+  const json = serialize(s, 1_000_000);
+  const back = deserialize(json, 1_000_000 + 300_000);
+  assert.ok(nodeReady(back, back.nodes[0]));
+  assert.equal(back.player.o2, s.player.o2, 'vitals do not drain while away');
+  assert.equal(deserialize('{"version":99}'), null);
+  assert.equal(deserialize('not json'), null);
+});
+
+test('roles are earned from actions, objectives complete', () => {
+  const s = newGame(7);
+  assert.equal(s.role.name, 'Newcomer');
+  s.stats.oxy = 3; s.stats.got.air = 3;
+  run(s, 0.1, {});
+  assert.equal(s.role.name, 'Forager');
+  assert.ok(!openObjectives(s).some((o) => o.id === 'oxy3'));
+  s.stats.crystal = 12; s.stats.got.gem = 12;
+  run(s, 0.1, {});
+  assert.equal(s.role.name, 'Prospector');
+  assert.ok(s.role.level >= 3);
+});
+
+test('the player cannot walk through a big rock', () => {
+  const s = newGame(7);
+  const r = rocks(7).find((k) => k.radius > 1.5);
+  s.player.x = r.x - r.radius - 3; s.player.z = r.z;
+  run(s, 4, { mx: 1, mz: 0 });
+  assert.ok(Math.hypot(s.player.x - r.x, s.player.z - r.z) >= r.radius + 0.3, 'kept outside the rock');
+});
+
+test('death holds for a moment before the restart', () => {
+  const s = newGame(7);
+  s.player.health = 1; s.player.o2 = 0; s.player.x = 20;
+  run(s, 0.5, {});
+  assert.ok(s.player.dead > 0);
+  assert.equal(s.deaths, 0);
+  run(s, 9, {});
+  assert.equal(s.deaths, 1);
+  assert.equal(s.player.dead, 0);
+});
+
+// ---- phase 2: crafting, building, stalkers
+
+const finish = (s) => { s.clock += 1e6; run(s, 0.1, {}); };                        // let every building job complete
+const flatSpot = (s) => { s.player.x = 0; s.player.z = 0; s.player.yaw = 0; };       // the landing site is flat and clear
+
+test('crafting needs the materials, then gives the tool; a pickaxe mines faster and yields more', () => {
+  const s = newGame(7);
+  assert.equal(craftCheck(s, 'pickaxe').ok, false);
+  assert.deepEqual(craftCheck(s, 'pickaxe').missing, { ore: 3, gem: 2 });
+  assert.equal(craft(s, 'pickaxe'), false);
+  const ore = s.nodes.find((n) => n.type === 'stone');
+  const slow = harvestTime(s, ore);
+  Object.assign(s.player.inventory, { stone: 3, crystal: 2 });
+  assert.ok(craft(s, 'pickaxe'));
+  assert.ok(s.player.tools.pickaxe);
+  assert.equal(s.player.inventory.stone, 0);
+  assert.equal(craftCheck(s, 'pickaxe').owned, true);
+  assert.ok(harvestTime(s, ore) < slow / 2);
+  s.player.x = ore.x + 1; s.player.z = ore.z;
+  run(s, 1.3, { harvest: true });
+  assert.ok(s.player.inventory.stone >= 2, 'one more than bare hands');
+});
+
+test('medkit is crafted and heals', () => {
+  const s = newGame(7);
+  Object.assign(s.player.inventory, { food: 2, oxy: 1, water: 1 });
+  assert.ok(craft(s, 'medkit'));
+  s.player.health = 30;
+  assert.ok(useItem(s, 'medkit'));
+  assert.equal(s.player.health, 75);
+});
+
+test('buildings: workbench first, then a shelter that gives air and blocks the way', () => {
+  const s = newGame(7);
+  flatSpot(s);
+  Object.assign(s.player.inventory, { stone: 40, crystal: 40 });
+  assert.equal(craftCheck(s, 'shelter').bench, true, 'needs a workbench nearby');
+  assert.ok(craft(s, 'workbench'));
+  assert.equal(craftCheck(s, 'shelter').bench, true, 'the workbench is not finished yet');
+  finish(s);
+  assert.equal(s.buildings.length, 1);
+  assert.ok(placeProblem(s, 'workbench', s.buildings[0].x, s.buildings[0].z), 'cannot stack buildings');
+  s.player.yaw = Math.PI;                                   // turn round and build the shelter on the other side
+  assert.equal(craftCheck(s, 'shelter').ok, true);
+  assert.ok(craft(s, 'shelter'));
+  const sh = s.buildings[1];
+  assert.equal(sheltered(s), false, 'a half-built shelter protects nobody');
+  finish(s);
+  assert.ok(sheltered(s));
+  s.player.o2 = 40;
+  run(s, 5, {});
+  assert.ok(s.player.o2 > 60, 'air refills in shelter');
+  run(s, 6, { mx: sh.x - s.player.x, mz: sh.z - s.player.z });
+  assert.ok(Math.hypot(s.player.x - sh.x, s.player.z - sh.z) >= 2.5, 'cannot walk through the shelter');
+  assert.ok(openObjectives(s).every((o) => o.id !== 'shelter' && o.id !== 'workbench'));
+  assert.equal(s.role.name, 'Builder');
+});
+
+test('a stalker notices, chases and bites', () => {
+  const s = newGame(7);
+  const c = s.predators[0];
+  s.player.x = c.x + 8; s.player.z = c.z;
+  run(s, 6, {});
+  assert.ok(s.player.health < 100, 'bitten');
+  assert.ok(['chase', 'attack'].includes(c.state));
+  assert.ok(Math.hypot(c.x - s.player.x, c.z - s.player.z) < 3);
+});
+
+test('a stalker cannot hurt you in a shelter and gives up', () => {
+  const s = newGame(7);
+  const c = s.predators[0];
+  s.player.x = c.x + 10; s.player.z = c.z;
+  s.buildings.push({ id: 0, type: 'shelter', x: s.player.x + 3, z: s.player.z, rot: 0 });
+  run(s, 20, {});
+  assert.equal(s.player.health, 100);
+  assert.ok(!['chase', 'attack'].includes(c.state));
+});
+
+test('the blaster needs charge, hits the nearest stalker and three shots drop it', () => {
+  const s = newGame(7);
+  const c = s.predators[0];
+  for (const k of s.predators) if (k !== c) k.state = 'gone', k.respawnAt = 1e9;
+  s.player.x = c.x + 15; s.player.z = c.z;
+  run(s, 0.2, { fire: true });
+  assert.equal(c.hp, STALKER.hp, 'no blaster, no shot');
+  s.player.tools.blaster = true;
+  run(s, 1.2, { fire: true });
+  assert.equal(c.state, 'dead');
+  assert.equal(s.stats.kills, 1);
+  assert.equal(Math.round(BLASTER.charge - s.player.charge), 3);
+  run(s, 10, {});
+  assert.equal(c.state, 'gone');
+  run(s, 900, {});
+  assert.notEqual(c.state, 'gone', 'the lair is refilled later');
+});
+
+test('death takes tools too, and the player may pick an older checkpoint', () => {
+  const s = newGame(7);
+  s.checkpoints = [{ x: 5, z: 5, time: 0 }, { x: 30, z: 0, time: 1 }, { x: 60, z: 0, time: 2 }];
+  s.player.tools.pickaxe = true; s.player.health = 1; s.player.o2 = 0;
+  run(s, 0.5, {});
+  assert.ok(s.player.dead > 0);
+  assert.ok(chooseCheckpoint(s, 0));
+  run(s, 1, {});
+  assert.equal(s.player.x, 5);
+  assert.equal(s.player.tools.pickaxe, false);
+});
+
+test('a version 2 save is brought forward, not thrown away', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 2; old.player.inventory = { oxy: 2, food: 0, water: 0, crystal: 5 };
+  old.nodes = old.nodes.filter((n) => n.type !== 'stone');
+  for (const k of ['tools', 'charge', 'respawnAt']) delete old.player[k];
+  delete old.predators; delete old.buildings;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.player.inventory.crystal, 5);
+  assert.equal(back.player.inventory.stone, 0);
+  assert.ok(back.nodes.some((n) => n.type === 'stone'));
+  assert.equal(new Set(back.nodes.map((n) => n.id)).size, back.nodes.length, 'node ids stay unique');
+  run(back, 1, { fire: true });
+  assert.ok(back.predators.length > 0);
+});
+
+test('things stored in a shelter survive death; storage only works at a shelter', () => {
+  const s = newGame(7);
+  Object.assign(s.player.inventory, { crystal: 9 }); s.player.tools.blaster = true;
+  assert.equal(stash(s, 'crystal', 5), 0, 'no shelter here');
+  s.buildings.push({ id: 0, type: 'shelter', x: 3, z: 0, rot: 0 });
+  assert.equal(stash(s, 'crystal', 5), 5);
+  assert.equal(stash(s, 'blaster', 1), 1);
+  assert.equal(s.player.tools.blaster, false);
+  assert.equal(craftCheck(s, 'blaster').owned, true, 'a stored blaster still counts as owned');
+  s.player.x = 80; s.player.health = 1; s.player.o2 = 0;
+  run(s, 10, {});
+  assert.equal(s.deaths, 1);
+  assert.equal(s.player.inventory.crystal, 0);
+  s.player.x = 0; s.player.z = 0;
+  assert.equal(stash(s, 'crystal', -99), 5);
+  assert.equal(stash(s, 'blaster', -1), 1);
+  assert.ok(s.player.tools.blaster);
+  assert.equal(s.storage.crystal, 0);
+});
+
+test('the rover is built at a workbench, driven fast, and its battery runs down and recharges', () => {
+  const s = newGame(7);
+  flatSpot(s);
+  Object.assign(s.player.inventory, { stone: 40, crystal: 40 });
+  assert.equal(craftCheck(s, 'rover').bench, true);
+  assert.ok(craft(s, 'workbench'));
+  finish(s);
+  s.player.yaw = Math.PI;
+  assert.ok(craft(s, 'rover'));
+  assert.equal(toggleDrive(s), false, 'still being built');
+  finish(s);
+  assert.equal(craftCheck(s, 'rover').owned, true);
+  assert.ok(nearRover(s));
+  assert.ok(toggleDrive(s));
+  const x0 = s.rover.x;
+  run(s, 6, { mx: 1, mz: 0 });
+  assert.ok(s.rover.x - x0 > 35, 'much faster than running: ' + (s.rover.x - x0));
+  assert.equal(s.player.x, s.rover.x);
+  assert.ok(s.rover.battery < 100);
+  run(s, 0.2, { harvest: true, fire: true });
+  assert.equal(s.player.harvest, null, 'no harvesting from the seat');
+  assert.ok(toggleDrive(s));
+  assert.ok(Math.hypot(s.player.x - s.rover.x, s.player.z - s.rover.z) >= ROVER.radius);
+  const b = s.rover.battery;
+  run(s, 5, {});
+  assert.ok(s.rover.battery > b, 'recharges parked in daylight');
+  s.player.x += 30;
+  assert.equal(toggleDrive(s), false, 'too far to get in');
+});
+
+test('a version 3 save gains storage and no rover', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 3; delete old.storage; delete old.rover; delete old.player.driving;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.storage.crystal, 0);
+  assert.equal(back.rover, null);
+  run(back, 1, {});
+});
+
+// ---- phase 3: other colonies and the trader
+
+const quiet = (s) => { for (const k of s.predators) { k.state = 'gone'; k.respawnAt = 1e9; } };
+const still = (s) => { s.director = { drift: 1e12, raid: 1e12, band: 1e12 }; };          // no politics unless a test asks for it
+const live = (s, seconds, input = {}) => { for (let t = 0; t < seconds; t += 30) { s.player.o2 = s.player.food = s.player.water = s.player.health = 100; run(s, 30, input, 0.1); } };
+const newsOf = (s, seconds) => { const got = []; for (let t = 0; t < seconds; t += 0.1) { s.player.o2 = s.player.food = s.player.water = s.player.health = 100; tick(s, 0.1, {}); for (const e of s.events) if (e.type === 'news') got.push(e.text); s.events.length = 0; } return got; };
+
+test('three colonies with named colonists are generated the same way each time', () => {
+  const a = newGame(7), b = newGame(7);
+  assert.equal(a.colonies.filter((c) => !c.raider && !c.player).length, 3);
+  assert.equal(a.colonists.filter((c) => c.name !== 'Raider').length, 9);
+  assert.deepEqual(a.colonies.map((c) => [c.name, c.x]), b.colonies.map((c) => [c.name, c.x]));
+  assert.equal(new Set(a.colonists.map((c) => c.name)).size, 10);
+  for (const c of a.colonies.filter((k) => !k.raider && !k.player)) assert.ok(Math.hypot(c.x, c.z) > 60, 'not on top of the landing site');
+});
+
+test('colonists go out, harvest, and their colony grows', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  s.player.x = 0; s.player.z = 0;
+  for (let i = 0; i < 40; i++) { s.player.o2 = s.player.food = s.player.water = 100; run(s, 30, {}, 0.1); }
+  const total = s.colonies.reduce((n, c) => n + c.stock, 0);
+  assert.ok(total >= 12, 'stock gathered: ' + total);
+  assert.ok(s.colonies.some((c) => c.level >= 2), 'at least one colony levelled up');
+  assert.ok(s.nodes.some((n) => !nodeReady(s, n)), 'they really took plants from the world');
+});
+
+test('gifts raise standing, an alliance needs enough of it, and an ally shelter is safe', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const col = s.colonies[0];
+  s.player.x = col.x + 6; s.player.z = col.z;
+  assert.equal(talkTarget(s).id, 0);
+  assert.equal(proposeAlliance(s, 0), false, 'strangers do not ally');
+  assert.equal(sheltered(s), false);
+  s.player.inventory.crystal = 40;
+  let gifts = 0;
+  while (col.standing < ALLY_AT) { assert.ok(gift(s, 0)); gifts++; }
+  assert.equal(s.player.inventory.crystal, 40 - gifts * GIFT);
+  assert.ok(proposeAlliance(s, 0));
+  assert.equal(col.status, 'ally');
+  s.player.x = col.x + 4;
+  assert.ok(sheltered(s), 'their shelter is yours');
+  s.player.x = 0; s.player.z = 0;
+  assert.equal(gift(s, 0), false, 'too far away to hand anything over');
+});
+
+test('trading moves credits and items at the listed prices; nobody builds on colony land', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const col = s.colonies[1];
+  s.player.x = col.x + 6; s.player.z = col.z;
+  s.player.inventory.crystal = 10;
+  assert.equal(trade(s, 'crystal', -4), 4);
+  assert.equal(s.credits, 4 * PRICES.gem.sell);
+  assert.equal(trade(s, 'oxy', 2), 2);
+  assert.equal(s.credits, 4 * PRICES.gem.sell - 2 * PRICES.air.buy);
+  assert.equal(trade(s, 'medkit', 5), 0, 'cannot afford it');
+  assert.match(placeProblem(s, 'workbench', col.x + 10, col.z), /land/);
+  const before = Math.hypot(s.player.x - col.x, s.player.z - col.z);
+  run(s, 4, { mx: col.x - s.player.x, mz: col.z - s.player.z });
+  assert.ok(Math.hypot(s.player.x - col.x, s.player.z - col.z) >= 2.5 && before > 2.5, 'their shelter is solid');
+});
+
+test('an enemy colony shoots, will not trade, and can be shot back', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const col = s.colonies[0], c = s.colonists.find((k) => k.colony === 0);
+  col.level = 2;
+  assert.ok(declareEnemy(s, 0));
+  s.player.x = c.x + 8; s.player.z = c.z; s.player.inventory.crystal = 5;
+  run(s, 4, {});
+  assert.ok(s.player.health < 100, 'they opened fire');
+  assert.equal(trade(s, 'crystal', -1), 0);
+  s.player.tools.blaster = true; s.player.health = 100;
+  for (const k of s.colonists) if (k !== c) k.state = 'down', k.timer = 1e9;
+  run(s, 2.4, { fire: true });
+  assert.equal(c.state, 'down', 'it takes more shots on their own land');
+  assert.equal(col.status, 'enemy', 'not yet: their land has to be held');
+  s.player.x = col.x + 6; s.player.z = col.z; s.player.health = 100;
+  run(s, CAPTURE_TIME + 1, {});
+  assert.equal(col.status, 'vassal', 'with nobody left standing and you holding their land, they surrender');
+  assert.equal(s.stats.conquered, 1);
+});
+
+test('a neutral colonist is never a blaster target, and armed colonists shoot stalkers', () => {
+  const s = newGame(7);
+  const c = s.colonists[0], st = s.predators[0];
+  for (const k of s.predators) if (k !== st) k.state = 'gone', k.respawnAt = 1e9;
+  s.colonies[0].level = 2;
+  s.player.x = c.x + 40; s.player.z = c.z; s.player.tools.blaster = true;
+  st.x = c.x + 6; st.z = c.z; st.lairX = st.x; st.lairZ = st.z;
+  run(s, 0.1, { fire: true });
+  assert.equal(c.hp, 60);
+  run(s, 4, {});
+  assert.ok(st.hp < 60 || st.state === 'dead', 'the colonists fought back');
+});
+
+test('the trader walks his round and waits while you stand with him', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  s.player.x = -50; s.player.z = -50;
+  const x0 = s.trader.x;
+  for (let i = 0; i < 8; i++) { s.player.o2 = 100; run(s, 30, {}, 0.1); }
+  assert.ok(Math.hypot(s.trader.x - x0, s.trader.z - 7) > 20, 'he set off');
+  s.player.x = s.trader.x + 2; s.player.z = s.trader.z;
+  assert.equal(talkTarget(s).kind, 'trader');
+  const at = [s.trader.x, s.trader.z];
+  run(s, 10, {});
+  assert.deepEqual([s.trader.x, s.trader.z], at);
+  s.player.inventory.stone = 3;
+  assert.equal(trade(s, 'stone', -3), 3);
+  assert.equal(s.credits, 3 * PRICES.ore.sell);
+});
+
+test('a version 4 save gains colonies, a trader and a purse', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 4; delete old.colonies; delete old.colonists; delete old.trader; delete old.credits;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.colonies.length, 5);
+  assert.equal(back.credits, 0);
+  run(back, 2, {});
+  assert.equal(colonyBuildings(back.colonies[0])[0].type, 'shelter');
+});
+
+// ---- the world's own politics
+
+test('colonies deal and quarrel on their own, and it is reported', () => {
+  const s = newGame(7);
+  quiet(s);
+  s.director.raid = s.director.band = 1e12;
+  const before = JSON.stringify(s.relations);
+  const news = newsOf(s, 900);
+  assert.notEqual(JSON.stringify(s.relations), before);
+  assert.ok(news.some((t) => /trade deal|quarrel/.test(t)), news.join(' | '));
+  assert.equal(s.relations[0][1], s.relations[1][0], 'both sides agree on where they stand');
+});
+
+test('a war sends a raiding party; an armed colony can drive it off, an empty one is looted', () => {
+  for (const defended of [true, false]) {
+    const s = newGame(7);
+    quiet(s);
+    s.time = DAY_LENGTH * 0.35;
+    s.director = { drift: 1e12, raid: 0, band: 1e12 };
+    s.relations[0][1] = s.relations[1][0] = FEUD - 30;
+    s.relations[0][2] = s.relations[2][0] = s.relations[1][2] = s.relations[2][1] = 0;
+    for (const c of s.colonies) if (!c.raider) { c.level = defended ? 3 : 1; c.stock = 20; }
+    s.player.x = 0; s.player.z = 0;
+    run(s, 1, {}, 0.1);
+    assert.equal(s.raids.length, 1);
+    const raid = s.raids[0], target = raid.to;
+    if (!defended) {                                    // nobody at home to defend: everyone is far out and stays there
+      s.colonies[raid.from].level = 2;
+      for (const c of s.colonists) if (c.colony === target) Object.assign(c, { state: 'down', timer: 1e9 });
+    }
+    const stock = s.colonies[target].stock;
+    const news = newsOf(s, 400);
+    assert.equal(s.raids.length, 0, 'the raid ended');
+    if (defended) assert.ok(news.some((t) => /drove off|looted/.test(t)), news.join(' | '));
+    else { assert.ok(news.some((t) => /looted/.test(t)), news.join(' | ')); assert.ok(s.colonies[target].stock <= stock - 8, 'they took at least 8'); }
+    assert.ok(s.relations[0][1] > FEUD - 30, 'tempers cooled');
+    assert.ok(s.colonists.filter((c) => c.name !== 'Raider').every((c) => !['raid', 'loot'].includes(c.state)));
+  }
+});
+
+test('the raider band comes in from the edge, and new players are protected', () => {
+  const s = newGame(7);
+  quiet(s);
+  s.buildings.push({ id: 0, type: 'shelter', x: 3, z: 0, rot: 0 });
+  s.storage.crystal = 20;
+  s.director = { drift: 1e12, raid: 1e12, band: 0 };
+  assert.ok(protectedFromRaids(s));
+  run(s, 1, {}, 0.1);
+  assert.equal(s.raids.length, 1);
+  assert.notEqual(s.raids[0].to, 'player', 'never the player in the first 48 hours');
+  const r = s.colonists.find((c) => c.name === 'Raider');
+  assert.ok(Math.hypot(r.x, r.z) > 150, 'they start at the edge');
+});
+
+test('raiders loot an undefended player shelter; shooting them down saves it', () => {
+  for (const fight of [false, true]) {
+    const s = newGame(7);
+    quiet(s);
+    s.time = DAY_LENGTH * 3.4; s.clock = PROTECTION + 10;
+    for (const c of s.colonies) if (!c.raider) c.stock = 0;
+    s.buildings.push({ id: 0, type: 'shelter', x: 3, z: 0, rot: 0 });
+    s.storage.crystal = 20;
+    s.director = { drift: 1e12, raid: 1e12, band: 1e12 };
+    s.rngState = 5;
+    // send the band at the player directly
+    s.director.band = 0;
+    let tries = 0;
+    while (!(s.raids[0] && s.raids[0].to === 'player') && tries++ < 40) { s.raids.length = 0; for (const c of s.colonists) if (c.name === 'Raider') c.state = 'away'; s.director.band = 0; run(s, 0.1, {}, 0.1); }
+    assert.equal(s.raids[0].to, 'player');
+    s.player.x = 3; s.player.z = 4; s.player.tools.blaster = fight;
+    const news = newsOf2(s, 260, fight);
+    if (fight) { assert.equal(s.storage.crystal, 20); assert.ok(news.some((t) => /You drove off/.test(t)), news.join(' | ')); assert.equal(s.stats.defended, 1); }
+    else { assert.equal(s.storage.crystal, 14); assert.ok(news.some((t) => /looted your shelter/.test(t)), news.join(' | ')); }
+  }
+});
+function newsOf2(s, seconds, fire) {
+  const got = [];
+  for (let t = 0; t < seconds; t += 0.1) {
+    s.player.o2 = s.player.food = s.player.water = s.player.health = 100; s.player.charge = 10;
+    tick(s, 0.1, { fire });
+    for (const e of s.events) if (e.type === 'news') got.push(e.text);
+    s.events.length = 0;
+  }
+  return got;
+}
+
+test('a stalker goes for a nearby colonist, who is hurt or flees', () => {
+  const s = newGame(7);
+  still(s);
+  const c = s.colonists[0], st = s.predators[0];
+  for (const k of s.predators) if (k !== st) k.state = 'gone', k.respawnAt = 1e9;
+  s.player.x = c.x + 80; s.player.z = c.z;
+  st.x = c.x + 2; st.z = c.z; st.lairX = st.x; st.lairZ = st.z; st.cooldown = 0;
+  run(s, 1, {}, 0.1);
+  assert.ok(c.hp < 60, 'bitten');
+  assert.equal(c.state, 'flee');
+});
+
+test('a version 5 save gains the raider band and colony relations', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 5; old.colonies = old.colonies.filter((c) => !c.raider && !c.player); old.colonists = old.colonists.filter((c) => c.name !== 'Raider');
+  delete old.relations; delete old.raids; delete old.director;
+  old.colonies[0].standing = 33;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.colonies.length, 5);
+  assert.equal(back.colonies[0].standing, 33);
+  assert.equal(back.relations.length, 5);
+  assert.ok(back.relations.every((row) => row.length === 5));
+  live(back, 60);
+});
+
+// ---- construction time and settlers
+
+test('building takes real time and carries on while the game is closed', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  flatSpot(s);
+  Object.assign(s.player.inventory, { stone: 40, crystal: 40 });
+  assert.ok(craft(s, 'workbench'));
+  const b = s.buildings[0];
+  assert.equal(ready(s, b), false);
+  assert.ok(Math.abs(buildLeft(s, b) - BUILD_TIME.workbench) < 1);
+  run(s, 30, {});
+  assert.ok(Math.abs(buildLeft(s, b) - (BUILD_TIME.workbench - 30)) < 1, 'counts down as you play');
+  const back = deserialize(serialize(s, 5_000_000), 5_000_000 + 80_000);
+  assert.ok(Math.abs(buildLeft(back, back.buildings[0]) - (BUILD_TIME.workbench - 110)) < 1, '80 real seconds passed while closed');
+  const later = deserialize(serialize(s, 5_000_000), 5_000_000 + 86_400_000);
+  const events = [];
+  tick(later, 0.1, {}); events.push(...later.events);
+  assert.ok(ready(later, later.buildings[0]));
+  assert.ok(events.some((e) => e.type === 'finished' && e.id === 'workbench'));
+});
+
+test('a settler lands; with a finished shelter you can take them in and they fill your storage', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  s.director.settler = 0;
+  run(s, 0.2, {});
+  assert.ok(s.settler, 'someone landed');
+  const name = s.settler.name;
+  s.player.x = s.settler.x + 2; s.player.z = s.settler.z;
+  assert.equal(talkTarget(s).kind, 'settler');
+  assert.equal(roomForSettler(s), false);
+  assert.equal(inviteSettler(s), false, 'nowhere to house them');
+  s.buildings.push({ id: 0, type: 'shelter', x: 0, z: -8, rot: 0, doneAt: s.clock + 50 });
+  assert.equal(inviteSettler(s), false, 'the shelter is not finished');
+  s.clock += 60;
+  assert.ok(inviteSettler(s));
+  assert.equal(s.settler, null);
+  const mine = s.colonists.find((c) => c.name === name);
+  assert.ok(s.colonies[mine.colony].player);
+  assert.equal(talkTarget(s), null, 'your own people are not a trade partner');
+  const before = Object.values(s.storage).reduce((a, b) => a + b, 0);
+  s.player.x = 60; s.player.z = 60;
+  live(s, 400);
+  assert.ok(Object.values(s.storage).reduce((a, b) => a + b, 0) >= before + 2, 'they gathered into your storage');
+  assert.ok(!openObjectives(s).some((o) => o.id === 'settler'));
+});
+
+test('a settler nobody takes in joins the richest colony', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  s.colonies[1].stock = 50;
+  s.director.settler = 0;
+  s.player.x = 80; s.player.z = 80;
+  run(s, 0.2, {});
+  const name = s.settler.name;
+  live(s, 270);
+  assert.equal(s.settler, null);
+  assert.equal(s.colonists.find((c) => c.name === name).colony, 1);
+});
+
+test('raiders take more than a colonist to bring down', () => {
+  const s = newGame(7);
+  assert.ok(s.colonists.filter((c) => c.name === 'Raider').every((c) => c.hp === RAIDER_HP));
+  assert.ok(RAIDER_HP >= 2 * 60);
+});
+
+test('a version 6 save gains the clock, your colony and settlers', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 6; old.colonies = old.colonies.filter((c) => !c.player); old.relations = old.relations.slice(0, 4).map((r) => r.slice(0, 4));
+  delete old.clock; delete old.settler; delete old.director.settler; old.played = 500;
+  old.buildings = [{ id: 0, type: 'shelter', x: 5, z: 5, rot: 0 }];
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.ok(back.colonies[4].player);
+  assert.ok(ready(back, back.buildings[0]), 'what was built before stays built');
+  assert.ok(back.relations.every((row) => row.length === 5));
+  live(back, 60);
+});
+
+// ---- phase 4: territory, turrets, shield, time away
+
+const base = (s) => {                                        // a finished shelter and workbench at the landing site
+  s.buildings.push({ id: 0, type: 'shelter', x: 0, z: 8, rot: 0 }, { id: 1, type: 'workbench', x: 6, z: 2, rot: 0 });
+  s.player.x = 4; s.player.z = 0; s.player.yaw = Math.PI / 2;
+  Object.assign(s.player.inventory, { stone: 60, crystal: 60 });
+};
+
+test('turrets go only inside your territory, and shoot what attacks the colony', () => {
+  const s = newGame(7);
+  still(s); base(s);
+  assert.ok(inTerritory(s, 5, 5));
+  assert.match(placeProblem(s, 'turret', 60, 60), /territory/);
+  assert.ok(craft(s, 'turret', { x: 8, z: 12, rot: 0 }));
+  const st = s.predators[0];
+  for (const k of s.predators) if (k !== st) k.state = 'gone', k.respawnAt = 1e9;
+  Object.assign(st, { x: 16, z: 14, lairX: 16, lairZ: 14, state: 'idle', timer: 99 });
+  s.player.x = -40;
+  run(s, 3, {});
+  assert.equal(st.hp, 60, 'an unfinished turret does nothing');
+  finish(s);
+  run(s, 4, {});
+  assert.equal(st.state, 'dead', 'the turret killed it');
+  assert.equal(s.stats.kills, 0, 'not counted as the player\'s own kill');
+});
+
+test('a raised shield costs crystals, lasts 8 real hours and keeps raiders away', () => {
+  const s = newGame(7);
+  quiet(s); still(s); base(s);
+  s.clock = PROTECTION + 100; s.time = DAY_LENGTH * 3.4;
+  assert.equal(raiseShield(s), false, 'no generator');
+  assert.ok(craft(s, 'shieldgen', { x: -6, z: -4, rot: 0 }));
+  assert.equal(raiseShield(s), false, 'generator not finished');
+  finish(s);
+  s.player.inventory.crystal = 4; s.storage.crystal = 10;
+  assert.ok(raiseShield(s));
+  assert.equal(s.player.inventory.crystal + s.storage.crystal, 14 - SHIELD_COST);
+  assert.ok(shielded(s));
+  for (let i = 0; i < 30; i++) { s.raids.length = 0; for (const c of s.colonists) if (c.name === 'Raider') c.state = 'away'; s.director.band = 0; run(s, 0.1, {}, 0.1); assert.notEqual(s.raids[0]?.to, 'player'); }
+  s.clock += SHIELD_TIME + 1;
+  assert.equal(shielded(s), false, 'it runs out');
+});
+
+test('while you are away: protected when new or shielded, defended with turrets, looted without', () => {
+  const start = 10_000_000, day = 86_400_000;
+  const make = (setup) => { const s = newGame(7); quiet(s); still(s); base(s); s.storage.crystal = 20; s.clock = PROTECTION + 100; setup(s); return s; };
+  const comeBack = (s) => { const back = deserialize(serialize(s, start), start + day); return [back, back.events.find((e) => e.type === 'awayraids')]; };
+
+  let [back, rep] = comeBack(make((s) => { s.clock = 100; }));
+  assert.equal(rep.protectedBy, 'new'); assert.equal(back.storage.crystal, 20);
+
+  [back, rep] = comeBack(make(() => {}));
+  assert.equal(rep.looted, 3); assert.ok(back.storage.crystal < 10, 'three raids each took 30%');
+
+  [back, rep] = comeBack(make((s) => { s.buildings.push({ id: 5, type: 'turret', x: 3, z: 12, rot: 0 }, { id: 6, type: 'turret', x: -3, z: 12, rot: 0 }); }));
+  assert.equal(defenceStrength(back) >= 3, true);
+  assert.equal(rep.defended, 3); assert.equal(back.storage.crystal, 20);
+
+  [back, rep] = comeBack(make((s) => { s.buildings.push({ id: 5, type: 'shieldgen', x: 3, z: 12, rot: 0 }); s.shieldUntil = s.clock + 8 * 3600; }));
+  assert.equal(rep.protectedBy, 'shield');
+  assert.equal(rep.looted, 2, 'the shield covered the first raid, then ran out');
+});
+
+test('a version 7 save gains the shield field', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 7; delete old.shieldUntil;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.shieldUntil, 0);
+  assert.ok(TURRET.range > 0);
+  live(back, 30);
+});
+
+// ---- guards, orders and conquest
+
+const withGuards = (s, n) => { for (let i = 0; i < n; i++) assert.ok(trainGuard(s)); s.clock += GUARD.time + 1; run(s, 0.2, {}); assert.equal(guardsOf(s).length, n); };
+
+test('guards are trained over real time, paid from pockets and storage, three per shelter', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  assert.equal(trainGuard(s), false, 'no shelter, no barracks');
+  base(s);
+  s.player.inventory = { ...s.player.inventory, crystal: 4, stone: 60, food: 0 }; s.storage.crystal = 30; s.storage.food = 10;
+  assert.ok(trainGuard(s));
+  assert.equal(s.player.inventory.crystal, 0); assert.equal(s.storage.crystal, 28); assert.equal(s.storage.food, 8);
+  run(s, 5, {});
+  assert.equal(guardsOf(s).length, 0, 'still training');
+  s.clock += GUARD.time; run(s, 0.2, {});
+  assert.equal(guardsOf(s).length, 1);
+  assert.equal(s.stats.trained, 1);
+  assert.ok(trainGuard(s)); assert.ok(trainGuard(s));
+  assert.equal(guardRoom(s), false);
+  assert.equal(trainGuard(s), false, 'the barracks is full');
+  assert.equal(defenceStrength(s) >= 2, true, 'a guard at home counts double');
+});
+
+test('orders: guards follow the player, and shoot a stalker that comes near', () => {
+  const s = newGame(7);
+  still(s); base(s);
+  Object.assign(s.storage, { crystal: 40, food: 10 });
+  const st = s.predators[0];
+  for (const k of s.predators) if (k !== st) k.state = 'gone', k.respawnAt = 1e9;
+  Object.assign(st, { x: 150, z: 150, lairX: 150, lairZ: 150, state: 'idle', timer: 999 });
+  withGuards(s, 2);
+  assert.ok(setOrders(s, 'follow'));
+  s.player.x = 40; s.player.z = -30;
+  live(s, 30);
+  for (const g of guardsOf(s)) assert.ok(Math.hypot(g.x - s.player.x, g.z - s.player.z) < 6, 'kept up');
+  Object.assign(st, { x: s.player.x + 9, z: s.player.z, lairX: s.player.x + 9, lairZ: s.player.z, timer: 999 });
+  run(s, 4, {});
+  assert.ok(st.hp < 60 || st.state === 'dead');
+  assert.equal(setOrders(s, 'attack', 0), false, 'you cannot attack a colony you are not at war with');
+});
+
+test('guards sent against an enemy colony defeat it; it becomes a vassal, pays tribute and its land is yours', () => {
+  const s = newGame(7);
+  quiet(s); still(s); base(s);
+  Object.assign(s.storage, { crystal: 60, food: 20 }); s.player.inventory.stone = 60;
+  withGuards(s, 3);
+  const col = s.colonies[0];
+  col.level = 2;
+  assert.ok(declareEnemy(s, 0));
+  assert.ok(setOrders(s, 'attack', 0));
+  s.player.x = 0; s.player.z = 0;
+  const news = newsOf(s, 240);
+  assert.equal(col.status, 'vassal', news.join(' | '));
+  assert.ok(news.some((t) => /surrendered/.test(t)));
+  assert.deepEqual(s.orders, { kind: 'guard' }, 'the guards stand down');
+  assert.ok(friendly(col));
+  assert.ok(inTerritory(s, col.x + 5, col.z));
+  assert.equal(placeProblem(s, 'turret', col.x + 12, col.z + 12) === 'Must be inside your territory', false);
+  assert.equal(declareEnemy(s, 0), false, 'a vassal cannot be declared an enemy again');
+  const before = s.storage.crystal;
+  for (const c of s.colonists) if (c.colony === 0) { c.state = 'home'; c.carry = 2; c.x = col.x + 2; c.z = col.z + 5; c.tx = c.x; c.tz = c.z; c.hp = 60; }
+  run(s, 1, {});
+  assert.ok(s.storage.crystal > before, 'tribute arrived');
+  s.player.x = col.x + 4; s.player.z = col.z;
+  assert.ok(sheltered(s), 'their shelter is open to you');
+});
+
+test('a version 8 save gains the training queue and orders', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 8; delete old.training; delete old.orders;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.deepEqual(back.training, []);
+  live(back, 30);
+});
+
+// ---- phase 5: other planets
+
+test('a system has four planets, one of each kind, the same for the same seed', () => {
+  const a = makePlanets(7), b = makePlanets(7);
+  assert.deepEqual(a, b);
+  assert.equal(a[0].kind, 'ember');
+  assert.deepEqual(a.map((p) => p.kind).sort(), ['ash', 'ember', 'frost', 'verdant']);
+  assert.equal(new Set(a.map((p) => p.name)).size, 4);
+  for (const p of a) assert.equal(kindOf(p.seed), p.kind);
+  assert.equal(kindOf(seedFor('frost', 123)), 'frost');
+});
+
+test('every planet has its own plants, materials, animals and hunters: nothing is shared', () => {
+  const worlds = Object.fromEntries(makePlanets(7).map((p) => [p.kind, newWorld(p.seed)]));
+  const seen = { node: new Set(), model: new Set(), herd: new Set(), hunter: new Set(), big: new Set(), hazard: new Set() };
+  for (const [kind, w] of Object.entries(worlds)) {
+    const env = KINDS[kind];
+    assert.deepEqual(Object.values(env.nodes).map((d) => d.cls).sort(), ['air', 'food', 'gem', 'ore', 'water'], kind + ' can keep you alive and supply a workshop');
+    for (const [type, def] of Object.entries(env.nodes)) {
+      assert.ok(!seen.node.has(type) && !seen.model.has(def.model), type + ' belongs to one planet only');
+      seen.node.add(type); seen.model.add(def.model);
+      assert.ok(w.nodes.some((n) => n.type === type));
+    }
+    for (const [what, value] of [['herd', env.herd.kind], ['hunter', env.hunter.kind], ['big', env.big.model], ['hazard', env.hazard]]) { assert.ok(!seen[what].has(value), value); seen[what].add(value); }
+    assert.ok(w.creatures.every((c) => c.kind === env.herd.kind) && w.predators.every((c) => c.kind === env.hunter.kind));
+    assert.equal(w.colonies.filter((c) => !c.raider && !c.player).length, 3, 'every planet has its own colonies');
+    for (const n of w.nodes) assert.ok(!lavaAt(w.seed, n.x, n.z), 'nothing grows in lava');
+  }
+  assert.equal(seen.node.size, 20);
+});
+
+test('each planet has its own shape of ground', () => {
+  const seeds = Object.fromEntries(makePlanets(7).map((p) => [p.kind, p.seed]));
+  const sample = (seed) => { const hs = []; for (let x = -180; x <= 180; x += 3) for (let z = -180; z <= 180; z += 3) if (Math.hypot(x, z) < 190 && Math.hypot(x, z) > 40) hs.push([x, z, heightAt(seed, x, z)]); return hs; };
+  const steep = (seed, hs) => hs.filter(([x, z, h]) => Math.abs(heightAt(seed, x + 1, z) - h) > 0.75 || Math.abs(heightAt(seed, x, z + 1) - h) > 0.75).length / hs.length;
+  const ember = sample(seeds.ember), frost = sample(seeds.frost), verdant = sample(seeds.verdant), ash = sample(seeds.ash);
+  // frost: most of the land is flat sheet, with a few walls you cannot climb
+  const flat = (seed, hs) => hs.filter(([x, z, h]) => Math.abs(heightAt(seed, x + 2, z) - h) < 0.05 && Math.abs(heightAt(seed, x, z + 2) - h) < 0.05).length / hs.length;
+  assert.ok(flat(seeds.frost, frost) > 0.5, 'frost is mostly flat ice: ' + flat(seeds.frost, frost));
+  assert.ok(flat(seeds.frost, frost) > 1.8 * flat(seeds.ember, ember) && flat(seeds.verdant, verdant) < 0.2);
+  assert.ok(steep(seeds.frost, frost) > 0.01 && steep(seeds.ember, ember) === 0, 'frost has ridges, ember has none');
+  // ash: lava in channels and crater floors, and nowhere else in the system
+  const lava = (seed, hs) => hs.filter(([x, z]) => lavaAt(seed, x, z)).length / hs.length;
+  assert.ok(lava(seeds.ash, ash) > 0.03 && lava(seeds.ash, ash) < 0.25, 'ash lava share: ' + lava(seeds.ash, ash));
+  for (const k of ['ember', 'frost', 'verdant']) assert.equal(lava(seeds[k], sample(seeds[k])), 0);
+  // verdant: hills are far bumpier at short range than the ember plain
+  const bumpy = (seed, hs) => hs.reduce((a, [x, z, h]) => a + Math.abs(heightAt(seed, x + 12, z) - h), 0) / hs.length;
+  assert.ok(bumpy(seeds.verdant, verdant) > 2.2 * bumpy(seeds.ember, ember));
+  for (const seed of Object.values(seeds)) { assert.ok(Math.abs(heightAt(seed, 0, 0)) < 0.1, 'flat landing site'); assert.ok(!lavaAt(seed, 3, 3)); assert.ok(heightAt(seed, 280, 0) > 8, 'mountains all round'); }
+});
+
+const onPlanet = (kind) => { const s = newGame(7); still(s); Object.assign(s, newWorld(s.planets.find((p) => p.kind === kind).seed)); still(s); s.planet = s.planets.find((p) => p.kind === kind).id; return s; };
+const only = (s, c) => { for (const k of s.predators) if (k !== c && !(HUNTERS[c.kind].pack && k.lair === c.lair)) { k.state = 'gone'; k.respawnAt = 1e9; } };
+
+test('frost: a burrower lies buried, bursts out underfoot, and digs in again when it loses you', () => {
+  const s = onPlanet('frost');
+  const b = s.predators[0];
+  only(s, b);
+  assert.equal(b.state, 'buried');
+  s.player.tools.blaster = true;
+  s.player.x = b.x + 20; s.player.z = b.z;
+  run(s, 1, { fire: true });
+  assert.equal(b.hp, HUNTERS.burrower.hp, 'you cannot shoot what is under the snow');
+  s.player.x = b.x + 5;
+  run(s, 0.3, {});
+  assert.equal(b.state, 'emerge');
+  run(s, 3, {});
+  assert.ok(s.player.health < 100, 'bitten');
+  s.player.x += 60; s.player.health = 100;
+  run(s, 3, {});
+  assert.equal(b.state, 'buried');
+  assert.ok(Math.hypot(b.lairX - b.x, b.lairZ - b.z) < 0.1, 'its new hiding place is where it dug in');
+});
+
+test('frost: a blizzard freezes you unless you shelter, wear a thermal suit, or stand among woolbacks', () => {
+  const freeze = (setup) => { const s = onPlanet('frost'); quiet(s); s.weather = { storm: true, t: 1e12, next: 0 }; s.player.x = 0; s.player.z = 0; setup(s); run(s, 20, {}); return 100 - s.player.health; };
+  assert.ok(freeze(() => {}) > 12, 'it bites');
+  assert.equal(freeze((s) => { s.player.tools.thermal = true; }), 0);
+  assert.equal(freeze((s) => { s.buildings.push({ id: 0, type: 'shelter', x: 3, z: 0, rot: 0 }); }), 0);
+  assert.equal(freeze((s) => { const w = s.creatures[0]; assert.equal(w.kind, 'woolback'); s.player.x = w.x + 3.6; s.player.z = w.z; for (const c of s.creatures) c.timer = 999; }), 0, 'the herd keeps you warm');
+  const s = onPlanet('frost'); quiet(s); s.weather.t = 0;
+  const got = []; for (let t = 0; t < 2; t += 0.1) { tick(s, 0.1, {}); got.push(...s.events.filter((e) => e.type === 'weather')); s.events.length = 0; }
+  assert.deepEqual(got.map((e) => [e.kind, e.on]), [['blizzard', true]]);
+});
+
+test('verdant: lurkers come as a pack from different sides; hoppers scatter; the night air is full of spores', () => {
+  const s = onPlanet('verdant');
+  const first = s.predators[0], pack = s.predators.filter((k) => k.lair === first.lair);
+  assert.equal(pack.length, 3);
+  only(s, first);
+  s.time = DAY_LENGTH * 0.5;
+  s.player.x = first.x + 15; s.player.z = first.z;
+  run(s, 0.5, {});
+  assert.ok(pack.every((k) => k.state === 'chase'), 'one sees you, all three come');
+  for (const k of pack) { k.x = first.x; k.z = first.z; }
+  run(s, 1.2, {});
+  assert.ok(Math.max(...pack.map((k) => Math.hypot(k.x - pack[0].x, k.z - pack[0].z))) > 2, 'they spread out to come from different sides');
+  run(s, 6, {});
+  assert.ok(s.player.health < 100);
+  // hoppers
+  const g = onPlanet('verdant'); quiet(g);
+  const h = g.creatures[0];
+  assert.equal(h.kind, 'hopper'); assert.ok(g.creatures.filter((c) => c.herd === h.herd).length >= 8, 'a swarm');
+  g.player.x = h.x + 8; g.player.z = h.z;
+  const start = [h.x, h.z];
+  run(g, 2, {});
+  assert.ok(Math.hypot(h.x - start[0], h.z - start[1]) > 5, 'fast');
+  // spores
+  const air = (phase) => { const v = onPlanet('verdant'); quiet(v); v.time = DAY_LENGTH * phase; v.player.x = 0; v.player.z = 0; run(v, 30, {}); return 100 - v.player.o2; };
+  assert.ok(air(0.02) > 1.6 * air(0.5), 'night air costs far more');
+});
+
+test('ash: lava burns, spitters keep their distance and their fire can be sidestepped, shellbacks curl up, eruptions rain embers', () => {
+  const s = onPlanet('ash');
+  quiet(s);
+  let spot = null;
+  for (let x = -150; x < 150 && !spot; x += 2) for (let z = -150; z < 150 && !spot; z += 2) if (lavaAt(s.seed, x, z) && lavaAt(s.seed, x + 1, z)) spot = [x, z];
+  s.player.x = spot[0]; s.player.z = spot[1];
+  run(s, 2, {});
+  assert.ok(s.player.health < 80, 'lava burns fast');
+  // spitter
+  const a = onPlanet('ash');
+  const sp = a.predators[0];
+  only(a, sp);
+  a.player.x = sp.x + 12; a.player.z = sp.z;
+  let spat = null;
+  for (let t = 0; t < 6 && !spat; t += 0.05) { tick(a, 0.05, {}); spat = a.events.find((e) => e.type === 'spit') || null; a.events.length = 0; }
+  assert.ok(spat, 'it spat');
+  assert.ok(Math.hypot(sp.x - a.player.x, sp.z - a.player.z) > 8, 'it did not close in');
+  const stay = JSON.parse(JSON.stringify(a)), dodge = JSON.parse(JSON.stringify(a));
+  run(stay, spat.dur + 0.2, {});
+  assert.ok(Math.abs(stay.player.health - (100 - HUNTERS.spitter.spit)) < 1, 'standing still gets you hit');
+  run(dodge, spat.dur + 0.2, { mx: 0, mz: 1 });
+  assert.equal(dodge.player.health, 100, 'stepping aside saves you');
+  // shellback
+  const c = onPlanet('ash'); quiet(c);
+  const shell = c.creatures[0], at = [shell.x, shell.z];
+  assert.equal(shell.kind, 'shellback');
+  c.player.x = shell.x + 3; c.player.z = shell.z;
+  run(c, 2, {});
+  assert.equal(shell.state, 'curl'); assert.deepEqual([shell.x, shell.z], at, 'it does not run');
+  c.player.x += 40;
+  run(c, 5, {});
+  assert.notEqual(shell.state, 'curl');
+  // eruption
+  const e = onPlanet('ash'); quiet(e); e.weather = { storm: true, t: 1e12, next: 0 }; e.player.x = 0; e.player.z = 0;
+  let embers = 0; for (let t = 0; t < 25; t += 0.1) { tick(e, 0.1, {}); embers += e.events.filter((v) => v.type === 'emberfall').length; e.events.length = 0; }
+  assert.ok(embers >= 5);
+  assert.ok(e.player.health < 100, 'some of them land on you if you stand still');
+});
+
+test('recipes take any gem or ore, special ones need a planet\'s own material, and foreign materials sell for double', () => {
+  const s = onPlanet('frost');
+  quiet(s);
+  Object.assign(s.player.inventory, { ironice: 2, stone: 1, cryo: 1, crystal: 1 });
+  assert.equal(craftCheck(s, 'pickaxe').ok, true, 'mixed gems and ores add up');
+  assert.ok(craft(s, 'pickaxe'));
+  assert.equal(s.player.inventory.ironice, 0, 'the local ore is used first');
+  assert.equal(s.player.inventory.stone, 0);
+  assert.deepEqual(craftCheck(s, 'plating').missing, { obsidian: 6, ore: 4 });
+  s.buildings.push({ id: 0, type: 'workbench', x: s.player.x + 2, z: s.player.z, rot: 0 });
+  Object.assign(s.player.inventory, { cryo: 6, ironice: 4, obsidian: 6, sulfur: 4, resin: 6, lichen: 1 });
+  assert.ok(craft(s, 'capacitor')); assert.equal(chargeMax(s), 2 * BLASTER.charge);
+  assert.ok(craft(s, 'plating'));
+  s.player.inventory.cryo = 4;
+  assert.ok(craft(s, 'thermal'));
+  s.player.inventory.snowberry = 1;
+  assert.ok(craft(s, 'stim'));
+  s.player.health = 10; assert.ok(useClass(s, 'heal')); assert.equal(s.player.health, 95);
+  const before = s.player.health; hurt(s, 10, 0, 0); assert.equal(before - s.player.health, 6, 'plating takes 40% off');
+  s.player.o2 = 50; assert.ok(useClass(s, 'air')); assert.equal(s.player.o2, 80);
+  // trade
+  const col = s.colonies[0];
+  s.player.x = col.x + 6; s.player.z = col.z;
+  Object.assign(s.player.inventory, { cryo: 1, crystal: 1 });
+  assert.equal(trade(s, 'cryo', -1), 1); assert.equal(s.credits, PRICES.gem.sell);
+  assert.equal(trade(s, 'crystal', -1), 1); assert.equal(s.credits, 3 * PRICES.gem.sell, 'a gem from another planet is worth double');
+  assert.equal(trade(s, 'oxy', 1), 0, 'they only sell what grows here');
+  assert.equal(trade(s, 'lichen', 1), 1);
+});
+
+test('a version 10 save keeps the home planet and gains the new fields', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 10; delete old.weather; delete old.projectiles; delete old.stats.got; old.stats.oxy = 4; old.stats.crystal = 2;
+  old.player.tools = { pickaxe: true, blaster: false };
+  old.worlds = { 2: { seed: old.planets[2].seed, nodes: [], predators: [] } };
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.deepEqual(back.stats.got, { air: 4, food: 0, water: 0, gem: 2, ore: 0 });
+  assert.equal(back.player.tools.pickaxe, true); assert.equal(back.player.tools.thermal, false);
+  assert.deepEqual(back.worlds, {}, 'planets visited under the old rules are made anew');
+  live(back, 30);
+});
+
+test('travel needs a finished rocket, fuel and food; it takes days and lands you on a new world', () => {
+  const s = newGame(7);
+  quiet(s); still(s); base(s);
+  const to = s.planets.find((p) => p.kind === 'frost').id, cost = travelCost(s, to);
+  assert.equal(cost.days, 2); assert.ok(cost.fuel > travelCost(s, s.planets.find((p) => p.kind === 'verdant').id).fuel, 'further costs more');
+  assert.match(travelProblem(s, to), /rocket/);
+  assert.ok(craft(s, 'rocket', { x: 12, z: -6, rot: 0 }));
+  assert.match(travelProblem(s, to), /rocket/, 'not finished yet');
+  finish(s);
+  s.player.x = 9; s.player.z = -6;
+  assert.match(travelProblem(s, to), /fuel/);
+  Object.assign(s.player.inventory, { crystal: 60, water: 20, food: 1 });
+  for (let i = 0; i < cost.fuel; i++) assert.ok(craft(s, 'fuel'));
+  assert.match(travelProblem(s, to), /food/);
+  s.player.inventory.food = cost.food + 3;
+  s.player.tools.pickaxe = true; s.storage.crystal = 9;
+  const homeSeed = s.seed, t0 = s.time, homeBuildings = s.buildings.filter((b) => b.type !== 'rocket').length;
+  assert.ok(travel(s, to));
+  assert.equal(planetNow(s).kind, 'frost');
+  assert.notEqual(s.seed, homeSeed);
+  assert.equal(s.player.inventory.fuel, 0); assert.equal(s.player.inventory.food, 3);
+  assert.ok(s.player.tools.pickaxe, 'what you carry comes with you');
+  assert.equal(s.storage.crystal, 0, 'storage stays on the planet it is on');
+  assert.equal(Math.round((s.time - t0) / DAY_LENGTH), 2);
+  assert.deepEqual(s.buildings.map((b) => b.type), ['rocket'], 'only the rocket came along');
+  live(s, 30);
+  assert.ok(!openObjectives(s).some((o) => o.id === 'travel'));
+  // and back again: home is as it was left, minus the rocket
+  const back = travelCost(s, 0);
+  s.player.inventory.fuel = back.fuel; s.player.inventory.food = back.food;
+  s.player.x = 0; s.player.z = -5;
+  assert.ok(travel(s, 0));
+  assert.equal(s.seed, homeSeed);
+  const away = s.events.find((e) => e.type === 'planetaway');
+  assert.equal(away.raids.looted, 2, 'past the new-player protection and unguarded: raiders came twice while you were away');
+  assert.equal(s.storage.crystal, 4, '9, less 30% twice');
+  assert.equal(s.buildings.filter((b) => b.type !== 'rocket').length, homeBuildings);
+  assert.equal(s.buildings.filter((b) => b.type === 'rocket').length, 1);
+  assert.ok(s.worlds[to], 'the frost world is remembered');
+  const round = deserialize(serialize(s, 1000), 1000);
+  assert.equal(round.worlds[to].seed, s.worlds[to].seed, 'and survives saving');
+});
+
+test('a version 9 save gains the star system and fuel', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 9; delete old.planets; delete old.planet; delete old.worlds; delete old.player.inventory.fuel; delete old.storage.fuel;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.planets.length, 4);
+  assert.equal(back.player.inventory.fuel, 0);
+  assert.equal(envOf(back.seed), KINDS.ember);
+  live(back, 30);
+});
+
+// ---- the guide
+import { advise } from '../src/sim/guide.js';
+
+test('the guide: welcome, then the first goal with where to go, using this planet\'s names', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  assert.equal(advise(s).id, 'move');
+  s.stats.distance = 10;
+  let a = advise(s);
+  assert.equal(a.level, 'goal');
+  assert.match(a.title, /Harvest 3 Oxy blooms/);
+  assert.match(a.text, /hold E/);
+  const n = s.nodes.find((k) => k.x === a.target.x && k.z === a.target.z);
+  assert.equal(n.type, 'oxy', 'it points at the nearest air plant');
+  const f = onPlanet('frost'); f.stats.distance = 10; f.played = 500;
+  assert.match(advise(f).title, /Frost lichens/);
+});
+
+test('the guide warns about the most urgent thing, and says how to fix it', () => {
+  const s = newGame(7);
+  quiet(s); still(s); s.stats.distance = 10;
+  s.player.o2 = 40;
+  assert.equal(advise(s).id, 'mid-air');
+  assert.ok(advise(s).target, 'nothing carried: it shows where to find air');
+  s.player.o2 = 15;
+  assert.equal(advise(s).level, 'danger');
+  s.player.inventory.oxy = 1;
+  assert.match(advise(s).text, /Press 1/);
+  assert.equal(advise(s).target, null);
+  // a hunter outranks thirst
+  const c = s.predators[0]; c.state = 'chase'; c.x = s.player.x + 5; c.z = s.player.z;
+  assert.equal(advise(s).id, 'hunter');
+  // lava outranks everything
+  const a = onPlanet('ash'); quiet(a);
+  let spot = null; for (let x = -150; x < 150 && !spot; x += 2) for (let z = -150; z < 150 && !spot; z += 2) if (lavaAt(a.seed, x, z)) spot = [x, z];
+  a.player.x = spot[0]; a.player.z = spot[1]; a.player.o2 = 10;
+  assert.equal(advise(a).id, 'lava');
+});
+
+test('the landing pod stands at the start on every planet, blocks the way, and "back to base" leads to it', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  s.player.x = POD.x + 5; s.player.z = POD.z;
+  run(s, 4, { mx: -1, mz: 0 });
+  assert.ok(Math.hypot(s.player.x - POD.x, s.player.z - POD.z) >= POD.radius, 'you cannot walk through it');
+  assert.match(placeProblem(s, 'workbench', POD.x + 1, POD.z), /pod/);
+  for (const n of s.nodes) assert.ok(Math.hypot(n.x - POD.x, n.z - POD.z) > 3.5, 'nothing grows on it');
+  s.player.x = 120; s.player.z = 40;
+  const a = advise(s, { home: true });
+  assert.equal(a.id, 'home'); assert.equal(a.target.label, 'Landing pod');
+  s.buildings.push({ id: 0, type: 'shelter', x: 10, z: -10, rot: 0 });
+  assert.equal(advise(s, { home: true }).target.label, 'Your shelter', 'once you have a shelter, home is the shelter');
+  s.player.o2 = 10;
+  assert.equal(advise(s, { home: true }).level, 'danger', 'danger still comes first');
+  const f = onPlanet('frost'); f.buildings.push({ id: 0, type: 'rocket', x: 0, z: -9, rot: 0 });
+  assert.equal(advise(f, { home: true }).target.label, 'Your rocket', 'on other planets there is no pod: home is your rocket');
+  f.player.x = POD.x; f.player.z = POD.z + 3; run(f, 1, { mx: 0, mz: -1 });
+  assert.ok(Math.hypot(f.player.x - POD.x, f.player.z - POD.z) < 2.5, 'nothing blocks the way where the pod would be');
+});
+
+// ---- finishing phases 4 and 5
+
+test('single guards take their own orders; a squad order resets them', () => {
+  const s = newGame(7);
+  quiet(s); still(s); base(s);
+  Object.assign(s.storage, { crystal: 60, food: 20 }); s.player.inventory.stone = 60;
+  withGuards(s, 3);
+  const [a, b] = guardsOf(s);
+  assert.ok(setGuardOrder(s, a.id, 'hold', { x: 30, z: -20 }));
+  assert.ok(setGuardOrder(s, b.id, 'follow'));
+  s.player.x = -30; s.player.z = 20;
+  live(s, 30);
+  assert.ok(Math.hypot(a.x - 30, a.z + 20) < 2, 'held its spot');
+  assert.ok(Math.hypot(b.x - s.player.x, b.z - s.player.z) < 6, 'followed you');
+  assert.equal(setGuardOrder(s, a.id, 'attack', 0), false, 'only enemies can be attacked');
+  setOrders(s, 'guard');
+  assert.ok(guardsOf(s).every((g) => !g.order));
+});
+
+test('an enemy colony marches on your shelter; your people eat from storage and leave if starved', () => {
+  const s = newGame(7);
+  quiet(s); still(s); base(s);
+  s.clock = PROTECTION + 10;
+  const col = s.colonies[0]; col.level = 2;
+  declareEnemy(s, 0);
+  s.director.war = 0;
+  run(s, 0.2, {});
+  assert.ok(s.raids.some((r) => r.from === 0 && r.to === 'player'), 'they come for you');
+  // upkeep
+  const t = newGame(7); quiet(t); still(t); base(t);
+  t.director.settler = 0; run(t, 0.2, {}); t.player.x = t.settler.x + 1; t.player.z = t.settler.z;
+  assert.ok(inviteSettler(t));
+  const me = t.colonists[t.colonists.length - 1];
+  t.storage.food = 1;
+  t.director.upkeep = t.time + 1; run(t, 2, {});
+  assert.equal(t.storage.food, 0, 'ate a meal');
+  for (let d = 0; d < 2; d++) { t.director.upkeep = t.time + 1; run(t, 2, {}); }
+  assert.ok(!t.colonies[me.colony].player, 'two hungry days and they left');
+});
+
+test('a planet you return to has carried on: colonies grew and your settlers gathered', () => {
+  const s = newGame(7);
+  quiet(s); still(s); base(s);
+  s.director.settler = 0; run(s, 0.2, {}); s.player.x = s.settler.x + 1; s.player.z = s.settler.z;
+  assert.ok(inviteSettler(s));
+  const stock0 = s.colonies[0].stock, store0 = Object.values(s.storage).reduce((a, b) => a + b, 0);
+  s.buildings.push({ id: 9, type: 'rocket', x: 14, z: -8, rot: 0 });
+  s.player.x = 12; s.player.z = -6;
+  const to = s.planets.find((p) => p.kind === 'verdant').id;
+  Object.assign(s.player.inventory, { fuel: 40, food: 20 });
+  assert.ok(travel(s, to));
+  s.clock += 3600; s.time += DAY_LENGTH * 3;
+  s.player.x = 0; s.player.z = -6;
+  const events = [];
+  assert.ok(travel(s, 0)); events.push(...s.events);
+  assert.ok(s.colonies[0].stock > stock0 + 30, 'they kept working');
+  const back = events.find((e) => e.type === 'planetaway');
+  assert.ok(back && back.gathered > 10, 'your settler filled your storage');
+  assert.ok(Object.values(s.storage).reduce((a, b) => a + b, 0) > store0);
+});

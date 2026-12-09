@@ -1,0 +1,693 @@
+// Draws the world with Three.js. Reads the game state; never changes it.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { heightAt, REGION_HALF, PLAY_RADIUS, LAVA_LEVEL, lavaAt, envOf, rocks, POD } from '../sim/world.js';
+import { createFx } from './fx.js';
+import { PALETTES } from './palette.js';
+import { kindOf } from '../sim/world.js';
+import { colonyBuildings, LAND, shielded } from '../sim/society.js';
+import { rng, fbm, smooth } from '../sim/noise.js';
+import { dayPhase, nodeReady, WALK_SPEED, HUNTERS, HERD, ITEMS, ready, TERRITORY } from '../sim/sim.js';
+
+const C = (hex) => new THREE.Color(hex);
+const PAL = {};          // set from the planet's palette when the view is made
+// Held tools attach to this bone (the loader strips the dot from Blender's "hand.R"), this far along it: the middle of the fist.
+const HAND_BONE = 'handR', PALM = 0.115;
+// Where the astronaut's feet-origin goes, in the rover's own space, so the seated pose lands on the seat.
+const SEAT = [0, 0.22, -0.20];
+
+function materials(side) {
+  const base = { vertexColors: true, flatShading: true, metalness: 0, side };
+  const glow = (hex, k) => new THREE.MeshStandardMaterial({ ...base, roughness: 0.4, emissive: C(hex), emissiveIntensity: k });
+  return {
+    matte: new THREE.MeshStandardMaterial({ ...base, roughness: 0.85 }),
+    gloss: new THREE.MeshStandardMaterial({ ...base, roughness: 0.2 }),
+    glow_cyan: glow('#3BF3FA', 3.0), glow_magenta: glow('#C81FB4', 0.55), glow_leaf: glow('#2BD0F0', 1.6), glow_amber: glow('#FFB53A', 4.0), glow_red: glow('#FF3A4A', 7.0),
+  };
+}
+
+function buildTerrain(seed) {
+  const cliffs = envOf(seed).big.model !== 'rock', hot = envOf(seed).hazard === 'lava';
+  const N = 220, size = REGION_HALF * 2, cell = size / N;
+  const pos = new Float32Array(N * N * 18), col = new Float32Array(N * N * 18);
+  const rand = rng(seed + 99), c = new THREE.Color(), c2 = new THREE.Color();
+  // Mountains are drawn in big flat facets: heights there come from a grid 4 cells wide.
+  const G = 4, coarseH = (gi, gj) => heightAt(seed, -REGION_HALF + gi * G * cell, -REGION_HALF + gj * G * cell);
+  const coarse = (i, j) => {
+    const gi = Math.min(N / G - 1, Math.floor(i / G)), gj = Math.min(N / G - 1, Math.floor(j / G)), fx = i / G - gi, fz = j / G - gj;
+    const h00 = coarseH(gi, gj), h10 = coarseH(gi + 1, gj), h01 = coarseH(gi, gj + 1), h11 = coarseH(gi + 1, gj + 1);
+    if ((gi + gj) & 1) return fx + fz < 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+    return fx > fz ? h00 + (h10 - h00) * fx + (h11 - h10) * fz : h00 + (h11 - h01) * fx + (h01 - h00) * fz;
+  };
+  const H = (i, j) => {
+    const x = -REGION_HALF + i * cell, z = -REGION_HALF + j * cell, w = smooth((Math.hypot(x, z) - 226) / 22);
+    return w <= 0 ? heightAt(seed, x, z) : heightAt(seed, x, z) * (1 - w) + coarse(i, j) * w;
+  };
+  const hs = new Float32Array((N + 1) * (N + 1));
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) hs[i * (N + 1) + j] = H(i, j);
+  let o = 0;
+  const tri = (a, b, d) => {
+    const cx = (a[0] + b[0] + d[0]) / 3, cy = (a[1] + b[1] + d[1]) / 3, cz = (a[2] + b[2] + d[2]) / 3;
+    const k = smooth(0.5 + 0.9 * (fbm(cx * 0.02, cz * 0.02, seed + 11, 2) - 0.5) * 2);
+    c.copy(PAL.groundDk).lerp(PAL.groundLt, k * 0.8 + rand() * 0.10);
+    if (fbm(cx * 0.012, cz * 0.012, seed + 21, 2) > 0.6) c.lerp(PAL.dust, 0.6);
+    const slope = Math.max(Math.abs(a[1] - b[1]), Math.abs(a[1] - d[1]), Math.abs(b[1] - d[1])) / cell;
+    const m = Math.max(smooth((cy - 7) / 9), cliffs ? smooth(slope * 1.1 - 0.6) : 0);
+    if (m > 0) c.lerp(c2.copy(PAL.mtn).lerp(PAL.mtnDk, smooth(slope * 1.1 - 0.25)), m);
+    c.multiplyScalar(m > 0.5 ? 1 : 0.95 + rand() * 0.10);
+    if (hot && cy < LAVA_LEVEL + 0.9) c.lerp(c2.set('#C8380C'), 0.6 * smooth((LAVA_LEVEL + 0.9 - cy) / 0.9));
+    for (const v of [a, b, d]) { pos.set(v, o); col.set([c.r, c.g, c.b], o); o += 3; }
+  };
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const P = (di, dj) => [-REGION_HALF + (i + di) * cell, hs[(i + di) * (N + 1) + j + dj], -REGION_HALF + (j + dj) * cell];
+    const p00 = P(0, 0), p10 = P(1, 0), p11 = P(1, 1), p01 = P(0, 1);
+    const far = Math.hypot(p00[0], p00[2]) > 226;                 // in the mountains, split along the facet's own diagonal
+    const alongMain = far ? !((Math.floor(i / G) + Math.floor(j / G)) & 1) : (i + j) % 2 === 1;
+    if (alongMain) { tri(p00, p01, p11); tri(p00, p11, p10); } else { tri(p00, p01, p10); tri(p10, p01, p11); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 }));
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function buildSky() {
+  const u = { top: { value: C('#2F7F7C') }, horizon: { value: C('#8FD6B8') }, band: { value: C('#F0B27C') }, night: { value: 0 },
+    moonA: { value: new THREE.Vector3(-0.35, 0.33, -0.87).normalize() }, moonB: { value: new THREE.Vector3(-0.08, 0.27, -0.96).normalize() } };
+  const mat = new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vDir; uniform vec3 top, horizon, band, moonA, moonB; uniform float night;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      vec3 moon(vec3 col, vec3 d, vec3 m, float size, vec3 tint){
+        float c = cos(size), a = smoothstep(c, c + (1.0 - c) * 0.05, dot(d, m));
+        float shade = mix(1.0, 0.6, smoothstep(c, c + (1.0 - c) * 0.6, dot(d, normalize(m + vec3(-0.03, -0.03, 0.0) * size * 12.0))));
+        return mix(col, tint * shade * mix(0.9, 1.5, night), a * 0.85); }
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 col = mix(horizon, top, smoothstep(0.0, 0.5, d.y));
+        col = mix(col, band, smoothstep(0.10, -0.02, d.y) * 0.75);
+        vec2 g = floor(d.xz / max(d.y, 0.05) * 60.0);
+        col += vec3(0.8, 0.9, 1.0) * step(0.9975, hash(g)) * night * smoothstep(0.05, 0.3, d.y) * 0.9;
+        col = moon(col, d, moonA, 0.075, vec3(0.70, 0.62, 0.36));
+        col = moon(col, d, moonB, 0.026, vec3(0.50, 0.56, 0.46));
+        gl_FragColor = vec4(col, 1.0); }` });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 12), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  return { mesh, u };
+}
+
+/** One model drawn many times. A model may have several materials; each is its own instanced mesh. */
+class Instanced {
+  constructor(parts, count, scene, shadow, sphere) {
+    this.meshes = parts.map(({ geometry, material }) => {
+      const m = new THREE.InstancedMesh(geometry, material, Math.max(1, count));
+      m.count = count; m.castShadow = shadow; m.receiveShadow = true;
+      m.boundingSphere = sphere;                       // fixed by the cell it belongs to, so off-screen cells are skipped
+      scene.add(m);
+      return m;
+    });
+    this.n = 0;
+  }
+  add(matrix) { for (const m of this.meshes) m.setMatrixAt(this.n, matrix); return this.n++; }
+  set(i, matrix) { for (const m of this.meshes) { m.setMatrixAt(i, matrix); m.instanceMatrix.needsUpdate = true; } }
+}
+
+export async function createView(canvas, state, opts = {}) {
+  const seed = state.seed, look = PALETTES[kindOf(seed)];
+  for (const k of ['ground', 'groundLt', 'groundDk', 'dust', 'mtn', 'mtnDk']) PAL[k] = C(look[k]);
+  const low = !!opts.low;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, low ? 1 : 1.75));
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = !low;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(C(look.fog), 70, 400);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.3, 2000);
+  const cam = { yaw: 0.5, pitch: 0.28, dist: 6.5, colony: false, panX: 0, panZ: 0, homeX: 0, homeZ: 0, saved: null };
+
+  const sky = buildSky();
+  scene.add(sky.mesh);
+  scene.add(buildTerrain(seed));
+  const hemi = new THREE.HemisphereLight(0xb99ad0, 0xe07a3a, 1.1);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffd9a8, 3);
+  sun.castShadow = !low;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 260 });
+  let shadowHalf = 26;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
+  scene.add(sun, sun.target);
+
+  // ---- models
+  const loader = new GLTFLoader();
+  const propMats = materials(THREE.DoubleSide), charMats = materials(THREE.FrontSide), _dim = (charMats.glow_amber.emissiveIntensity = 2.2), sceneryMats = materials(THREE.DoubleSide);
+  for (const k of ['matte', 'gloss']) sceneryMats[k].color.set(look.tint);          // this planet's plants and rocks
+  const load = (name) => loader.loadAsync(`./models/${name}.glb`);
+  const partsOf = (gltf) => {
+    const parts = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => { if (o.isMesh) { o.geometry.applyMatrix4(o.matrixWorld); parts.push({ geometry: o.geometry, material: sceneryMats[o.material.name] || sceneryMats.matte }); } });
+    return parts;
+  };
+  // only this planet's own plants, scenery and animals are loaded
+  const env = envOf(seed), cap = (k) => k[0].toUpperCase() + k.slice(1);
+  const sets = [env.big, env.tuft, ...(env.tuft.extra ? [env.tuft.extra] : []), ...Object.values(env.nodes).map((d) => ({ model: d.model, variants: 2 })), ...(env.hunter.kind === 'burrower' ? [{ model: 'mound', variants: 1 }] : [])];
+  const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
+  const missing = [];
+  const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, ...propGltfs] = await Promise.all(
+    [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'),
+      ...names.map((n) => tryLoad(n, 'rock_0'))]);
+  if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
+  const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
+  const propParts = Object.fromEntries(names.map((n, i) => [n, partsOf(propGltfs[i])]));
+
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  const matrix = (x, z, rot, scale, sink = 0) => M.compose(V.set(x, heightAt(seed, x, z) - sink, z), Q.setFromAxisAngle(UP, rot), S.setScalar(scale));
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  // Everything scattered on the ground is grouped into square cells. A cell that is off screen or too far is not drawn.
+  const cells = [];
+  function place(parts, items, shadow, size, far) {
+    const buckets = new Map();
+    for (const it of items) { const key = Math.floor(it.x / size) + ',' + Math.floor(it.z / size); if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(it); }
+    for (const [key, list] of buckets) {
+      const [ci, cj] = key.split(',').map(Number), cx = (ci + 0.5) * size, cz = (cj + 0.5) * size;
+      const sphere = new THREE.Sphere(new THREE.Vector3(cx, heightAt(seed, cx, cz), cz), size * 0.71 + 9);
+      const inst = new Instanced(parts, list.length, scene, shadow, sphere);
+      for (const it of list) it.slot = [inst, inst.add(it.hidden ? ZERO : matrix(it.x, it.z, it.rot, it.scale, (it.sink || 0) * it.scale))];
+      cells.push({ inst, cx, cz, reach: far + size * 0.71 });
+    }
+  }
+  const rand = rng(seed + 5);
+  const ember = env.big.model === 'rock';
+  for (const set of [env.tuft, ...(env.tuft.extra ? [env.tuft.extra] : [])]) {          // ground cover: grass, ferns, moss, cinders
+    const lists = Array.from({ length: set.variants }, () => []);
+    for (let i = 0, n = Math.round(set.count * (low ? 0.45 : 1)); i < n; i++) {
+      const a = rand() * 6.283, r = 3 + Math.sqrt(rand()) * (PLAY_RADIUS + 12), x = Math.cos(a) * r, z = Math.sin(a) * r, v = Math.floor(rand() * set.variants), rot = rand() * 6.283, scale = 0.7 + rand() * 0.8;
+      if (!lavaAt(seed, x, z)) lists[v].push({ x, z, rot, scale });
+    }
+    lists.forEach((list, v) => place(propParts[`${set.model}_${v}`], list, false, 80, low ? 70 : 105));
+  }
+  for (let v = 0; v < env.big.variants; v++)          // big scenery comes from the game rules, so what you see is what blocks you
+    place(propParts[`${env.big.model}_${v}`], rocks(seed).filter((r) => r.variant === v).map((r) => ({ ...r, sink: ember ? 0.1 : 0.04 })), true, 165, 420);
+
+  // things the player can harvest
+  const nodeSlot = [], nodeShown = [];
+  for (const [type, def] of Object.entries(env.nodes)) for (let v = 0; v < 2; v++) {
+    const list = state.nodes.filter((n) => n.type === type && n.variant === v).map((n) => ({ id: n.id, x: n.x, z: n.z, rot: n.rot, scale: n.scale, hidden: true }));
+    place(propParts[`${def.model}_${v}`], list, true, 165, 330);
+    for (const it of list) { nodeSlot[it.id] = it.slot; nodeShown[it.id] = false; }
+  }
+  // lava lies in the low ground of an ash world: one glowing sheet that the terrain dips below
+  let lava = null;
+  if (env.hazard === 'lava') {
+    lava = new THREE.Mesh(new THREE.CircleGeometry(PLAY_RADIUS + 25, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.06), fog: true }));
+    lava.rotation.x = -Math.PI / 2; lava.position.y = LAVA_LEVEL;
+    scene.add(lava);
+  }
+  function syncNodes(s) {
+    for (const n of s.nodes) {
+      const ready = nodeReady(s, n);
+      if (ready === nodeShown[n.id]) continue;
+      nodeShown[n.id] = ready;
+      const [inst, i] = nodeSlot[n.id];
+      inst.set(i, ready ? matrix(n.x, n.z, n.rot, n.scale) : ZERO);
+    }
+  }
+
+  // ---- characters
+  const dress = (root) => root.traverse((o) => { if (o.isMesh) { o.material = charMats[o.material.name] || charMats.matte; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  function actor(gltf, root, mats) {
+    dress(root);
+    if (mats) root.traverse((o) => { if (o.isMesh) o.material = mats[o.material.name] || mats.matte; });
+    const mixer = new THREE.AnimationMixer(root), actions = {};
+    for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+    let current = null;
+    const play = (name, timeScale = 1, once = false) => {
+      const next = actions[name];
+      if (!next) return;
+      if (next !== current) {
+        next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+        next.clampWhenFinished = once;
+        next.reset().fadeIn(0.18).play();
+        if (current) current.fadeOut(0.18);
+        current = next;
+      }
+      next.timeScale = timeScale;
+    };
+    /** Start a one-shot clip again from its first frame (a second bite, a second swing). */
+    const again = (name, timeScale = 1) => { const a = actions[name]; if (!a) return; a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.reset().fadeIn(0.08).play(); a.timeScale = timeScale; if (current && current !== a) current.fadeOut(0.08); current = a; };
+    const speedOf = (name) => actions[name]?.getClip().userData?.speed || 0;
+    scene.add(root);
+    return { root, mixer, play, again, speedOf, has: (name) => !!actions[name] };
+  }
+  const astro = actor(astroGltf, astroGltf.scene);
+  const herd = state.creatures.map(() => actor(grazerGltf, cloneSkinned(grazerGltf.scene)));
+  const pack = state.predators.map(() => actor(stalkerGltf, cloneSkinned(stalkerGltf.scene)));
+  const packById = Object.fromEntries(state.predators.map((c, i) => [c.id, pack[i]]));
+  const mounds = env.hunter.kind === 'burrower' ? state.predators.map(() => { const g = new THREE.Group(); for (const part of propParts.mound_0) { const m = new THREE.Mesh(part.geometry, part.material); m.receiveShadow = true; g.add(m); } scene.add(g); return g; }) : null;
+
+  // other people: the same astronaut model, suit tinted in their colony's colour
+  const tinted = (hex, pale = 0.35) => { const m = materials(THREE.FrontSide), tint = C(hex).lerp(C('#ffffff'), pale); for (const k of ['matte', 'gloss']) m[k].color.copy(tint); for (const k of Object.keys(m)) m[k].name = k; return m; };
+  for (const [k, m] of Object.entries(charMats)) m.name = k;
+  const colonyMats = state.colonies.map((col) => tinted(col.color, col.raider ? 0 : 0.35));
+  const folk = [];                                   // made when first needed: settlers join during play
+  const guardMats = tinted('#2f6bff', 0.05);
+  const folkFor = (c) => folk[c.id] || (folk[c.id] = actor(astroGltf, cloneSkinned(astroGltf.scene), c.guard ? guardMats : colonyMats[c.colony] || (colonyMats[c.colony] = tinted(state.colonies[c.colony].color))));
+  for (const c of state.colonists) folkFor(c);
+  const settler = actor(astroGltf, cloneSkinned(astroGltf.scene), tinted('#ffffff', 0.6));
+  const trader = actor(astroGltf, cloneSkinned(astroGltf.scene), tinted('#8a5cff', 0.1));
+  const beast = actor(grazerGltf, cloneSkinned(grazerGltf.scene));
+  const beastH = HERD[env.herd.kind];
+  function person(a, c, dt, px, pz) {
+    const near = c.state !== 'away' && (c.x - px) ** 2 + (c.z - pz) ** 2 < 130 * 130;
+    a.root.visible = near;
+    if (!near) return;
+    a.root.position.set(c.x, heightAt(seed, c.x, c.z), c.z);
+    a.root.rotation.y = c.yaw;
+    if (c.state === 'down') a.play('Death', 1.25, true);
+    else if (c.state === 'harvest') a.play('Harvest', 1.4);
+    else if (c.fireT > 0) a.play('Shoot', 1);
+    else if (c.speed > 2) a.play('Run', c.speed / 3.0);
+    else if (c.speed > 0) a.play('Walk', c.speed / 0.94);
+    else a.play('Idle');
+    a.mixer.update(dt);
+  }
+  // each colony's land is marked by a ring in its colour; its buildings appear as it grows
+  const colonyBuilt = new Map();
+  for (const col of state.colonies.filter((k) => !k.raider && !k.player)) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(LAND - 0.7, LAND, 48), new THREE.MeshBasicMaterial({ color: C(col.color), transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(col.x, heightAt(seed, col.x, col.z) + 0.25, col.z);
+    scene.add(ring);
+  }
+  function syncColonies(s) {
+    for (const m of colonyBuilt.values()) if (m.userData.head && s.colonies[m.userData.col].turretAim !== undefined) m.userData.head.rotation.y = s.colonies[m.userData.col].turretAim - m.userData.rot;
+    for (const col of s.colonies) colonyBuildings(col).forEach((b, i) => {
+      const key = col.id + ':' + i;
+      if (colonyBuilt.has(key)) return;
+      const m = buildingModel[b.type].clone();
+      m.position.set(b.x, heightAt(seed, b.x, b.z), b.z); m.rotation.y = b.rot;
+      scene.add(m); colonyBuilt.set(key, m);
+      if (b.type === 'turret') Object.assign(m.userData, { head: m.getObjectByName('head'), col: col.id, rot: b.rot });
+      if (colonyBuilt.size > s.colonies.length) fx.shockwave({ position: m.position }, col.color);
+    });
+  }
+
+  // tools the astronaut holds: shown only while they are being used
+  const hand = astro.root.getObjectByName(HAND_BONE);
+  const held = {};
+  // With the arm hanging at rest the fingers point down and the thumb forward. A tool's handle runs up through the fist
+  // (towards the thumb) and its working end points where the fingers do, so it follows the arm in every pose.
+  const grip = new THREE.Quaternion();
+  let skinned = null;
+  astro.root.traverse((o) => { if (o.isSkinnedMesh && !skinned) skinned = o; });
+  if (hand && skinned) {
+    const rest = skinned.skeleton.boneInverses[skinned.skeleton.bones.indexOf(hand)].clone().invert();
+    const want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0)));
+    grip.setFromRotationMatrix(rest).invert().multiply(want);
+  }
+  for (const [name, gltf] of [['pickaxe', pickGltf], ['blaster', blasterGltf]]) {
+    const tool = gltf.scene;
+    tool.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.frustumCulled = false; } });
+    tool.position.set(0, PALM, 0); tool.quaternion.copy(grip); tool.visible = false;
+    if (hand) hand.add(tool);
+    held[name] = tool;
+  }
+
+  // buildings: one copy of the model per building the player has placed
+  const buildingModel = { workbench: benchGltf.scene, shelter: shelterGltf.scene, turret: turretGltf.scene, shieldgen: shieldGltf.scene, rocket: rocketGltf.scene };
+  for (const m of Object.values(buildingModel)) m.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } });
+  const built = new Map();
+  const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(TERRITORY, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.42, 1.0), transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false, wireframe: true, fog: false }));
+  dome.visible = false; dome.scale.y = 0.7;
+  scene.add(dome);
+  // while something is being built it is drawn as a see-through frame
+  const frameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.6, 1.7), transparent: true, opacity: 0.3, depthWrite: false, wireframe: false });
+  const frame = (root) => root.traverse((o) => { if (o.isMesh) { o.material = frameMat; o.castShadow = false; } });
+  function syncBuildings(s) {
+    for (const b of s.buildings) {
+      const done = ready(s, b), had = built.get(b.id);
+      if (had && had.done === done) continue;
+      if (had) scene.remove(had.m);
+      const m = buildingModel[b.type].clone();
+      if (!done) frame(m);
+      m.position.set(b.x, heightAt(seed, b.x, b.z), b.z); m.rotation.y = b.rot;
+      scene.add(m); built.set(b.id, { m, done, head: m.getObjectByName('head') || null, ring: null });
+      if (done && b.type === 'shelter') {                // a finished shelter marks your territory
+        const ring = new THREE.Mesh(new THREE.RingGeometry(TERRITORY - 0.7, TERRITORY, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.5, 1.6), transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.set(b.x, heightAt(seed, b.x, b.z) + 0.25, b.z);
+        scene.add(ring);
+      }
+    }
+    for (const b of s.buildings) { const v = built.get(b.id); if (v.head && b.aim !== undefined) v.head.rotation.y += ((((b.aim - b.rot - v.head.rotation.y) + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.25; }
+    const home = s.buildings.find((b) => b.type === 'shelter' && ready(s, b));
+    dome.visible = !!home && shielded(s);
+    if (dome.visible) { dome.position.set(home.x, heightAt(seed, home.x, home.z), home.z); dome.material.opacity = 0.5 + 0.2 * Math.sin(t * 2); dome.rotation.y = t * 0.1; }
+    if (built.size > s.buildings.length) for (const [id, v] of built) if (!s.buildings.some((b) => b.id === id)) { scene.remove(v.m); built.delete(id); }
+  }
+  // the rover: one model, six wheels that turn, tilted to the ground under it
+  const rover = roverGltf.scene, wheels = [];
+  rover.traverse((o) => { if (o.isMesh) { o.material = o.userData.real = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } if (o.name.startsWith('wheel_')) wheels.push(o); });
+  let roverDone = true;
+  rover.visible = false; rover.rotation.order = 'YXZ';
+  scene.add(rover);
+  let roverT = 0;
+  function syncRover(s, dt) {
+    const r = s.rover;
+    rover.visible = !!r;
+    if (!r) return;
+    if (ready(s, r) !== roverDone) { roverDone = ready(s, r); rover.traverse((o) => { if (o.isMesh) { o.material = roverDone ? o.userData.real : frameMat; o.castShadow = roverDone; } }); }
+    const fx_ = Math.sin(r.yaw), fz = Math.cos(r.yaw), h = (dx, dz) => heightAt(seed, r.x + dx, r.z + dz);
+    const pitch = Math.atan2(h(-fx_ * 1.1, -fz * 1.1) - h(fx_ * 1.1, fz * 1.1), 2.2), roll = Math.atan2(h(fz * 0.8, -fx_ * 0.8) - h(-fz * 0.8, fx_ * 0.8), 1.6);
+    rover.position.set(r.x, (h(fx_ * 1.1, fz * 1.1) + h(-fx_ * 1.1, -fz * 1.1) + h(0, 0) * 2) / 4, r.z);
+    rover.rotation.set(pitch, r.yaw, -roll);
+    for (const w of wheels) w.rotation.x += r.speed * dt / 0.38;
+    if (r.speed > 2 && (roverT -= dt) <= 0) { roverT = 0.09; fx.puff(r.x - fx_ * 1.3, rover.position.y + 0.15, r.z - fz * 1.3, '#F2B890', 0.34); }
+  }
+
+  // the pod you landed in, at the same spot on every planet
+  const pod = podGltf.scene.clone();
+  pod.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } });
+  if (missing.includes('pod')) pod.scale.setScalar(0.4);                                  // stand-in until the pod model exists
+  pod.position.set(POD.x, heightAt(seed, POD.x, POD.z), POD.z); pod.rotation.y = POD.rot;
+  pod.visible = state.planet === 0;                          // on other planets you came by rocket
+  scene.add(pod);
+
+  // the see-through preview while choosing where a building goes
+  const ghostMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false, fog: false });
+  const ghosts = {};
+  // The guide's beacon: a faint column of light over where it is sending you, seen from far away. Gone once you are close.
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 40, 8, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.68, 0.22), transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  beacon.visible = false;
+  scene.add(beacon);
+  function setGuide(target) {
+    const p = state.player;
+    beacon.visible = !!target && Math.hypot(target.x - p.x, target.z - p.z) > 8;
+    if (beacon.visible) { beacon.position.set(target.x, heightAt(seed, target.x, target.z) + 20, target.z); beacon.material.opacity = 0.16 + 0.06 * Math.sin(performance.now() / 300); }
+  }
+  // ---- launch and landing: the rocket rises on a column of flame, or comes down on one
+  let cine = null, pendingLanding = null;
+  const flame = new THREE.Group();
+  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.1, 0.35), transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+  const flameCone = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.5, 8, 1, true), flameMat);
+  flameCone.rotation.x = Math.PI; flameCone.position.y = -2.1;
+  const flameCore = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.6, 8, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.4, 1.6), transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
+  flameCore.rotation.x = Math.PI; flameCore.position.y = -1.2;
+  flame.add(flameCone, flameCore); flame.visible = false; scene.add(flame);
+  const ease = (k) => k * k * (3 - 2 * k);
+  function runCine(s, dt) {
+    const c = cine;
+    c.t += dt;
+    const k = Math.min(1, c.t / c.dur), ground = heightAt(seed, c.m.position.x, c.m.position.z);
+    let lift;
+    if (c.kind === 'launch') lift = c.t < 0.9 ? 0 : (c.t - 0.9) ** 2.2 * 7;                  // engines roar, then it climbs faster and faster
+    else lift = c.t < c.dur ? 70 * (1 - ease(k)) ** 1.6 : 0;                                   // slows as it nears the ground
+    c.m.position.y = ground + lift;
+    const firing = c.kind === 'launch' || c.t < c.dur;
+    flame.visible = firing;
+    if (firing) {
+      flame.position.copy(c.m.position); flame.position.y += 0.25;
+      const f = 0.85 + 0.3 * Math.random(); flameCone.scale.set(f, 0.8 + 0.5 * Math.random() + (c.kind === 'land' ? 0.6 * (1 - k) : Math.min(1.4, c.t * 0.5)), f);
+      if (lift < 8 && Math.random() < 0.7) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 3; fx.puff(c.m.position.x + Math.sin(a) * r, ground + 0.2, c.m.position.z + Math.cos(a) * r, look.dust, 0.6); }
+    }
+    focus.copy(c.m.position); focus.y += 3.5 + Math.min(lift, 30) * 0.5;
+    cam.dist = 20 + Math.min(lift, 40) * 0.4; cam.pitch = 0.16;
+    if (c.kind === 'land' && c.t >= c.dur && !c.done) {                                       // touchdown
+      c.done = true;
+      fx.shockwave({ position: c.m.position.clone() }, '#F2B890');
+      for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; fx.puff(c.m.position.x + Math.sin(a) * 2.5, ground + 0.2, c.m.position.z + Math.cos(a) * 2.5, look.dust, 0.8); }
+    }
+    if ((c.kind === 'launch' && c.t >= c.dur) || (c.kind === 'land' && c.t >= c.dur + 1.2)) { cine = null; flame.visible = false; c.resolve(); }
+  }
+  /** Lift off: resolves when the rocket is out of sight. */
+  const launch = (building) => new Promise((resolve) => { const v = built.get(building.id); if (!v) return resolve(); cine = { kind: 'launch', t: 0, dur: 4.2, m: v.m, resolve }; });
+  /** Come down onto the rocket's spot: resolves once you have stepped out. */
+  const landing = () => new Promise((resolve) => { pendingLanding = resolve; });
+  function startPendingLanding(s) {
+    if (!pendingLanding) return;
+    const r = s.buildings.find((b) => b.type === 'rocket'), v = r && built.get(r.id);
+    if (!v) return;
+    cine = { kind: 'land', t: 0, dur: 4.0, m: v.m, resolve: pendingLanding }; pendingLanding = null;
+  }
+
+  function setGhost(type, spot, ok) {
+    for (const [k, g] of Object.entries(ghosts)) g.visible = k === type;
+    if (!type) return;
+    if (!ghosts[type]) { const g = ghosts[type] = buildingModel[type].clone(); g.traverse((o) => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; } }); scene.add(g); }
+    ghosts[type].position.set(spot.x, heightAt(seed, spot.x, spot.z), spot.z); ghosts[type].rotation.y = spot.rot;
+    ghostMat.color.set(ok ? 0x3bf3fa : 0xff5a6a).multiplyScalar(1.4);
+  }
+
+  // What you can harvest is shown by a glowing arrow hanging over it. It lives in the 3D world, so it never lags or shakes as the camera moves.
+  const marker = new THREE.Group();
+  const arrowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.78, 0.82), transparent: true, opacity: 0.9, fog: false });   // kept under the glow threshold: no halo
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 4), arrowMat);
+  tip.rotation.x = Math.PI; tip.position.y = 0.18;                                  // points down at the thing
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), arrowMat);
+  shaft.position.y = 0.4;
+  marker.add(tip, shaft);
+  marker.visible = false;
+  const topOf = {};                                                                  // how tall each harvestable model is, for where the arrow hangs
+  for (const [name, parts] of Object.entries(propParts)) { let h = 0; for (const { geometry } of parts) { geometry.computeBoundingBox(); h = Math.max(h, geometry.boundingBox.max.y); } topOf[name] = h; }
+  scene.add(marker);
+
+  // ---- post-processing: bloom on the glowing parts, then tone mapping
+  let composer = null;
+  if (!low) {
+    // The glow effect draws into its own buffer, which skips the canvas's antialiasing; this buffer smooths edges itself (4 samples).
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 1.0));
+    composer.addPass(new OutputPass());
+  }
+  function resize() {
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+    renderer.setSize(w, h, false);
+    composer?.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+  addEventListener('resize', resize);
+
+  // ---- day and night
+  const K = { sunDay: C(look.sun), sunLow: C('#FF8A4A'), moon: C('#A8C0FF'), skyDay: C(look.ambient), skyNight: C('#6A78B8'), gndDay: C(look.bounce), gndNight: C('#5A4060'),
+    topDay: C(look.skyTop), topNight: C('#0B1630'), horDay: C(look.horizon), horNight: C('#22405E'), bandDay: C(look.band), bandLow: C('#FF8650'), bandNight: C('#2A3F66'),
+    fogDay: C(look.fog), fogNight: C('#1B3350') };
+  const sunDir = new THREE.Vector3(), tmpC = new THREE.Color();
+  function applyDay(s, focus) {
+    const p = dayPhase(s), elev = Math.sin((p - 0.25) * 2 * Math.PI);
+    const day = smooth((elev + 0.12) / 0.4), high = smooth(elev / 0.55);
+    const az = p * 2 * Math.PI + 0.9;
+    if (day > 0.03) { const el = Math.max(0.16, elev * 1.0); sunDir.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)); } else sunDir.copy(sky.u.moonA.value);
+    sun.color.copy(K.moon).lerp(tmpC.copy(K.sunLow).lerp(K.sunDay, high), day);
+    sun.intensity = 1.5 + 3.8 * day * (0.6 + 0.4 * high);
+    sun.target.position.copy(focus);
+    const half = Math.round(Math.min(75, Math.max(26, 14 + cam.dist * 1.1)));            // close up: sharp shadows; far out: shadows reach the edges
+    if (half !== shadowHalf) { shadowHalf = half; Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half }); sun.shadow.camera.updateProjectionMatrix(); }
+    sun.position.copy(focus).addScaledVector(sunDir, 120);
+    hemi.color.copy(K.skyNight).lerp(K.skyDay, day);
+    hemi.groundColor.copy(K.gndNight).lerp(K.gndDay, day);
+    hemi.intensity = 1.25 + 0.6 * day;
+    sky.u.top.value.copy(K.topNight).lerp(K.topDay, day);
+    sky.u.horizon.value.copy(K.horNight).lerp(K.horDay, day);
+    sky.u.band.value.copy(K.bandNight).lerp(tmpC.copy(K.bandLow).lerp(K.bandDay, high), day);
+    sky.u.night.value = 1 - day;
+    scene.fog.color.copy(K.fogNight).lerp(K.fogDay, day);
+  }
+
+  const fx = createFx(scene, low);
+  // weather: blizzard snow, night spores and eruption ash are flecks drifting round the camera, with the haze closing in
+  const FLECKS = low ? 250 : 700, fleckPos = new Float32Array(FLECKS * 3);
+  for (let i = 0; i < FLECKS * 3; i++) fleckPos[i] = (Math.random() - 0.5) * 44;
+  const fleckGeo = new THREE.BufferGeometry();
+  fleckGeo.setAttribute('position', new THREE.BufferAttribute(fleckPos, 3));
+  const flecks = new THREE.Points(fleckGeo, new THREE.PointsMaterial({ size: 0.16, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  flecks.frustumCulled = false;
+  scene.add(flecks);
+  const WEATHER = { blizzard: { color: '#FFFFFF', wind: [9, -3.5, 3], fog: 0.16, size: 0.2 }, spores: { color: '#B8FF8A', wind: [0.4, 0.7, 0.2], fog: 0.5, size: 0.13 }, lava: { color: '#FF7A3A', wind: [1.5, -2.2, 0.5], fog: 0.55, size: 0.15 } };
+  let storm = state.weather.storm ? 1 : 0;
+  function weather(s, dt) {
+    const w = WEATHER[env.hazard];
+    if (!w) return;
+    storm += ((s.weather.storm ? 1 : 0) - storm) * Math.min(1, dt * 0.8);
+    flecks.visible = storm > 0.02;
+    if (!flecks.visible) return;
+    flecks.material.opacity = 0.9 * storm; flecks.material.color.set(w.color); flecks.material.size = w.size;
+    flecks.position.copy(camera.position);
+    for (let i = 0; i < FLECKS; i++) for (let k = 0; k < 3; k++) { let v = fleckPos[i * 3 + k] + w.wind[k] * dt * (0.6 + (i % 5) * 0.2); if (v > 22) v -= 44; else if (v < -22) v += 44; fleckPos[i * 3 + k] = v; }
+    fleckGeo.attributes.position.needsUpdate = true;
+  }
+  const CLS_COLOR = { air: '#3BF3FA', food: '#FFB53A', water: '#4AA8FF', gem: '#E23ACB', ore: '#C9D4E0', heal: '#FF5A6A' };
+  const FX_COLOR = new Proxy({ cryo: '#8FE8FF', resin: '#FFB53A', obsidian: '#9A6CFF', sulfur: '#FFE14A' }, { get: (own, key) => own[key] || CLS_COLOR[ITEMS[key]?.cls] || '#FFFFFF' });
+  function onEvent(ev, s) {
+    if (ev.type === 'harvest') { const y = heightAt(seed, ev.x, ev.z) + 0.5; fx.burst(ev.x, y, ev.z, FX_COLOR[ev.item], ITEMS[ev.item].cls === 'gem' ? 16 : 9, ITEMS[ev.item].cls === 'gem' ? 4.2 : 2.6); }
+    else if (ev.type === 'use') fx.swirl(astro.root, FX_COLOR[ev.item]);
+    else if (ev.type === 'checkpoint') fx.beam({ x: ev.x, y: heightAt(seed, ev.x, ev.z), z: ev.z });
+    else if (ev.type === 'role') fx.shockwave(astro.root, '#FFB53A');
+    else if (ev.type === 'shot') {
+      const y0 = heightAt(seed, ev.x, ev.z) + (ev.high || 1.25), y1 = heightAt(seed, ev.tx, ev.tz) + (ev.hit ? 0.65 : 1.2);
+      const yaw = Math.atan2(ev.tx - ev.x, ev.tz - ev.z);
+      fx.bolt(ev.x + Math.sin(yaw) * 0.7, y0, ev.z + Math.cos(yaw) * 0.7, ev.tx, y1, ev.tz, '#3BF3FA');
+      if (ev.hit) fx.burst(ev.tx, y1, ev.tz, '#FF5A6A', 7, 2.4);
+    }
+    else if (ev.type === 'kill') { const y = heightAt(seed, ev.x, ev.z); fx.burst(ev.x, y + 0.7, ev.z, '#FF5A6A', 16, 3.6); for (let i = 0; i < 5; i++) fx.puff(ev.x, y + 0.2, ev.z, '#F2B890', 0.4); }
+    else if (ev.type === 'hurt') fx.burst(s.player.x, heightAt(seed, s.player.x, s.player.z) + 1.1, s.player.z, '#FF5A6A', 8, 2.4);
+    else if (ev.type === 'lunge') packById[ev.id]?.again(ev.clip || 'Attack', 1);
+    else if (ev.type === 'emerge') { packById[ev.id]?.again('Emerge', 1); const y = heightAt(seed, ev.x, ev.z); fx.burst(ev.x, y + 0.4, ev.z, '#E4F3FF', 18, 4.5); for (let i = 0; i < 6; i++) fx.puff(ev.x, y + 0.2, ev.z, '#E4F3FF', 0.5); }
+    else if (ev.type === 'burrow') { packById[ev.id]?.again('Burrow', 1); for (let i = 0; i < 5; i++) fx.puff(ev.x, heightAt(seed, ev.x, ev.z) + 0.2, ev.z, '#E4F3FF', 0.45); }
+    else if (ev.type === 'spit') { const y0 = heightAt(seed, ev.x, ev.z) + 1.7, y1 = heightAt(seed, ev.tx, ev.tz) + 0.2; fx.lob(ev.x, y0, ev.z, ev.tx, y1, ev.tz, ev.dur, '#FF8A2A', 3.5); fx.warn(ev.tx, y1, ev.tz, ev.dur, ev.radius); }
+    else if (ev.type === 'emberfall') { const y1 = heightAt(seed, ev.tx, ev.tz) + 0.2; fx.lob(ev.tx + 6, y1 + 38, ev.tz - 4, ev.tx, y1, ev.tz, ev.dur, '#FF5A1A', 0); fx.warn(ev.tx, y1, ev.tz, ev.dur, ev.radius); }
+    else if (ev.type === 'splash') { const y = heightAt(seed, ev.x, ev.z); fx.burst(ev.x, y + 0.3, ev.z, '#FF8A2A', 14, 4); for (let i = 0; i < 4; i++) fx.puff(ev.x, y + 0.2, ev.z, '#3A2A2A', 0.5); }
+    else if (ev.type === 'crafted') fx.swirl(astro.root, '#FFB53A');
+    else if (ev.type === 'conquered') { const at = { position: new THREE.Vector3(ev.x, heightAt(seed, ev.x, ev.z), ev.z) }; fx.shockwave(at, '#3BF3FA'); fx.beam(at.position); }
+    else if (ev.type === 'finished') fx.shockwave({ position: new THREE.Vector3(ev.x, heightAt(seed, ev.x, ev.z), ev.z) }, '#3FE08A');
+    else if (ev.type === 'built') { const at = { position: new THREE.Vector3(ev.x, heightAt(seed, ev.x, ev.z), ev.z) }; fx.shockwave(at, '#3BF3FA'); for (let i = 0; i < 8; i++) fx.puff(ev.x + (Math.random() - 0.5) * 3, at.position.y + 0.2, ev.z + (Math.random() - 0.5) * 3, '#F2B890', 0.45); }
+    else if (ev.type === 'death') fx.burst(s.player.x, heightAt(seed, s.player.x, s.player.z) + 1.0, s.player.z, '#FF5A6A', 10, 2.2);
+  }
+  const pv = new THREE.Vector3();
+  /** World point -> screen pixels (CSS). */
+  function project(x, y, z) {
+    pv.set(x, y, z).project(camera);
+    return { x: (pv.x * 0.5 + 0.5) * canvas.clientWidth, y: (-pv.y * 0.5 + 0.5) * canvas.clientHeight, visible: pv.z < 1 && Math.abs(pv.x) < 1.1 && Math.abs(pv.y) < 1.1 };
+  }
+  const domes = (s) => [...s.buildings.filter((b) => b.type === 'shelter'), ...s.colonies.flatMap((col) => (Math.abs(col.x - s.player.x) < 40 && Math.abs(col.z - s.player.z) < 40 ? colonyBuildings(col).filter((b) => b.type === 'shelter') : []))];
+  const focus = new THREE.Vector3();
+  let t = 0, stepT = 0;
+  function update(s, dt, target) {
+    t += dt;
+    const p = s.player, py = heightAt(seed, p.x, p.z);
+    syncRover(s, dt);
+    astro.root.rotation.set(0, p.yaw, 0);
+    if (p.driving) {                                  // sit on the seat and lean with the rover
+      astro.root.position.set(SEAT[0], SEAT[1], SEAT[2]).applyEuler(rover.rotation).add(rover.position);
+      astro.root.rotation.copy(rover.rotation);
+    } else astro.root.position.set(p.x, py, p.z);
+    astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur)));     // you are inside the rocket
+    const mining = !!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined;
+    held.pickaxe.visible = mining && p.dead <= 0;
+    held.blaster.visible = p.fireTimer > 0 && p.speed === 0 && p.dead <= 0;
+    if (p.dead > 0) astro.play('Death', 1.25, true);
+    else if (p.driving) astro.play(astro.has('Drive') ? 'Drive' : 'Idle');
+    else if (p.harvest && mining && astro.has('Mine')) astro.play('Mine', 1.0);
+    else if (p.harvest) astro.play('Harvest', 1.4);
+    else if (p.speed === 0 && p.fireTimer > 0 && astro.has('Shoot')) astro.play('Shoot', 1.0);
+    else if (p.speed === 0 && p.useTimer > 0) astro.play('Use', 1.1, true);
+    else if (p.speed === 0) astro.play('Idle'); else if (p.speed <= WALK_SPEED + 0.1) astro.play('Walk', p.speed / 0.94); else astro.play('Run', p.speed / 3.0);
+    if (p.speed > WALK_SPEED + 0.1 && (stepT -= dt) <= 0) { stepT = 0.24; fx.puff(p.x, py + 0.08, p.z, '#F2B890', 0.17); }
+    astro.mixer.update(dt);
+    s.creatures.forEach((c, i) => {
+      const a = herd[i], H = HERD[c.kind];
+      a.root.position.set(c.x, heightAt(seed, c.x, c.z), c.z);
+      a.root.rotation.y = c.yaw;
+      a.root.scale.setScalar(c.scale);
+      const near = (c.x - p.x) ** 2 + (c.z - p.z) ** 2 < 120 * 120;
+      a.root.visible = near;
+      if (!near) return;
+      if (c.state === 'curl') a.play('Curl', 1, true);
+      else if (c.state === 'uncurl') a.play('Uncurl', 1, true);
+      else if (c.state === 'flee' && c.speed > 0) {
+        a.play('Flee', c.speed / H.flee / c.scale);
+        if ((c.fxT = (c.fxT || 0) - dt) <= 0) { c.fxT = 0.16; fx.puff(c.x - Math.sin(c.yaw) * H.body, a.root.position.y + 0.15, c.z - Math.cos(c.yaw) * H.body, look.dust, 0.12 + H.body * 0.12); }
+      } else if (c.speed > 0) a.play('Walk', c.speed / H.walk / c.scale);
+      else a.play(c.graze ? 'Graze' : 'Idle');
+      a.mixer.update(dt);
+    });
+    s.predators.forEach((c, i) => {
+      const a = pack[i], H = HUNTERS[c.kind];
+      const near = c.state !== 'gone' && (c.x - p.x) ** 2 + (c.z - p.z) ** 2 < 130 * 130;
+      if (mounds) { const m = mounds[i]; m.visible = near && (c.state === 'buried' || c.state === 'emerge' || c.state === 'burrow'); if (m.visible) { m.position.set(c.x, heightAt(seed, c.x, c.z), c.z); m.scale.setScalar(c.scale); } }
+      a.root.visible = near && c.state !== 'buried';
+      if (!a.root.visible) return;
+      a.root.position.set(c.x, heightAt(seed, c.x, c.z), c.z);
+      a.root.rotation.y = c.yaw;
+      a.root.scale.setScalar(c.scale);
+      if (c.state === 'dead') a.play('Death', 1, true);
+      else if (c.state === 'attack' || c.state === 'spit' || c.state === 'emerge' || c.state === 'burrow') { /* one-shot clips, started by their events */ }
+      else if (c.speed > H.walk * 1.9 && a.has('Run')) {
+        a.play('Run', c.speed / H.run / c.scale);
+        if ((c.fxT = (c.fxT || 0) - dt) <= 0) { c.fxT = 0.2; fx.puff(c.x - Math.sin(c.yaw) * 1.0, a.root.position.y + 0.12, c.z - Math.cos(c.yaw) * 1.0, look.dust, 0.2); }
+      } else if (c.speed > 0) a.play('Walk', c.speed / H.walk / c.scale);
+      else a.play('Idle');
+      a.mixer.update(dt);
+    });
+    if (lava) lava.material.color.setRGB(1.45 + 0.2 * Math.sin(t * 1.3), 0.4 + 0.07 * Math.sin(t * 2.1), 0.06);
+    weather(s, dt);
+    syncNodes(s);
+    syncBuildings(s);
+    startPendingLanding(s);
+    syncColonies(s);
+    for (const c of s.colonists) person(folkFor(c), c, dt, p.x, p.z);
+    settler.root.visible = !!s.settler;
+    if (s.settler) person(settler, s.settler, dt, p.x, p.z);
+    person(trader, s.trader, dt, p.x, p.z);
+    const b = s.trader.beast;
+    beast.root.visible = trader.root.visible;
+    beast.root.position.set(b.x, heightAt(seed, b.x, b.z), b.z); beast.root.rotation.y = b.yaw; beast.root.scale.setScalar(0.72);
+    beast.play(b.speed > 0.1 ? 'Walk' : 'Idle', b.speed > 0.1 ? b.speed / beastH.walk / 0.72 : 1);
+    beast.mixer.update(dt);
+    for (const c of cells) { const v = (c.cx - p.x) ** 2 + (c.cz - p.z) ** 2 < c.reach * c.reach; for (const m of c.inst.meshes) m.visible = v; }
+    marker.visible = !!target;
+    if (target) {
+      const top = (topOf[`${env.nodes[target.type].model}_${target.variant}`] || 1) * target.scale;
+      marker.position.set(target.x, heightAt(seed, target.x, target.z) + top + 0.3 + 0.1 * Math.sin(t * 4), target.z);
+      marker.rotation.y = t * 1.6;
+      const busy = s.player.harvest ? 0.6 : 1;                                       // dims while you are working on it
+      arrowMat.opacity = 0.9 * busy;
+    }
+
+    if (cam.colony) focus.set(cam.panX, heightAt(seed, cam.panX, cam.panZ) + 1, cam.panZ); else focus.set(p.x, py + 1.35, p.z);
+    const savedDist = cam.dist, savedPitch = cam.pitch;
+    if (cine) runCine(s, dt);                                        // a launch or landing takes over the camera
+    const cp = Math.cos(cam.pitch);
+    camera.position.set(focus.x + Math.sin(cam.yaw) * cp * cam.dist, focus.y + Math.sin(cam.pitch) * cam.dist, focus.z + Math.cos(cam.yaw) * cp * cam.dist);
+    camera.position.y = Math.max(camera.position.y, heightAt(seed, camera.position.x, camera.position.z) + 0.6);
+    for (const b of domes(s)) if ((b.x - camera.position.x) ** 2 + (b.z - camera.position.z) ** 2 < 3.3 * 3.3) camera.position.y = Math.max(camera.position.y, heightAt(seed, b.x, b.z) + 4.4);   // never inside a shelter
+    camera.lookAt(focus);
+    sky.mesh.position.copy(camera.position);
+    const thick = WEATHER[env.hazard] ? 1 - storm * (1 - WEATHER[env.hazard].fog) : 1;      // a storm pulls the haze in close
+    scene.fog.near = (70 + cam.dist * 2) * thick * thick; scene.fog.far = (400 + cam.dist * 4) * thick;
+    applyDay(s, focus);
+    if (cine) { cam.dist = savedDist; cam.pitch = savedPitch; }
+    fx.update(dt);
+  }
+  /** The colony view: high above the colony, looking down. Moving pans the view; the astronaut stays put. */
+  function setColony(on, cx, cz) {
+    if (on === cam.colony) return;
+    cam.colony = on;
+    if (on) { cam.saved = { pitch: cam.pitch, dist: cam.dist }; Object.assign(cam, { pitch: 0.95, dist: 46, panX: cx, panZ: cz, homeX: cx, homeZ: cz }); }
+    else Object.assign(cam, cam.saved);
+  }
+  function pan(x, y, dt) {
+    const k = 26 * dt, nx = cam.panX + (Math.cos(cam.yaw) * x - Math.sin(cam.yaw) * y) * k, nz = cam.panZ + (-Math.sin(cam.yaw) * x - Math.cos(cam.yaw) * y) * k;
+    if (Math.hypot(nx - cam.homeX, nz - cam.homeZ) < 70) { cam.panX = nx; cam.panZ = nz; }
+  }
+  /** The point on the ground under a screen position, or null if the pointer is on the sky. */
+  const ray = new THREE.Raycaster();
+  function pick(clientX, clientY) {
+    ray.setFromCamera(new THREE.Vector2(clientX / canvas.clientWidth * 2 - 1, -(clientY / canvas.clientHeight) * 2 + 1), camera);
+    const o = ray.ray.origin, d = ray.ray.direction;
+    for (let k = 1; k < 400; k += 0.5) { const x = o.x + d.x * k, y = o.y + d.y * k, z = o.z + d.z * k; if (y <= heightAt(seed, x, z)) return { x, z }; }
+    return null;
+  }
+  function orbit(dx, dy, zoom) {
+    cam.yaw -= dx * 0.006;
+    cam.pitch = Math.min(1.35, Math.max(cam.colony ? 0.55 : 0.06, cam.pitch + dy * 0.005));
+    cam.dist = Math.min(cam.colony ? 90 : 70, Math.max(cam.colony ? 18 : 3.5, cam.dist * (1 + zoom * 0.12)));
+  }
+  renderer.info.autoReset = false;
+  let stats = { calls: 0, triangles: 0 };
+  const render = () => { renderer.info.reset(); composer ? composer.render() : renderer.render(scene, camera); stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
+  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
+}

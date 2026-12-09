@@ -1,0 +1,99 @@
+# Beyound-U — design decisions
+
+Working name: **Beyound-U**. Solo developer project.
+Status: planning. Nothing here is built yet except the art test in `art/`.
+
+## The game in one paragraph
+
+You land on an exoplanet and have to stay alive: air, food, water, temperature,
+creatures. You gather, hunt, craft and trade until you can build vehicles,
+equipment, weapons and an army. You then hold territory, defend it, take it from
+others, and travel to other planets, where the environment and the dangers are
+different. The world keeps running when you are away.
+
+## Decided
+
+| Topic | Decision |
+|---|---|
+| World | Continuous and endless. It keeps running while the player is offline |
+| Offline defence | A base can be attacked while its owner is away. The owner protects it with a shield (bought or earned) or with a standing defence force that fights automatically |
+| New players | Protected for 48 hours by default |
+| Death | Carried items vanish. The player restarts from the last checkpoint, or picks one of their 3 saved checkpoints |
+| Planets | All generated, none hand-designed. Generation must produce planets that are strategically interesting, each with its own ecosystem |
+| Roles | Not chosen from a menu. Earned from what the player actually does |
+| Scale | No player limit. Planets can be any size. One strong player holding a whole planet is allowed |
+| Liveliness | The world is full of computer-controlled inhabitants: creatures, traders, settlers, raiders and rival colonists that behave like players |
+| Timers | Real hours, as in most online games |
+| Look | Chunky low-poly 3D, following `MODELING_GUIDE.md`. Close camera for survival, zoomed-out camera for colony and strategy |
+| Assets | Made with Blender scripts only. Every model must pass `integrity.py` |
+| Platforms | PC first, tested in the browser. Mobile later |
+| Release | Single-player first, to avoid server costs. Multiplayer and a Steam release later |
+| Engine | Three.js in the browser, as long as performance and results hold up. Wrapped as a desktop app for Steam |
+| Price | Free. In-app purchases may be added later; nothing is designed around them yet |
+| Checkpoints | The game keeps the player's 3 most recent checkpoints, made automatically |
+| Diplomacy | Rival colonists can become allies or enemies. Politics is part of the strategy: alliances, betrayal, war |
+| Mobile target | High-end Android and iPhone. No real phone available yet, so testing uses the browser's phone mode and an Android emulator |
+
+## What the decisions mean for the build
+
+1. **Rival colonists are the multiplayer stand-in.** In single-player, the
+   other "players" are computer-controlled colonists who gather, build, trade
+   and raid under the same rules as the player. When real multiplayer arrives,
+   real players join the same world beside them.
+2. **The game rules run separately from the graphics.** The world simulation is
+   written as its own module that the screen only displays. Later that same
+   module moves to a server without being rewritten.
+3. **The world catches up when the player returns.** In single-player nothing
+   runs while the game is closed, so on start the game works out what happened
+   in the hours away: timers finished, crops grown, raids fought.
+4. **Planets come from a seed number.** The same seed always makes the same
+   planet, so worlds can be shared and saved cheaply.
+5. **Roles are tracked from actions.** The game counts what the player does
+   (hunting, trading, building, fighting, exploring) and grants role titles and
+   bonuses from those counts.
+
+## Phases
+
+| Phase | Result |
+|---|---|
+| 0. Design lock | This document complete (done 2026-12-09) |
+| 1. Survival slice | One generated region, one player: move, survive, harvest, creatures, day and night, save |
+| 2. Craft and build | Inventory, crafting, shelter, tools, weapons, rover, hostile creatures, checkpoints. Built so far: ore, 5 recipes (pickaxe, medkit, workbench, blaster, shelter), building placement, stalkers, blaster, checkpoint choice. Shelter storage (kept on death) and a solar rover are built too. Still to do: more recipes |
+| 3. Living world | Traders, settlers, raiders and rival colonists; trading and money; real-hour timers; catch-up after time away. Built so far: 3 rival colonies of named colonists who harvest, grow their base, fight stalkers and talk; standing, gifts, alliance and enemy status; credits and trading; a wandering trader. Colonies now deal, quarrel, go to war and raid each other on their own; a raider band attacks the richest colony or (after two days of protection) the player's shelter; stalkers hunt colonists. Settlers land and either join you (two per finished shelter, gathering into your storage) or the richest colony. Building takes real time and continues while the game is closed (workbench 2 min, rover 15 min, shelter 30 min; tunable). Phase 3 is complete |
+| 4. Colony and conflict | Strategy camera, territory, army, offline defence, shields, 48-hour protection, roles, alliances and war with rival colonists. Built so far: colony view from above with its panel and click-to-place building; territory 22 m around each finished shelter; turrets; a shield raised for 8 real hours at a time; 48 real hours of new-colony protection; raids resolved while away from turrets and armed settlers. Guards are trained at a shelter (three each, five real minutes) and ordered as a squad to guard home, follow the player or attack an enemy colony. A colony with nobody left standing and your people on its land surrenders: it becomes a vassal, pays tribute in crystals, opens its shelters to you, and its land counts as your territory. Phase 4 is complete in a first version; individual unit selection and colonies attacking the player's base in force are not built |
+| 5. More planets | Planet generator with different environments; travel that costs fuel, food and time. Built: each game has a system of four planets (ember, verdant, frost, ash) generated from the seed, each with its own terrain, climate, resources, stalkers, colonies and look; fuel cells; a rocket (one real hour to build); a star map; journeys that cost fuel and food and take game days. What you build stays on its planet and is kept. Rebuilt 2026-12-09 so that no planet shares its terrain generator, plants, materials, herd animal, hunter or danger with another (see the table below). Not built: planets you are not on stand still until you return; no launch or flight animation; four planets only |
+| 6. Steam release (single-player) | Desktop build, settings and pause menu, saves in the right place, Steam store page and achievements, controller support |
+| 7. Multiplayer (later, if the release does well) | Server, accounts, shared world, player trading |
+
+## Planets: each one is its own place
+
+Decided 2026-12-09: a planet is never a recolour of another. Each has its own terrain shape, plants, materials, creatures (with their own behaviour) and danger.
+All creatures in the game keep six limbs; everything else differs.
+
+| | Ember (start) | Frost | Verdant | Ash |
+|---|---|---|---|---|
+| Terrain | Rolling plains inside a mountain ring | Flat ice sheets on stepped levels, cut by sharp crevasse ridges | Close-packed round hills and basins with flat mesas | Crater field with raised rims and lava channels |
+| Air / food / water | Oxy bloom, Ember bulb, Aqua pod | Frost lichen, Snowberry, Melt-ice | Air spore, Honey gourd, Dew vine | Vent moss, Cinder root, Steam cap |
+| Gem / ore | Crystal, Ore | Cryo crystal, Iron-ice | Amber resin, Heartwood | Obsidian, Sulfur |
+| Herd animal | Grazer: flees | Woolback: slow, huddles; standing with the herd keeps you warm | Hopper: small, big swarms, scatters in hops | Shellback: armoured, curls up instead of fleeing |
+| Predator | Stalker: night hunter from a lair | Burrower: lies buried and bursts out when you walk over it | Lurkers: packs of three that surround you, day and night | Spitter: keeps its distance and spits fire you can sidestep |
+| Danger | Cold nights | Blizzards: you freeze unless sheltered, in the rover or among woolbacks | Night spores: air runs out much faster after dark | Lava underfoot, and ember-fall during eruptions |
+| Only made from here | | Cryo capacitor: blaster holds twice the charge | Resin stim: heals far more than a medkit | Obsidian plating: you take less damage |
+
+Any gem or ore works for ordinary recipes, so you can settle anywhere. The special recipes need that planet's own material, and the Thermal suit needs both
+cryo crystal and amber resin, so it rewards travelling.
+
+## Release plan
+
+Decided 2026-12-09: the single-player game is released on Steam first. Multiplayer is a later version, decided after seeing how the first release does.
+Phase 6 is therefore "Steam release (single-player)"; multiplayer becomes phase 7.
+
+## Open questions
+
+None blocking phase 1. To settle before the phase that needs them:
+
+1. ~~What a checkpoint saves and what triggers one.~~ Built in phase 2 with these defaults; say if any should change:
+   a checkpoint saves the place only (carried items and tools are lost on death, buildings stay); one is saved every
+   2 minutes while the player is healthy and not being hunted, and at once on reaching a shelter; the 3 most recent
+   are kept; on death the player has 8 seconds to pick one, otherwise the latest is used.
+2. What in-app purchases may sell, and whether they may affect combat. Needed before phase 6.

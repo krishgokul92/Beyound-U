@@ -1,0 +1,158 @@
+// All the game's sound. Effects, music and ambience are made in the browser, so the game is never silent;
+// any recorded file listed in /audio/manifest.json is played instead of its generated stand-in.
+import { createMusic, createAmbience } from './music.js';
+import { kindOf, envOf, lavaAt, LAVA_LEVEL } from '../sim/world.js';
+import { isNight } from '../sim/sim.js';
+const MUTE_KEY = 'beyound-u-mute', VOLUME_KEY = 'beyound-u-volume';
+export const DEFAULT_VOLUME = { music: 0.55, ambience: 0.7, effects: 0.85 };
+
+export function createSound() {
+  let ctx = null, master = null, noise = null, meter = null, bus = {}, music = null, ambience = null;
+  let muted = localStorage.getItem(MUTE_KEY) === '1';
+  let volume = { ...DEFAULT_VOLUME };
+  try { volume = { ...volume, ...JSON.parse(localStorage.getItem(VOLUME_KEY) || '{}') }; } catch { /* keep defaults */ }
+  const files = { music: {}, amb: {}, sfx: {} }, buffers = {};
+  fetch('./audio/manifest.json').then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null)).then((m) => { if (m) Object.assign(files, m); }).catch(() => {});
+
+  function start() {                                   // browsers only allow sound after the player does something
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 1;
+    const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -10; limiter.ratio.value = 6;
+    meter = ctx.createAnalyser(); meter.fftSize = 2048;
+    master.connect(limiter).connect(meter); meter.connect(ctx.destination);
+    for (const k of ['music', 'ambience', 'effects']) { bus[k] = ctx.createGain(); bus[k].gain.value = volume[k]; bus[k].connect(master); }
+    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    music = createMusic(ctx, bus.music, files);
+    ambience = createAmbience(ctx, bus.ambience, noise, files);
+  }
+  for (const type of ['pointerdown', 'keydown', 'touchstart']) addEventListener(type, start, { passive: true });
+
+  /** One tone: from f0 to f1 Hz over `dur` seconds. */
+  function tone(f0, f1, dur, vol = 0.3, type = 'sine', delay = 0) {
+    if (!ctx || vol <= 0.004) return;
+    vol = Math.min(0.9, vol * 1.6);
+    const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(bus.effects);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  /** A burst of filtered noise: thuds, growls, dust. */
+  function hiss(freq, dur, vol = 0.3, delay = 0, q = 1) {
+    if (!ctx || vol <= 0.004) return;
+    const t = ctx.currentTime + delay, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = noise;
+    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(bus.effects);
+    src.start(t, Math.random() * 0.5, dur + 0.05);
+  }
+  const chime = (notes, vol = 0.22, gap = 0.1, type = 'triangle') => notes.forEach((f, i) => tone(f, f, 0.32, vol * 1.6, type, i * gap));
+
+  /** How loud something at (x, z) is for the player: full volume beside them, silent beyond 55 m. */
+  const near = (state, ev) => (ev.x === undefined ? 1 : Math.max(0, 1 - Math.hypot(ev.x - state.player.x, ev.z - state.player.z) / 55));
+
+  const CUES = {
+    harvest: (v, ev) => { if (ev.item === 'crystal' || ev.item === 'stone') { hiss(2600, 0.12, 0.35 * v, 0, 3); tone(1400, 2200, 0.14, 0.14 * v, 'triangle', 0.03); } else tone(420, 880, 0.13, 0.22 * v); },
+    use: () => tone(300, 620, 0.35, 0.16),
+    crafted: () => chime([660, 880]),
+    built: (v) => { hiss(140, 0.3, 0.5 * v, 0, 0.8); tone(110, 60, 0.3, 0.3 * v); },
+    finished: (v) => chime([523, 659, 784], 0.22 * Math.max(v, 0.4)),
+    shot: (v, ev) => { const k = ev.by === undefined ? 1 : 0.6; tone(1500, 240, 0.16, 0.2 * v * k, 'sawtooth'); hiss(3000, 0.08, 0.14 * v * k, 0, 2); },
+    hurt: () => { tone(160, 70, 0.22, 0.4, 'square'); hiss(300, 0.2, 0.3); },
+    kill: (v) => tone(300, 60, 0.5, 0.25 * v, 'sawtooth'),
+    lunge: (v) => hiss(520, 0.28, 0.5 * v, 0, 4),
+    spotted: (v) => { hiss(180, 0.6, 0.5 * Math.max(v, 0.5), 0, 5); tone(90, 70, 0.6, 0.2, 'sawtooth'); },
+    death: () => { tone(330, 55, 1.4, 0.3, 'triangle'); },
+    respawn: () => chime([392, 523], 0.16, 0.18),
+    checkpoint: () => chime([784, 1047], 0.14, 0.16, 'sine'),
+    objective: () => chime([880, 1175], 0.14, 0.09, 'sine'),
+    role: () => chime([523, 659, 784, 1047], 0.2, 0.11),
+    trade: () => chime([1568, 2093], 0.12, 0.06, 'sine'),
+    gift: () => chime([659, 988], 0.14),
+    alliance: () => chime([523, 784, 1047, 1319], 0.2, 0.13),
+    war: () => { tone(196, 185, 0.6, 0.3, 'sawtooth'); tone(147, 139, 0.6, 0.3, 'sawtooth', 0.05); },
+    raid: (v, ev) => { const k = ev.to === 'player' ? 1 : 0.35; for (let i = 0; i < 3; i++) tone(740, 740, 0.16, 0.26 * k, 'square', i * 0.26); },
+    settled: () => chime([587, 740, 880], 0.18),
+    spit: (v) => { hiss(900, 0.35, 0.4 * v, 0, 2); tone(500, 160, 0.35, 0.2 * v, 'sawtooth'); },
+    emberfall: (v) => tone(1800, 400, 1.5, 0.06 * v, 'sine'),
+    splash: (v) => { hiss(220, 0.4, 0.6 * v, 0, 0.8); tone(140, 50, 0.4, 0.3 * v); },
+    emerge: (v) => { hiss(1400, 0.5, 0.6 * Math.max(v, 0.5), 0, 0.8); tone(80, 220, 0.3, 0.3, 'sawtooth'); },
+    burrow: (v) => hiss(700, 0.6, 0.35 * v, 0, 0.8),
+    weather: (v, ev) => { if (ev.on) for (let i = 0; i < 2; i++) tone(520, 390, 0.5, 0.22, 'triangle', i * 0.5); else chime([523, 659], 0.14); },
+    landed: () => chime([392, 494, 587, 784], 0.2, 0.16),
+    launch: (v, ev) => { hiss(120, ev.landing ? 3.6 : 4, 0.9, 0, 0.6); hiss(60, ev.landing ? 3.6 : 4, 0.8, 0, 0.5); tone(ev.landing ? 140 : 70, ev.landing ? 60 : 160, 4, 0.35, 'sawtooth'); },
+    alert: () => { tone(880, 880, 0.12, 0.22, 'square'); tone(660, 660, 0.16, 0.22, 'square', 0.15); },
+    trained: () => chime([392, 523, 659], 0.2, 0.09, 'square'),
+    conquered: () => chime([392, 523, 659, 784, 1047], 0.24, 0.14),
+    orders: () => tone(660, 990, 0.12, 0.14, 'square'),
+    shield: () => { tone(200, 900, 0.7, 0.2, 'sine'); tone(300, 1350, 0.7, 0.1, 'sine', 0.05); },
+    news: () => tone(980, 980, 0.06, 0.07),
+    drive: (v, ev) => tone(ev.on ? 120 : 240, ev.on ? 240 : 120, 0.3, 0.2, 'sawtooth'),
+  };
+
+  /** Play a recorded effect if one exists for this cue (several takes are picked at random). Returns false if there is none. */
+  function recordedCue(type, vol) {
+    const list = files.sfx[type];
+    if (!list || !list.length) return false;
+    const url = list[Math.floor(Math.random() * list.length)];
+    const play = (buf) => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = vol; s.connect(g).connect(bus.effects); s.start(); };
+    if (buffers[url]) play(buffers[url]);
+    else fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { buffers[url] = buf; play(buf); }).catch(() => {});
+    return true;
+  }
+  let lastStep = 0, lastMood = '';
+  return {
+    handle(ev, state) {
+      const cue = CUES[ev.type];
+      if (!ctx || !cue) return;
+      if (ev.by !== undefined && ev.type === 'harvest') return void tone(420, 700, 0.1, 0.08 * near(state, ev));   // someone else's work, faintly
+      const v = near(state, ev);
+      if (v > 0.02 && recordedCue(ev.type, v)) return;
+      cue(v, ev);
+    },
+    /** Footsteps and the rover's motor, driven by how the player is moving. */
+    update(state) {
+      if (!ctx) return;
+      const p = state.player, now = ctx.currentTime, kind = kindOf(state.seed);
+      const hunted = state.predators.some((c) => (c.state === 'chase' || c.state === 'attack' || c.state === 'spit') && Math.hypot(c.x - p.x, c.z - p.z) < 30)
+        || state.raids.some((r) => r.to === 'player');
+      const night = isNight(state), storm = !!state.weather.storm && envOf(state.seed).hazard !== 'spores';
+      let nearLava = 0;
+      if (kind === 'ash') for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) if (lavaAt(state.seed, p.x + dx, p.z + dz)) nearLava += 0.2;
+      const moodKey = kind + night + hunted;
+      if (moodKey !== lastMood) { lastMood = moodKey; music.set({ kind, night, danger: hunted }); }
+      ambience.set({ kind, night, storm, nearLava });
+      music.update(); ambience.update();
+      // footsteps: crunching snow, soft moss, gritty ash, dusty ground
+      const STEP = { ember: [700, 1.2, 0.16], frost: [2400, 0.8, 0.2], verdant: [380, 1.5, 0.12], ash: [1300, 2.5, 0.18] }[kind];
+      if (p.driving && state.rover.speed > 1) { if (now - lastStep > 0.11) { lastStep = now; hiss(90 + state.rover.speed * 12, 0.12, 0.22, 0, 2); } }
+      else if (p.speed > 0 && p.dead <= 0 && now - lastStep > (p.speed > 2 ? 0.3 : 0.52)) { lastStep = now; if (!recordedCue('step_' + kind, 0.5)) hiss(STEP[0] * (0.9 + Math.random() * 0.2), 0.09, STEP[2], 0, STEP[1]); }
+    },
+    /** Volume of one part of the sound, 0..1: music, ambience or effects. Saved for next time. */
+    setVolume(part, v) { volume[part] = v; localStorage.setItem(VOLUME_KEY, JSON.stringify(volume)); if (bus[part]) bus[part].gain.setTargetAtTime(v, ctx.currentTime, 0.05); },
+    get volume() { return { ...volume }; },
+    toggle() {
+      muted = !muted;
+      localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+      if (master) master.gain.value = muted ? 0 : 1;
+      return muted;
+    },
+    get muted() { return muted; },
+    get running() { return !!ctx && ctx.state === 'running'; },
+    /** How loud the output is right now (0 = silent): for testing that sound really plays. */
+    level() { if (!meter) return 0; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length); },
+    state: () => (ctx ? ctx.state : 'not started'),
+  };
+}
