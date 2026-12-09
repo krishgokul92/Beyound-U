@@ -204,8 +204,8 @@ export const SITE_TYPES = {
   wreck: { name: 'Wreck', count: 6, solid: 2.2, verb: 'Search' },
   crate: { name: 'Supply crate', count: 14, solid: 0.6, verb: 'Open' },
   ruin: { name: 'Ruins', count: 4, solid: 1.6, verb: 'Study' },
-  outpost: { name: 'Abandoned outpost', count: 3, solid: 2.0, verb: 'Search' },
-  geyser: { name: 'Crystal geyser', count: 5, solid: 1.1, verb: 'Mine' },
+  outpost: { name: 'Abandoned outpost', count: 3, solid: 2.2, verb: 'Search' },
+  geyser: { name: 'Crystal geyser', count: 5, solid: 1.3, verb: 'Mine' },
   altar: { name: 'Signal altar', count: 1, solid: 0, verb: 'Take the shard', ring: 5.2, pillar: 0.6 },
 };
 const siteCache = new Map();
