@@ -235,7 +235,7 @@ function startAttack(s, b, def) {
   else if (kind === 'slam') { b.dur = 1.5; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 7.5, dur: 0.95, damage: 26, kind }); }
   else if (kind === 'erupt') { b.dur = 2.4; b.under = true; b.target = [p.x, p.z]; hazard(s, { shape: 'circle', x: p.x, z: p.z, r: 4.2, dur: 1.4, damage: 30, kind }); }
   else if (kind === 'spray') { b.dur = 1.4; for (const off of [-0.32, 0, 0.32]) { const a = toward + off, d = Math.min(18, Math.hypot(p.x - b.x, p.z - b.z) + 2);
-    s.projectiles.push({ kind: 'ice', x: b.x, z: b.z, tx: b.x + Math.sin(a) * d, tz: b.z + Math.cos(a) * d, t: -0.55, dur: 0.75, damage: 12, radius: 1.7 }); }
+    s.projectiles.push({ kind: 'ice', x: b.x, z: b.z, tx: b.x + Math.sin(a) * d, tz: b.z + Math.cos(a) * d, t: -0.79, dur: 0.75, damage: 12, radius: 1.7 }); }
     s.events.push({ type: 'spray', x: b.x, z: b.z, yaw: toward }); }
   else if (kind === 'bloom') { b.dur = 1.8; for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = i ? 3 + roll(s) * 5 : 0; hazard(s, { shape: 'circle', x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r, r: 3.4, dur: 1.1, damage: 6, linger: 4, kind }); } }
   else if (kind === 'whip') { b.dur = 1.2; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8.5, dur: 0.75, damage: 22, kind }); }
@@ -266,7 +266,7 @@ function updateBoss(s, dt) {
     if (b.attack === 'charge' && b.t > 1.1 && b.t < 1.5) {                   // the dash itself, on the animation's strike
       const k = (b.t - 1.1) / 0.4; b.x = b.dashFrom[0] + Math.sin(b.dashYaw) * 22 * k; b.z = b.dashFrom[1] + Math.cos(b.dashYaw) * 22 * k; b.speed = 9;
     } else b.speed = 0;
-    if (b.attack === 'erupt' && b.under && b.t > 1.4) { b.under = false; [b.x, b.z] = b.target; }
+    if (b.attack === 'erupt' && b.under && b.t > 1.0) { b.under = false; [b.x, b.z] = b.target; }
     if (b.t >= b.dur) { b.state = 'fight'; b.attack = null; b.cd = (2.6 + roll(s) * 1.2) * (b.enraged ? 0.6 : 1); }
     return;
   }

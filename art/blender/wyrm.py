@@ -1,0 +1,661 @@
+"""Rime Wyrm: apex creature of the ice planet and guardian of the signal shard.
+A ten-metre armoured ice serpent-centipede: nine body segments, each on its own bone, joined by
+dark membrane rings; six short clawed legs on the front three segments; a broad horned head with a
+three-part jaw; pale ice crystals on the back of every segment; the cyan shard in the head crest.
+Rig, Idle, Walk, Burrow, Erupt, Spray, Roar and Death."""
+import math
+
+import bpy
+from mathutils import Matrix, Vector
+
+import kit
+from kit import Rx, Ry, Rz, T
+
+NAVY, NAVY_DK, STEEL, STEEL_LT = '#1D2A4C', '#151D36', '#3A5A8C', '#5F86B4'
+FROST, FROST_DK, BELLY, MEMBRANE = '#D8E6EE', '#A8C3D8', '#141A2E', '#10172B'
+ICE, ICE_LT, ICE_DK = '#86D2F0', '#C2EEFA', '#4A9CD2'
+CLAW, MOUTH, SHARD, SHARD_DK = '#C9DCE8', '#2A1834', '#C8F8FF', '#6FE3F4'
+
+# ---------------------------------------------------------------- body chain
+N = 9                                          # body segments, seg1 just behind the head
+JY = [-3.55, -2.60, -1.65, -0.70, 0.22, 1.12, 2.00, 2.85, 3.67, 4.47]   # joints J0 (neck) .. J9 (tail end)
+JZ = [0.82, 0.80, 0.77, 0.71, 0.60, 0.49, 0.43, 0.37, 0.30, 0.22]
+JW = [0.60, 0.66, 0.68, 0.66, 0.62, 0.56, 0.48, 0.40, 0.31, 0.20]       # half width at each joint
+JH = [0.46, 0.50, 0.52, 0.50, 0.48, 0.44, 0.38, 0.32, 0.25, 0.17]       # half height at each joint
+REST_J = [Vector((0, y, z)) for y, z in zip(JY, JZ)]
+SEGL = [0.0] + [(REST_J[i] - REST_J[i - 1]).length for i in range(1, N + 1)]
+RISE0 = [0.0] + [math.atan2(JZ[i - 1] - JZ[i], JY[i] - JY[i - 1]) for i in range(1, N + 1)]
+SEGS = ['seg%d' % i for i in range(1, N + 1)]
+SPINE_M = Rx(-math.pi / 2)                    # loft axis -> +Y; side 5 is the top, side 1 the belly
+
+# ---------------------------------------------------------------- legs (pair p rides on segment p)
+PAIRS = {p: (JY[p - 1] + JY[p]) / 2 for p in (1, 2, 3)}
+HIP_Z = {p: (JZ[p - 1] + JZ[p]) / 2 - 0.10 for p in (1, 2, 3)}
+HIP_X = 0.50
+FOOT_X = {1: 1.18, 2: 1.28, 3: 1.22}
+BIAS = {1: -0.20, 2: 0.0, 3: 0.20}
+POLE_Y = {1: 0.10, 2: 0.0, 3: -0.10}
+ANKLE_Z = 0.13
+L1, L2 = 0.62, 0.70
+TOE, HEEL = 0.32, 0.12
+PARENT = {1: 'seg1', 2: 'seg2', 3: 'seg3'}
+REVIEW = dict(size=8.0, target_z=1.5)
+
+# ---------------------------------------------------------------- head (head space: origin at J0, nose to -Y)
+SKULL = [(-1.42, 0.00, 0.10, 0.07), (-1.22, 0.04, 0.30, 0.15), (-0.86, 0.10, 0.54, 0.24), (-0.46, 0.14, 0.74, 0.31),
+         (-0.12, 0.14, 0.78, 0.35), (0.20, 0.02, 0.30, 0.22)]
+JAW_B = Vector((0, -0.05, -0.10))
+JAW_S = Vector((0.55, -0.20, -0.10))
+
+
+def along_y(rings):
+    return [(0, -z, y, rx, rz) for (y, z, rx, rz) in rings]
+
+
+def ring_at(rings, y):
+    for (y0, z0, w0, h0), (y1, z1, w1, h1) in zip(rings, rings[1:]):
+        if y0 <= y <= y1:
+            t = (y - y0) / (y1 - y0)
+            return z0 + (z1 - z0) * t, w0 + (w1 - w0) * t, h0 + (h1 - h0) * t
+    r = rings[0] if y < rings[0][0] else rings[-1]
+    return r[1], r[2], r[3]
+
+
+def seg_frame(i):
+    """Segment i in rest: origin at its front joint, +Y runs along the segment."""
+    return T(REST_J[i - 1]) @ Rx(-RISE0[i])
+
+
+def sec(i, u):
+    t = u / SEGL[i]
+    return JW[i - 1] + (JW[i] - JW[i - 1]) * t, JH[i - 1] + (JH[i] - JH[i - 1]) * t
+
+
+def rb(j):
+    return 0.82 * JW[j]                         # membrane ball radius at joint j
+
+
+def shell_rings(i):
+    """Armour ring: narrow collars sit inside the membrane balls, a flared lip at the front."""
+    L = SEGL[i]
+    r0, r1 = rb(i - 1), rb(i)
+    rings = [(0.25 * r0, 0.0, 0.72 * r0, 0.72 * r0 * JH[i - 1] / JW[i - 1])]
+    for f, sw, sh, dz in ((0.30, 1.07, 1.08, 0.05), (0.56, 1.0, 1.0, 0.03), (0.84, 0.90, 0.90, 0.0)):
+        w, h = sec(i, f * L)
+        rings.append((f * L, dz * h, sw * w, sh * h))
+    rings.append((L - 0.25 * r1, 0.0, 0.72 * r1, 0.72 * r1 * JH[i] / JW[i]))
+    return rings
+
+
+def shell_band(i, k):
+    if k == 1:
+        return BELLY
+    if k in (0, 2):
+        return NAVY if i == 1 else NAVY_DK
+    if k in (3, 7):
+        return STEEL if i in (1, 2) else NAVY
+    if k in (4, 6):
+        return FROST_DK if i == 0 else STEEL_LT if i == 1 else STEEL
+    return FROST if i in (0, 1) else FROST_DK
+
+
+# ---------------------------------------------------------------- legs: 2 bones aimed with a pole
+
+def _frame(u, n):
+    e1 = u.normalized()
+    e3 = e1.cross(n).normalized()
+    return Matrix((e1, n, e3)).transposed().to_4x4()
+
+
+CANON = _frame(Vector((0, 0, -1)), Vector((0, 1, 0)))
+
+
+def solve_leg(hip, ankle, pole):
+    d = ankle - hip
+    d0 = d.length
+    dd = min(max(d0, abs(L1 - L2) + 1e-4), L1 + L2 - 1e-4)
+    along = d / d0
+    a = math.acos(max(-1, min(1, (L1 * L1 + dd * dd - L2 * L2) / (2 * L1 * dd))))
+    perp = pole - along * pole.dot(along)
+    perp.normalize()
+    knee = hip + along * (L1 * math.cos(a)) + perp * (L1 * math.sin(a))
+    ank = hip + along * dd
+    n = along.cross(perp).normalized()
+    return knee, ank, _frame(knee - hip, n), _frame(ank - knee, n), d0 <= L1 + L2
+
+
+def leg_names():
+    for p in PAIRS:
+        for s, S_ in ((1, 'L'), (-1, 'R')):
+            yield p, s, S_ + str(p)
+
+
+def stance_target(p, s):
+    return Vector((s * FOOT_X[p], PAIRS[p] + BIAS[p], ANKLE_Z))
+
+
+def rest_leg(p, s):
+    hip = Vector((s * HIP_X, PAIRS[p], HIP_Z[p]))
+    pole = Vector((s * 1.0, POLE_Y[p], 0.9))
+    knee, ank, Ft, Fs, _ = solve_leg(hip, stance_target(p, s), pole)
+    return hip, knee, ank, Ft, Fs, pole
+
+
+REST = {n: rest_leg(p, s) for p, s, n in leg_names()}
+
+
+def cone(b, base, direction, r, length, color, sides=5, **kw):
+    rot = Vector(direction).normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
+    return b.loft([(0, 0, 0, r, r), (0, 0, length, 0, 0)], color, sides=sides, m=T(base) @ rot, **kw)
+
+
+def ice_crystal(b, base, direction, radius, height, sides=6, mat='gloss', colors=(ICE_DK, ICE, ICE_LT), **kw):
+    rng = b.rng
+    d = Vector(direction).normalized()
+    rot = d.to_track_quat('Z', 'Y').to_matrix().to_4x4() @ Rz(rng.uniform(0, 6.28))
+    ox, oy = rng.uniform(-0.2, 0.2) * radius, rng.uniform(-0.2, 0.2) * radius
+    rings = [(0, 0, -0.3 * height, radius * 0.8, radius * 0.8), (0, 0, 0.62 * height, radius * 1.05, radius * 1.05),
+             (ox, oy, height, 0, 0)]
+
+    def band(i, k):
+        c0, c1, c2 = colors
+        return (c0, c1, c2)[(k + i) % 3] if i == 0 else (c2, c1, c2)[k % 3]
+    return b.loft(rings, colors[1], sides=sides, band=band, mat=mat, m=T(base) @ rot, **kw)
+
+
+def top_or(top, side, under=None, lim=0.45):
+    def f(face):
+        if face.normal.z > lim:
+            return top
+        if under is not None and face.normal.z < -0.4:
+            return under
+        return side
+    return f
+
+
+def build(collection):
+    b = kit.Builder('Wyrm', seed=37)
+
+    # ------------------------------------------------ armoured segments, crystals on every back
+    for i in range(1, N + 1):
+        L = SEGL[i]
+        with b.at(seg_frame(i), bone=SEGS[i - 1]):
+            b.loft(along_y(shell_rings(i)), STEEL, band=shell_band, m=SPINE_M)
+            u = 0.52 * L
+            w, h = sec(i, u)
+            k = w / 0.68
+            top = 0.03 * h + 0.924 * h
+            ice_crystal(b, (0, u, top - 0.08), (0, 0.42, 1), 0.14 * k, 0.30 + 0.62 * k)
+            sides = (-1, 1) if i % 2 else ((1,) if i % 4 == 2 else (-1,))
+            if i == 5:
+                sides = (1,)                                   # one crystal broken off
+            for s in sides:
+                ice_crystal(b, (s * 0.42 * w, u + 0.12, 0.70 * h), (s * 0.60, 0.30, 1), 0.10 * k, 0.18 + 0.40 * k)
+            if i >= 4:                                         # side spines on the legless segments
+                for s in (-1, 1):
+                    cone(b, (s * 0.86 * w, 0.50 * L, -0.12 * h), (s * 1.0, 0.35, -0.45), 0.075 * k + 0.02, 0.26 * k + 0.10,
+                         NAVY, band=lambda ii, kk: None)
+        if i == N:                                             # ice tail spike and two fins
+            with b.at(seg_frame(i), bone=SEGS[i - 1]):
+                ice_crystal(b, (0, L - 0.06, 0.0), (0, 1, 0.30), 0.12, 0.80)
+                for s in (-1, 1):
+                    ice_crystal(b, (s * 0.06, L - 0.18, 0.04), (s * 0.8, 0.8, 0.35), 0.07, 0.42)
+
+    # ------------------------------------------------ membrane rings at every joint (half on each bone)
+    for j in range(0, N):
+        A = 'head' if j == 0 else SEGS[j - 1]
+        B = SEGS[j]
+        d = (REST_J[j + 1] - REST_J[j]).normalized()
+        if j > 0:
+            d = (d + (REST_J[j] - REST_J[j - 1]).normalized()).normalized()
+        rot = d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+        ball = b.ball(tuple(REST_J[j]), rb(j), MEMBRANE, sides=8, rings=4, squash=(1, JH[j] / JW[j], 0.9), m=rot)
+        b.weight(ball, lambda co, A=A, B=B: {A: 0.5, B: 0.5})
+
+    # ------------------------------------------------ broad horned head
+    with b.at(T(REST_J[0]), bone='head'):
+        b.loft(along_y(SKULL), STEEL, m=SPINE_M,
+               band=lambda i, k: FROST if k == 5 else STEEL_LT if k in (4, 6) else STEEL if k in (3, 7)
+               else NAVY_DK if k == 1 else NAVY)
+        # brow ridge
+        b.hull([(sx * 0.30, -0.95, 0.24) for sx in (-1, 1)] + [(sx * 0.52, -0.50, 0.36) for sx in (-1, 1)]
+               + [(sx * 0.20, -1.10, 0.14) for sx in (-1, 1)] + [(sx * 0.46, -0.30, 0.30) for sx in (-1, 1)]
+               + [(sx * 0.40, -0.62, 0.48) for sx in (-1, 1)],
+               top_or(FROST_DK, NAVY, lim=0.6))
+        # crest cradling the signal shard
+        for s in (-1, 1):
+            b.hull([(s * 0.05, -0.70, 0.36), (s * 0.20, -0.62, 0.38), (s * 0.05, 0.02, 0.42), (s * 0.22, -0.04, 0.40),
+                    (s * 0.07, -0.46, 0.74), (s * 0.08, -0.14, 0.86), (s * 0.17, -0.32, 0.66)],
+                   top_or(FROST, NAVY, STEEL, lim=0.5))
+        ice_crystal(b, (0, -0.32, 0.40), (0, 0.22, 1), 0.16, 0.60, mat='glow_cyan', colors=(SHARD_DK, SHARD, SHARD))
+        for s in (-1, 1):
+            # great swept horns; the left one is broken short
+            d = Vector((s * 0.50, 0.70, 0.50)).normalized()
+            rot = d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+            tip = (0, 0.12, 0.70, 0.07, 0.07) if s > 0 else (0, 0.22, 1.05, 0, 0)
+            rings = [(0, 0, -0.18, 0.17, 0.17), (0, 0, 0.25, 0.14, 0.14), (0, 0.06, 0.55, 0.10, 0.10), tip]
+            b.loft(rings, CLAW, sides=6, m=T((s * 0.50, -0.12, 0.30)) @ rot,
+                   band=lambda i, k: NAVY if i == 0 else FROST_DK if k % 2 else None)
+            cone(b, (s * 0.40, -0.66, 0.30), (s * 0.35, -0.45, 0.85), 0.075, 0.38, CLAW)      # brow horns
+            for y, sz in ((-0.72, 0.10), (-0.94, 0.08)):                                       # four eyes
+                zc, w, h = ring_at(SKULL, y)
+                b.box((s * w * 0.88, y, zc + 0.30 * h), (0.07, sz, 0.065), SHARD, mat='glow_cyan', rot=Rz(-s * 0.35))
+        # three-part jaw: lower mandible and two side mandibles, opening like a flower
+        with b.at(bone='jaw.B'):
+            pts = []
+            for sx in (-1, 1):
+                pts += [(sx * 0.30, -0.02, -0.02), (sx * 0.26, -0.02, -0.36), (sx * 0.26, -0.62, -0.06),
+                        (sx * 0.20, -0.62, -0.36), (sx * 0.08, -1.20, -0.06), (sx * 0.05, -1.12, -0.22)]
+            b.hull(pts, top_or(MOUTH, NAVY, BELLY, lim=0.5))
+            for sx, y, ln in ((-0.17, -0.45, 0.16), (0.17, -0.50, 0.14), (-0.12, -0.85, 0.13), (0.12, -0.82, 0.15)):
+                b.hull([(sx + dx, y + dy, -0.10) for dx in (-0.035, 0.035) for dy in (-0.035, 0.035)]
+                       + [(sx, y - 0.02, -0.06 + ln)], CLAW)
+        for s, bn in ((1, 'jaw.L'), (-1, 'jaw.R')):
+            with b.at(bone=bn):
+                pts = [(s * 0.68, -0.22, 0.04), (s * 0.68, -0.22, -0.26), (s * 0.44, -0.16, 0.04), (s * 0.44, -0.16, -0.26),
+                       (s * 0.60, -0.78, 0.02), (s * 0.60, -0.78, -0.22), (s * 0.40, -0.78, 0.0), (s * 0.40, -0.78, -0.22),
+                       (s * 0.26, -1.38, -0.04), (s * 0.22, -1.38, -0.16), (s * 0.08, -1.56, -0.10)]
+                b.hull(pts, lambda f, s=s: MOUTH if f.normal.x * s < -0.6 else FROST_DK if f.normal.z > 0.5
+                       else STEEL if f.normal.z > -0.4 else NAVY_DK)
+                for y, ln in ((-0.55, 0.20), (-0.86, 0.17), (-1.12, 0.14)):
+                    x = s * (0.44 + (0.26 - 0.44) * (-y - 0.55) / 0.83)
+                    b.hull([(x + s * dx, y + dy, z) for dx in (0.0, 0.06) for dy in (-0.035, 0.035) for z in (-0.16, -0.08)]
+                           + [(x - s * ln, y - 0.03, -0.13)], CLAW)
+
+    # ------------------------------------------------ six short clawed legs
+    for p, s, n in leg_names():
+        hip, knee, ank, Ft, Fs, pole = REST[n]
+        with b.at(T(hip) @ Ft @ CANON.inverted(), bone='thigh.' + n):
+            b.ball((0, 0, 0), 0.19, STEEL, sides=8, rings=4)
+            b.loft([(0, 0, -L1 + 0.04, 0.11, 0.12), (0, 0, -L1 * 0.5, 0.15, 0.16), (0, 0, -0.02, 0.14, 0.15)], STEEL,
+                   sides=6, band=lambda i, k: NAVY if k in (0, 1, 2) else (STEEL_LT if i == 1 else None))
+        with b.at(T(knee) @ Fs @ CANON.inverted(), bone='shin.' + n):
+            b.ball((0, 0, 0), 0.145, NAVY, sides=6, rings=3)
+            b.loft([(0, 0, -L2 + 0.04, 0.08, 0.085), (0, 0, -L2 * 0.45, 0.115, 0.125), (0, 0, 0.0, 0.11, 0.12)], STEEL_LT,
+                   sides=6, band=lambda i, k: NAVY if k in (0, 1, 2) else None)
+        with b.at(bone='shin.' + n):
+            out = (pole - (ank - knee).normalized() * pole.dot((ank - knee).normalized())).normalized()
+            cone(b, tuple(knee - out * 0.05), out + Vector((0, 0.25, 0.4)), 0.07, 0.34, FROST, sides=5)     # knee spike
+        with b.at(T(ank), bone='foot.' + n):
+            b.ball((0, 0, 0), 0.10, NAVY, sides=6, rings=3)
+            b.loft([(0, -0.03, -ANKLE_Z, 0.15, 0.16), (0, -0.02, -0.04, 0.12, 0.13), (0, 0, 0.06, 0.075, 0.08)], NAVY_DK, sides=6)
+            for dx, ty in ((-0.09, -TOE + 0.05), (0.0, -TOE - 0.01), (0.09, -TOE + 0.05)):
+                b.hull([(dx * 0.7 + ex, -0.05, z) for ex in (-0.04, 0.04) for z in (-ANKLE_Z, -ANKLE_Z + 0.10)]
+                       + [(dx * 1.3, -0.17, -ANKLE_Z + 0.10), (dx * 1.7, ty, -ANKLE_Z)], CLAW)
+            b.hull([(ex, 0.04, z) for ex in (-0.035, 0.035) for z in (-ANKLE_Z, -ANKLE_Z + 0.07)] + [(0, HEEL + 0.01, -ANKLE_Z)],
+                   CLAW)
+
+    mesh = b.finish(collection, ao=0.7, fade=0.22)
+
+    J0 = REST_J[0]
+    bones = [('root', (0, 0, 0), (0, 0.6, 0), None)]
+    prev = 'root'
+    for i in range(1, N + 1):
+        bones.append((SEGS[i - 1], REST_J[i - 1], REST_J[i], prev))
+        prev = SEGS[i - 1]
+    bones += [('head', J0, J0 + Vector((0, -1.2, 0)), 'seg1'),
+              ('jaw.B', J0 + JAW_B, J0 + Vector((0, -1.0, -0.18)), 'head')]
+    for s, bn in ((1, 'jaw.L'), (-1, 'jaw.R')):
+        hinge = Vector((s * JAW_S.x, JAW_S.y, JAW_S.z))
+        bones.append((bn, J0 + hinge, J0 + Vector((s * 0.2, -1.4, -0.1)), 'head'))
+    for p, s, n in leg_names():
+        hip, knee, ank, _, _, _ = REST[n]
+        bones += [('thigh.' + n, hip, knee, PARENT[p]), ('shin.' + n, knee, ank, 'thigh.' + n),
+                  ('foot.' + n, ank, ank + Vector((0, -TOE, -ANKLE_Z + 0.01)), 'shin.' + n)]
+    arm = kit.make_armature('WyrmRig', bones, collection)
+    kit.skin(mesh, arm)
+    return arm, mesh
+
+
+# =============================================================== posing the chain
+
+def direction(yaw, rise):
+    """Unit vector from a segment's front joint to its rear joint. rise > 0 lifts the front."""
+    return Vector((-math.sin(yaw) * math.cos(rise), math.cos(yaw) * math.cos(rise), -math.sin(rise)))
+
+
+def seg_rot(yaw, rise, roll, rise0):
+    return Rz(yaw) @ Rx(-rise) @ Ry(roll) @ Rx(rise0)
+
+
+def chain(p):
+    """Joint positions J0..J9 of a body shape, built out from the anchor joint."""
+    K, A, segs = p['K'], p['A'], p['segs']
+    J = [None] * (N + 1)
+    J[K] = Vector(A)
+    for i in range(K, 0, -1):
+        J[i - 1] = J[i] - direction(*segs[i - 1][:2]) * SEGL[i]
+    for i in range(K + 1, N + 1):
+        J[i] = J[i - 1] + direction(*segs[i - 1][:2]) * SEGL[i]
+    return J
+
+
+def body_pose(p):
+    J = chain(p)
+    W = [None] + [seg_rot(y, r, rl, RISE0[i]) for i, (y, r, rl) in enumerate(p['segs'], 1)]
+    pose = {'seg1': (W[1], J[0] - REST_J[0])}
+    for i in range(2, N + 1):
+        pose[SEGS[i - 1]] = (W[i - 1].inverted() @ W[i], None)
+    hy, hr, hroll = p['head']
+    pose['head'] = (W[1].inverted() @ Rz(hy) @ Rx(-hr) @ Ry(hroll), None)
+    j = p['jaw']
+    pose['jaw.B'] = (Rx(0.55 * j), None)
+    pose['jaw.L'] = (Rz(0.50 * j) @ Rx(0.16 * j), None)
+    pose['jaw.R'] = (Rz(-0.50 * j) @ Rx(0.16 * j), None)
+    return pose
+
+
+def legs(rig, pose, targets, label=''):
+    """targets: name -> (ankle, foot pitch or rotation matrix, pole or None)."""
+    world = rig.fk(pose)
+    for p, s, n in leg_names():
+        ankle, pitch, pole = targets[n]
+        _, _, _, Ft0, Fs0, pole0 = REST[n]
+        hip = world['thigh.' + n].translation
+        _, _, Ft, Fs, ok = solve_leg(hip, ankle, pole or pole0)
+        Wf = pitch if isinstance(pitch, Matrix) else kit.swing(pitch)
+        Wt, Ws = Ft @ Ft0.inverted(), Fs @ Fs0.inverted()
+        pose['thigh.' + n] = (rig.delta(world, PARENT[p]).inverted() @ Wt, None)
+        pose['shin.' + n] = (Wt.inverted() @ Ws, None)
+        pose['foot.' + n] = (Ws.inverted() @ Wf, None)
+        if not ok:
+            print('  leg %s overstretched in %s' % (n, label))
+    return pose
+
+
+PADDLE = {'L1': 0.0, 'R1': 0.5, 'L2': 0.33, 'R2': 0.83, 'L3': 0.66, 'R3': 0.16}
+
+
+def leg_local(p, s, tuck):
+    """Rest-space ankle target for a leg carried by its segment; tuck pulls the claws in."""
+    hip = REST['LR'[s < 0] + str(p)][0]
+    return stance_target(p, s).lerp(hip + Vector((s * 0.42, -0.30, -0.42)), tuck)
+
+
+def shape_pose(rig, p, t=0.0, paddle=0.0, ground=None, splay=0.0, label=''):
+    """Pose the body shape p; the legs ride with their segments (paddling, tucked or splayed).
+    ground (0..1) pulls the feet down onto Z = 0."""
+    pose = body_pose(p)
+    world = rig.fk(pose)
+    targets = {}
+    for pp, s, n in leg_names():
+        seg = PARENT[pp]
+        M = world[seg] @ rig.rest[seg].inverted()
+        R = M.to_3x3().to_4x4()
+        ph = 2 * math.pi * (2 * t + PADDLE[n])
+        loc = leg_local(pp, s, p['tuck'])
+        loc += Vector((s * 0.12 * splay, 0.10 * paddle * math.sin(ph), 0.07 * paddle * math.cos(ph)))
+        tg = M @ loc
+        pole = R.to_3x3() @ REST[n][5]
+        foot = R @ kit.swing(-0.5 * p['tuck'])
+        if ground:
+            flat = tg.copy()
+            flat.z = ANKLE_Z
+            tg = tg.lerp(flat, ground)
+            yaw = math.atan2(-(R.to_3x3() @ Vector((0, 1, 0))).x, (R.to_3x3() @ Vector((0, 1, 0))).y)
+            foot = Rz(yaw)
+        targets[n] = (tg, foot, pole)
+    return legs(rig, pose, targets, label)
+
+
+# ---------------------------------------------------------------- shapes and keyed blending
+
+def P(K, A, segs, head, jaw=0.0, tuck=0.0):
+    return dict(K=K, A=Vector(A), segs=[tuple(s) for s in segs], head=tuple(head), jaw=jaw, tuck=tuck)
+
+
+def flat(p):
+    return list(p['A']) + [v for s in p['segs'] for v in s] + list(p['head']) + [p['jaw'], p['tuck']]
+
+
+def unflat(v, K):
+    return P(K, v[0:3], [v[3 + 3 * i:6 + 3 * i] for i in range(N)], v[3 + 3 * N:6 + 3 * N], v[6 + 3 * N], v[7 + 3 * N])
+
+
+def keyed(keys, time):
+    """Smooth blend between (time, shape) keys; all keys share the anchor joint."""
+    if time <= keys[0][0]:
+        return keys[0][1]
+    for (t0, p0), (t1, p1) in zip(keys, keys[1:]):
+        if time <= t1:
+            e = kit.smooth((time - t0) / (t1 - t0))
+            return unflat([x + (y - x) * e for x, y in zip(flat(p0), flat(p1))], p0['K'])
+    return keys[-1][1]
+
+
+def mod(p, rises=None, yaws=None, rolls=None, head=None, jaw=None, tuck=None, A=None, dA=None):
+    segs = [list(s) for s in p['segs']]
+    for d, k in ((yaws, 0), (rises, 1), (rolls, 2)):
+        for i, v in (d or {}).items():
+            segs[i - 1][k] = v
+    a = Vector(A) if A is not None else p['A'].copy()
+    if dA is not None:
+        a += Vector(dA)
+    return P(p['K'], a, segs, head if head is not None else p['head'], p['jaw'] if jaw is None else jaw,
+             p['tuck'] if tuck is None else tuck)
+
+
+FRONT_RISE = {1: 0.28, 2: 1.12, 3: 0.80, 4: 0.20}      # the cobra stance
+COIL = [0.0, 0.30, 0.66, 1.06, 1.46]                   # tail yaw, segments 5..9
+
+
+def idle_params(t):
+    a = 2 * math.pi * t
+    segs = []
+    for i in range(1, N + 1):
+        if i <= 4:
+            k = 4 - i
+            segs.append(((0.06 + 0.05 * k) * math.sin(a - 0.35 * k),
+                         FRONT_RISE[i] + 0.035 * math.sin(2 * a - 0.4 * k), 0.0))
+        else:
+            k = i - 5
+            segs.append((COIL[k] * (1 + 0.14 * math.sin(a - 0.6 * k)) + 0.03 * k * math.sin(a), RISE0[i], 0.0))
+    head = (0.14 * math.sin(a - 1.7), -0.22 + 0.05 * math.sin(2 * a - 1.4), 0.05 * math.sin(a - 1.0))
+    jaw = 0.07 * (1 - math.cos(2 * a))
+    return P(4, (0, JY[4], JZ[4] - 0.04), segs, head, jaw, 0.35)
+
+
+STANCE = idle_params(0.0)
+
+
+def idle_pose(rig, t):
+    return shape_pose(rig, idle_params(t), t, paddle=1.0, label='Idle')
+
+
+# ---------------------------------------------------------------- walk: serpentine wave plus paddling legs
+
+FPS = 24
+WALK = dict(frames=60, steps=4, stride=0.75, duty=0.60, lift=0.16, push=math.radians(20), wave=5.0)
+WALK['speed'] = WALK['stride'] / (WALK['duty'] * WALK['frames'] / WALK['steps'] / FPS)
+PHASE = {'L3': 0.0, 'L2': 0.33, 'L1': 0.66, 'R3': 0.5, 'R2': 0.83, 'R1': 0.16}
+
+
+def foot_state(phase, w=WALK):
+    S, duty, B = w['stride'], w['duty'], w['push']
+
+    def stance(u):
+        fa = S / 2 * (1 - 2 * u)
+        if u > 0.72:                                   # roll over the claws
+            p = -B * kit.smooth((u - 0.72) / 0.28) ** 1.2
+            x, z = -TOE, ANKLE_Z
+            return (fa + TOE + x * math.cos(p) - z * math.sin(p), x * math.sin(p) + z * math.cos(p)), p, ('toe', fa + TOE)
+        return (fa, ANKLE_Z), 0.0, ('flat', fa + TOE)
+    phase %= 1.0
+    if phase < duty:
+        return stance(phase / duty)
+    v = (phase - duty) / (1 - duty)
+    (f0, z0), p0, _ = stance(1.0)
+    (f1, z1), p1, _ = stance(0.0)
+    e = kit.smooth(v)
+    return (f0 + (f1 - f0) * e, z0 + (z1 - z0) * e + w['lift'] * math.sin(math.pi * v) ** 1.4), \
+        p0 + (p1 - p0) * kit.smooth(v ** 0.7) + 0.12 * math.sin(math.pi * v), None
+
+
+def wave_amp(y):
+    return 0.05 + 0.27 * kit.smooth((y + 1.2) / 5.5)
+
+
+def walk_pose(rig, t, w=WALK):
+    a = 2 * math.pi * t
+    lam = w['wave']
+    segs = []
+    for i in range(1, N + 1):
+        ym = (JY[i - 1] + JY[i]) / 2
+        slope = wave_amp(ym) * 2 * math.pi / lam * math.cos(2 * math.pi * (ym / lam - t))
+        segs.append((-math.atan(slope), RISE0[i] + (0.012 * math.sin(4 * a) if i <= 3 else 0.0), 0.0))
+    x2 = wave_amp(JY[2]) * math.sin(2 * math.pi * (JY[2] / lam - t))
+    head = (-0.8 * segs[0][0], -0.04 + 0.025 * math.sin(4 * a - 1.0), 0.0)
+    p = P(2, (x2, JY[2], JZ[2] + 0.012 * math.sin(4 * a + 0.6)), segs, head, 0.06 + 0.04 * math.sin(4 * a), 0.0)
+    pose = body_pose(p)
+    targets = {}
+    for pp, s, n in leg_names():
+        (f, z), pitch, _ = foot_state(w['steps'] * t + PHASE[n], w)
+        targets[n] = (Vector((s * FOOT_X[pp], PAIRS[pp] + BIAS[pp] - f, z)), pitch, None)
+    return legs(rig, pose, targets, 'Walk')
+
+
+# ---------------------------------------------------------------- one-shot clips (times in seconds)
+
+SPRAY_N, SPRAY_HIT = 34, 19
+ROAR_N = 38
+BURROW_N = 24
+ERUPT_N, ERUPT_HIT = 29, 18
+DEATH_N = 48
+
+
+def spray_pose(rig, t):
+    """Rear back with the jaws parting, lunge the head forward, hold the three jaws wide."""
+    time = t * SPRAY_N / FPS
+    hit = SPRAY_HIT / FPS
+    wind = mod(STANCE, rises={1: 1.32, 2: 1.32, 3: 1.02, 4: 0.52}, yaws={1: 0, 2: 0, 3: 0, 4: 0},
+               head=(0, 0.42, 0), jaw=0.20, tuck=0.75, dA=(0, 0.30, 0))
+    lunge = mod(STANCE, rises={1: -0.12, 2: 0.30, 3: 0.56, 4: 0.42}, yaws={1: 0, 2: 0, 3: 0, 4: 0},
+                head=(0, -0.24, 0), jaw=1.0, tuck=0.10, dA=(0, -0.40, 0))
+    hold = mod(lunge, rises={1: -0.04, 2: 0.34}, head=(0, -0.16, 0), jaw=1.0)
+    keys = [(0, STANCE), (0.58, wind), (hit, lunge), (1.12, hold), (SPRAY_N / FPS, STANCE)]
+    p = keyed(keys, time)
+    shiver = math.exp(-((time - 0.95) / 0.12) ** 2)
+    p['head'] = (p['head'][0] + 0.05 * shiver * math.sin(time * 60), p['head'][1], p['head'][2])
+    return shape_pose(rig, p, time * 0.5, paddle=0.5, label='Spray')
+
+
+def roar_pose(rig, t):
+    """Crouch, rear up tall with the jaws flared, shake the head, settle back."""
+    time = t * ROAR_N / FPS
+    zero = {1: 0, 2: 0, 3: 0, 4: 0}
+    crouch = mod(STANCE, rises={1: 0.42, 2: 0.85, 3: 0.62, 4: 0.26}, yaws=zero, head=(0, -0.38, 0), jaw=0.08,
+                 tuck=0.55, dA=(0, 0.12, 0))
+    rear = mod(STANCE, rises={1: 1.30, 2: 1.45, 3: 1.20, 4: 0.62}, yaws=zero, head=(0, 0.68, 0), jaw=1.0, tuck=0.85)
+    keys = [(0, STANCE), (0.32, crouch), (0.68, rear), (0.86, mod(rear, head=(0.17, 0.60, 0.12))),
+            (1.03, mod(rear, head=(-0.17, 0.64, -0.12))), (1.20, mod(rear, jaw=0.85)), (ROAR_N / FPS, STANCE)]
+    return shape_pose(rig, keyed(keys, time), time * 0.6, paddle=0.8, label='Roar')
+
+
+BURROW = dict(depth=-1.20, fwd=-0.70)
+
+
+def burrow_pose(rig, t):
+    """Rear back, arc the front over and dive head first; the body sinks after it."""
+    time = t * BURROW_N / FPS
+    wind = mod(STANCE, rises={1: 1.35, 2: 1.35, 3: 1.05, 4: 0.52}, head=(0, 0.45, 0), jaw=0.35, tuck=0.8, dA=(0, 0.25, 0.05))
+    over = mod(STANCE, rises={1: -0.70, 2: 0.45, 3: 1.20, 4: 0.85}, yaws={1: 0, 2: 0, 3: 0, 4: 0},
+               head=(0, -1.25, 0), jaw=0.15, tuck=1.0, A=(0, 0.05, 0.42))
+    under = mod(STANCE, rises={1: -1.45, 2: -1.35, 3: -1.00, 4: -0.50}, yaws={1: 0, 2: 0, 3: 0, 4: 0},
+                head=(0, -1.50, 0), jaw=0.0, tuck=1.0, A=(0, BURROW['fwd'], BURROW['depth']))
+    keys = [(0, STANCE), (0.30, wind), (0.54, over), (BURROW_N / FPS, under)]
+    return shape_pose(rig, keyed(keys, time), time, paddle=0.6, label='Burrow')
+
+
+ERUPT = dict(depth=-5.42)
+
+
+def erupt_pose(rig, t):
+    """Starts buried, bursts straight up, arcs the front over and slams the head down,
+    then settles into the Idle stance."""
+    time = t * ERUPT_N / FPS
+    zero = {1: 0, 2: 0, 3: 0, 4: 0}
+    buried = mod(STANCE, rises={1: 1.50, 2: 1.50, 3: 1.50, 4: 1.45}, yaws=zero, head=(0, 1.50, 0), jaw=0.0, tuck=1.0,
+                 dA=(0, 0, ERUPT['depth'] - JZ[4]))
+    tall = mod(STANCE, rises={1: 1.75, 2: 1.62, 3: 1.52, 4: 1.42}, yaws=zero, head=(0, 1.10, 0), jaw=0.45, tuck=0.9)
+    peak = mod(tall, rises={1: 1.55, 2: 1.60, 3: 1.50, 4: 1.40}, head=(0, 0.60, 0), jaw=1.0)
+    slam = mod(STANCE, rises={1: -0.74, 2: -0.10, 3: 0.75, 4: 1.15}, yaws=zero, head=(0, -0.95, 0), jaw=0.0, tuck=0.5,
+               dA=(0, -0.20, 0))
+    keys = [(0, buried), (0.42, tall), (0.54, peak), (ERUPT_HIT / FPS, slam), (ERUPT_N / FPS, STANCE)]
+    return shape_pose(rig, keyed(keys, time), time, paddle=0.7, label='Erupt')
+
+
+def dead_params():
+    """Lying flat on the ground in a loose curve, rolled a little onto its side."""
+    yaws = [-0.62, -0.46, -0.28, -0.12] + COIL
+    rolls = [0.30, 0.30, 0.26, 0.20, 0.14, 0.10, 0.06, 0.03, 0.0]
+    zs = []
+    for j in range(N + 1):
+        r = rolls[min(j, N - 1)]
+        zs.append(math.sqrt((JH[j] * math.cos(r)) ** 2 + (JW[j] * math.sin(r)) ** 2) + 0.03)
+    segs = []
+    for i in range(1, N + 1):
+        segs.append((yaws[i - 1], math.asin(max(-1, min(1, (zs[i - 1] - zs[i]) / SEGL[i]))), rolls[i - 1]))
+    return P(4, (0.0, JY[4], zs[4]), segs, (-0.75, 0.02, 0.45), 0.30, 0.0)
+
+
+DEAD = dead_params()
+
+
+def death_pose(rig, t):
+    """Recoils with the jaws wide, sways, topples sideways and lies still."""
+    time = t * DEATH_N / FPS
+    recoil = mod(STANCE, rises={1: 1.00, 2: 1.32, 3: 1.02, 4: 0.50}, yaws={1: 0.18, 2: 0.14, 3: 0.08, 4: 0.03},
+                 head=(0.25, 0.55, 0.20), jaw=0.95, tuck=0.8)
+    sway = mod(STANCE, rises={1: 0.40, 2: 0.72, 3: 0.62, 4: 0.30}, yaws={1: -0.50, 2: -0.40, 3: -0.24, 4: -0.10},
+               rolls={1: 0.20, 2: 0.18, 3: 0.12}, head=(-0.60, -0.20, 0.40), jaw=0.60, tuck=0.6)
+    impact = mod(DEAD, dA=(0, 0, 0.10))
+    bounce = mod(DEAD, rises={1: DEAD['segs'][0][1] + 0.10, 2: DEAD['segs'][1][1] + 0.06}, head=(-0.70, 0.10, 0.40),
+                 jaw=0.7)
+    keys = [(0, STANCE), (0.30, recoil), (0.78, sway), (1.22, impact), (1.42, bounce), (1.75, DEAD), (DEATH_N / FPS, DEAD)]
+    p = keyed(keys, time)
+    g = kit.smooth((time - 0.85) / 0.45)
+    return shape_pose(rig, p, time * 0.4, paddle=0.6 * (1 - g), ground=g, splay=g, label='Death')
+
+
+def animate(arm):
+    rig = kit.Rig(arm)
+    arm.animation_data_create()
+    actions = {}
+    for name, n, fn in (('Idle', 96, lambda t: idle_pose(rig, t)),
+                        ('Spray', SPRAY_N, lambda t: spray_pose(rig, t)),
+                        ('Roar', ROAR_N, lambda t: roar_pose(rig, t)),
+                        ('Burrow', BURROW_N, lambda t: burrow_pose(rig, t)),
+                        ('Erupt', ERUPT_N, lambda t: erupt_pose(rig, t)),
+                        ('Death', DEATH_N, lambda t: death_pose(rig, t)),
+                        ('Walk', WALK['frames'], lambda t: walk_pose(rig, t))):
+        act = bpy.data.actions.new(name)
+        act.use_fake_user = True
+        arm.animation_data.action = act
+        rig._lastq = {}
+        for fr in range(n + 1):
+            rig.key(fn(fr / n), fr + 1)
+        act['speed'] = WALK['speed'] if name == 'Walk' else 0.0
+        actions[name] = (act, n)
+    return rig, actions
+
+
+def check_walk(arm, rig):
+    scene = bpy.context.scene
+    n = WALK['frames']
+    worst_slide = worst_sink = 0.0
+    for fr in range(n):
+        scene.frame_set(fr + 1)
+        ev = arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        for p, s, name in leg_names():
+            M = ev.pose.bones['foot.' + name].matrix @ rig.rest['foot.' + name].inverted()
+            x, y = s * FOOT_X[p], PAIRS[p] + BIAS[p]
+            toe = M @ Vector((x, y - TOE, 0))
+            heel = M @ Vector((x, y + HEEL, 0))
+            worst_sink = max(worst_sink, -toe.z, -heel.z)
+            _, _, contact = foot_state(WALK['steps'] * fr / n + PHASE[name])
+            if contact:
+                worst_slide = max(worst_slide, abs((y - toe.y) - contact[1]), abs(toe.z))
+    return worst_slide * 100, worst_sink * 100
+
+
+POSE_SHOTS = [('Spray', SPRAY_HIT / SPRAY_N), ('Roar', 0.5), ('Burrow', 0.5), ('Erupt', 0.4), ('Death', 1.0)]
