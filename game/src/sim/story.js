@@ -237,7 +237,7 @@ function startAttack(s, b, def) {
   else if (kind === 'spray') { b.dur = 1.4; for (const off of [-0.32, 0, 0.32]) { const a = toward + off, d = Math.min(18, Math.hypot(p.x - b.x, p.z - b.z) + 2);
     s.projectiles.push({ kind: 'ice', x: b.x, z: b.z, tx: b.x + Math.sin(a) * d, tz: b.z + Math.cos(a) * d, t: -0.55, dur: 0.75, damage: 12, radius: 1.7 }); }
     s.events.push({ type: 'spray', x: b.x, z: b.z, yaw: toward }); }
-  else if (kind === 'bloom') { b.dur = 1.8; for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = i ? 3 + roll(s) * 5 : 0; hazard(s, { shape: 'circle', x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r, r: 3.4, dur: 1.4, damage: 6, linger: 4, kind }); } }
+  else if (kind === 'bloom') { b.dur = 1.8; for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = i ? 3 + roll(s) * 5 : 0; hazard(s, { shape: 'circle', x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r, r: 3.4, dur: 1.1, damage: 6, linger: 4, kind }); } }
   else if (kind === 'whip') { b.dur = 1.2; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8.5, dur: 0.75, damage: 22, kind }); }
   else if (kind === 'pound') { b.dur = 1.6; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8, dur: 1.0, damage: 28, kind });
     for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = 9 + roll(s) * 5; hazard(s, { shape: 'circle', x: b.x + Math.sin(a) * r, z: b.z + Math.cos(a) * r, r: 2.2, dur: 1.0, damage: 10, linger: 7, kind: 'lava' }); } }
