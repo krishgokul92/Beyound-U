@@ -93,6 +93,23 @@ export function createSound() {
     weather: (v, ev) => { if (ev.on) for (let i = 0; i < 2; i++) tone(520, 390, 0.5, 0.22, 'triangle', i * 0.5); else chime([523, 659], 0.14); },
     landed: () => chime([392, 494, 587, 784], 0.2, 0.16),
     launch: (v, ev) => { hiss(120, ev.landing ? 3.6 : 4, 0.9, 0, 0.6); hiss(60, ev.landing ? 3.6 : 4, 0.8, 0, 0.5); tone(ev.landing ? 140 : 70, ev.landing ? 60 : 160, 4, 0.35, 'sawtooth'); },
+    crash: () => { hiss(80, 3, 0.6, 0, 0.5); tone(900, 120, 3, 0.18, 'sawtooth'); hiss(200, 1.6, 1.0, 3.2, 0.6); tone(70, 30, 1.6, 0.6, 'sine', 3.2); },
+    scan: () => { tone(1200, 2400, 0.5, 0.16, 'sine'); tone(600, 1200, 0.9, 0.1, 'triangle', 0.1); },
+    found: () => chime([988, 1319], 0.12, 0.08, 'sine'),
+    loot: (v, ev) => ({ common: () => chime([660, 880], 0.16), rare: () => chime([660, 880, 1175], 0.2), epic: () => chime([523, 784, 1047, 1568], 0.22, 0.09), legendary: () => chime([523, 659, 784, 1047, 1319, 1568], 0.24, 0.08) }[ev.rarity])(),
+    story: (v, ev) => (ev.step === 'leak' ? [0, 0.4, 0.8].forEach((d) => tone(880, 660, 0.3, 0.25, 'square', d)) : chime([392, 523, 659], 0.18, 0.15)),
+    firstnight: () => { tone(110, 82, 2.2, 0.3, 'sawtooth'); hiss(300, 1.5, 0.3, 0.4, 3); },
+    dawn1: () => chime([523, 659, 784, 1047], 0.2, 0.18, 'sine'),
+    bosswake: () => { tone(70, 40, 2.4, 0.55, 'sawtooth'); hiss(160, 2.2, 0.8, 0, 2); tone(140, 90, 1.8, 0.3, 'square', 0.2); },
+    hazard: () => tone(620, 620, 0.12, 0.14, 'square'),
+    hazardhit: (v) => { hiss(90, 0.6, 0.9 * Math.max(v, 0.3), 0, 0.7); tone(90, 35, 0.5, 0.45 * Math.max(v, 0.3)); },
+    bossattack: (v) => hiss(240, 0.6, 0.5 * Math.max(v, 0.4), 0, 3),
+    enraged: () => { tone(90, 60, 1.4, 0.4, 'sawtooth'); hiss(220, 1.2, 0.5, 0, 3); },
+    bossdown: () => { tone(160, 40, 2.6, 0.5, 'sawtooth'); chime([392, 523, 659, 784], 0.22, 0.25, 'sine'); },
+    shard: () => { for (const f of [523, 659, 784, 988]) tone(f, f, 2.4, 0.12, 'sine'); tone(1568, 1568, 2.4, 0.06, 'triangle', 0.3); },
+    ending: () => { for (const f of [262, 392, 523, 659]) tone(f, f, 4, 0.1, 'sine'); },
+    jump: () => hiss(900, 0.12, 0.2, 0, 1),
+    land: (v, ev) => { if (ev.hard) { hiss(200, 0.25, 0.4, 0, 0.8); tone(100, 50, 0.2, 0.3); } },
     alert: () => { tone(880, 880, 0.12, 0.22, 'square'); tone(660, 660, 0.16, 0.22, 'square', 0.15); },
     trained: () => chime([392, 523, 659], 0.2, 0.09, 'square'),
     conquered: () => chime([392, 523, 659, 784, 1047], 0.24, 0.14),
@@ -137,7 +154,8 @@ export function createSound() {
       music.update(); ambience.update();
       // footsteps: crunching snow, soft moss, gritty ash, dusty ground
       const STEP = { ember: [700, 1.2, 0.16], frost: [2400, 0.8, 0.2], verdant: [380, 1.5, 0.12], ash: [1300, 2.5, 0.18] }[kind];
-      if (p.driving && state.rover.speed > 1) { if (now - lastStep > 0.11) { lastStep = now; hiss(90 + state.rover.speed * 12, 0.12, 0.22, 0, 2); } }
+      if (p.thrusting && now - lastStep > 0.06) { lastStep = now; hiss(1400 + Math.random() * 400, 0.1, 0.18, 0, 0.9); }
+      else if (p.driving && state.rover.speed > 1) { if (now - lastStep > 0.11) { lastStep = now; hiss(90 + state.rover.speed * 12, 0.12, 0.22, 0, 2); } }
       else if (p.speed > 0 && p.dead <= 0 && now - lastStep > (p.speed > 2 ? 0.3 : 0.52)) { lastStep = now; if (!recordedCue('step_' + kind, 0.5)) hiss(STEP[0] * (0.9 + Math.random() * 0.2), 0.09, STEP[2], 0, STEP[1]); }
     },
     /** Volume of one part of the sound, 0..1: music, ambience or effects. Saved for next time. */

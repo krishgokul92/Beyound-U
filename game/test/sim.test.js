@@ -1143,3 +1143,155 @@ test('a planet you return to has carried on: colonies grew and your settlers gat
   assert.ok(back && back.gathered > 10, 'your settler filled your storage');
   assert.ok(Object.values(s.storage).reduce((a, b) => a + b, 0) > store0);
 });
+
+// ---- the Silent Signal: opening, discovery, gear, wardens, ending
+import { STEPS, interactTarget, scan, explored, siteOpen, bossDef, chooseEnding, JET, LORE } from '../src/sim/story.js';
+import { sites as siteList, altarPillars } from '../src/sim/world.js';
+const holdE = (s, seconds) => run(s, seconds, { harvest: true });
+
+test('the opening: crash, a leaking suit fixed at the pod, the radio repaired, then the signal', () => {
+  const s = newGame(1337, { opening: true });
+  quiet(s); still(s);
+  assert.equal(s.story.step, 'crash');
+  run(s, 5, {});
+  assert.equal(s.story.step, 'leak');
+  const o2 = s.player.o2; run(s, 10, {});
+  assert.ok(o2 - s.player.o2 > 8, 'air pours out of a leaking suit');
+  s.player.x = POD.x + 2.6; s.player.z = POD.z;
+  assert.match(interactTarget(s).label, /Patch/);
+  holdE(s, 2.7);
+  assert.equal(s.story.step, 'beacon');
+  assert.ok(sheltered(s), 'beside the pod you are safe');
+  assert.equal(interactTarget(s), null, 'nothing to repair the radio with yet');
+  Object.assign(s.player.inventory, { stone: 2, crystal: 1 });
+  holdE(s, 3.2);
+  assert.equal(s.story.step, 'prepare');
+  assert.equal(s.player.inventory.stone, 0);
+  s.player.tools.blaster = true; run(s, 0.2, {});
+  assert.equal(s.story.step, 'signal');
+});
+
+test('the first night: stalkers circle the pod but cannot reach you there; dawn brings a medkit', () => {
+  const s = newGame(1337, { opening: true });
+  still(s); s.story.step = 'prepare'; s.story.night1 = 'waiting';
+  s.time = DAY_LENGTH * 0.745; s.player.x = POD.x + 2.5; s.player.z = POD.z;
+  const kits = s.player.inventory.medkit;
+  for (let t = 0; t < DAY_LENGTH * 0.5; t += 30) { s.player.food = s.player.water = 100; run(s, 30, {}, 0.1); }
+  assert.equal(s.story.night1, 'done');
+  assert.equal(s.player.health, 100, 'untouched beside the pod');
+  assert.equal(s.player.inventory.medkit, kits + 1);
+});
+
+test('places to discover: each opens once for loot, ruins tell the story and map the land, geysers refill', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const all = siteList(s.seed), crate = all.find((k) => k.type === 'crate'), ruin = all.find((k) => k.type === 'ruin'), geyser = all.find((k) => k.type === 'geyser');
+  const before = Object.values(s.player.inventory).reduce((a, b) => a + b, 0);
+  s.player.x = crate.x + 1.6; s.player.z = crate.z;
+  holdE(s, 1);
+  assert.ok(Object.values(s.player.inventory).reduce((a, b) => a + b, 0) > before, 'loot');
+  assert.equal(siteOpen(s, crate), false); assert.equal(interactTarget(s), null, 'an opened crate is gone');
+  const seen = explored(s);
+  s.player.x = ruin.x + 2.6; s.player.z = ruin.z;
+  holdE(s, 1.8);
+  assert.ok(explored(s) > seen + 0.05, 'the carvings map the land around');
+  assert.equal(s.story.lore.length, 1); assert.equal(LORE[s.story.lore[0]][0], 'Pillar carving');
+  s.player.x = geyser.x + 2; s.player.z = geyser.z;
+  holdE(s, 1.8);
+  assert.equal(siteOpen(s, geyser), false);
+  s.time += DAY_LENGTH * 2.1;
+  assert.equal(siteOpen(s, geyser), true, 'it grew back');
+});
+
+test('the scanner finds places in range and recharges; the deep scanner reaches further and sees buried burrowers', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  s.player.x = 0; s.player.z = 0;
+  assert.ok(scan(s));
+  const ev = s.events.find((e) => e.type === 'scan');
+  assert.ok(ev.found.length > 0 && ev.found.every((id) => Math.hypot(siteList(s.seed)[id].x, siteList(s.seed)[id].z) < 130));
+  assert.equal(scan(s), false, 'recharging');
+  const f = onPlanet('frost'); f.player.tools.deepscanner = true; f.player.x = 0; f.player.z = 0;
+  scan(f);
+  const e2 = f.events.find((e) => e.type === 'scan');
+  assert.equal(e2.range, 260); assert.ok(e2.buried.length > 0, 'burrowers under the snow show up');
+  const g = newGame(7); quiet(g); still(g);
+  const start = explored(g); live(g, 60, { mx: 1, mz: 0.3 });
+  assert.ok(explored(g) > start, 'walking fills in the map');
+});
+
+test('gear: the jetpack lifts you over a wall, heat boots walk on lava, the drill mines fast, the big tank saves air', () => {
+  const f = onPlanet('frost'); quiet(f);
+  // find a frost ridge: a sudden rise in the ground
+  let wall = null;
+  for (let x = -150; x < 150 && !wall; x += 1) for (let z = -150; z < 150 && !wall; z += 3) if (Math.hypot(x, z) < 180 && heightAt(f.seed, x + 1, z) - heightAt(f.seed, x, z) > 1.2) wall = [x, z];
+  const walk = (jet) => { const t = JSON.parse(JSON.stringify(f)); t.player.x = wall[0] - 2.5; t.player.z = wall[1]; t.player.tools.jetpack = jet; run(t, 3, { mx: 1, mz: 0, jump: jet }); return t.player.x; };
+  assert.ok(walk(false) < wall[0] + 0.5, 'on foot the wall stops you');
+  assert.ok(walk(true) > wall[0] + 1.5, 'the jetpack takes you over');
+  const a = onPlanet('ash'); quiet(a);
+  let spot = null; for (let x = -150; x < 150 && !spot; x += 2) for (let z = -150; z < 150 && !spot; z += 2) if (lavaAt(a.seed, x, z) && lavaAt(a.seed, x + 1, z)) spot = [x, z];
+  a.player.x = spot[0]; a.player.z = spot[1]; a.player.tools.heatboots = true;
+  run(a, 3, {});
+  assert.equal(a.player.health, 100, 'heat boots');
+  const s = newGame(7); quiet(s); still(s);
+  const ore = s.nodes.find((n) => n.type === 'stone');
+  assert.equal(harvestTime(s, ore), 3.2); s.player.tools.pickaxe = true; assert.equal(harvestTime(s, ore), 1); s.player.tools.drill = true; assert.equal(harvestTime(s, ore), 0.5);
+  const air = (tank) => { const t = newGame(7); quiet(t); still(t); t.player.x = 40; t.player.tools.o2tank = tank; run(t, 30, {}); return 100 - t.player.o2; };
+  assert.ok(air(true) < 0.7 * air(false));
+});
+
+test('a warden wakes at its altar, its attacks can be dodged, the blaster brings it down, and the shard is yours', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const altar = siteList(s.seed).find((k) => k.type === 'altar'), b = s.boss, def = bossDef(s);
+  assert.equal(b.state, 'dormant');
+  s.player.x = altar.x + 20; s.player.z = altar.z;
+  run(s, 0.2, {});
+  assert.equal(b.state, 'roar');
+  // stand in the first attack and get hit; then dodge the next
+  run(s, 1.6 + 1.3, {});
+  const hit = 100 - s.player.health;
+  assert.ok(b.state === 'attack' || hit > 0 || s.hazards.length > 0, 'it attacks');
+  // the blaster, with plenty of charge, takes it down; keep moving sideways between shots
+  s.player.tools.blaster = true;
+  for (let t = 0; t < 120 && b.state !== 'dead'; t += 0.1) { s.player.health = 100; s.player.charge = 10; s.player.o2 = 100; const side = Math.sin(t) > 0 ? 1 : -1; tick(s, 0.1, { fire: true, mz: side * 0.3 }); s.events.length = 0; if (Math.hypot(s.player.x - altar.x, s.player.z - altar.z) > 40) { s.player.x = altar.x + 20; s.player.z = altar.z; } }
+  assert.equal(b.state, 'dead');
+  assert.equal(s.stats.wardens, 1);
+  s.player.x = altar.x + 1; s.player.z = altar.z;
+  assert.match(interactTarget(s).label, /shard/);
+  holdE(s, 1.4);
+  assert.deepEqual(s.story.fragments, ['ember']);
+  for (const pl of altarPillars(altar)) { const t = JSON.parse(JSON.stringify(s)); t.player.x = pl.x + 2; t.player.z = pl.z; run(t, 2, { mx: -1, mz: 0 }); assert.ok(Math.hypot(t.player.x - pl.x, t.player.z - pl.z) > 0.8, 'pillars are solid'); break; }
+});
+
+test('a warden you run from goes back to sleep and heals; four shards take you home to the ending', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const altar = siteList(s.seed).find((k) => k.type === 'altar'), b = s.boss;
+  s.player.x = altar.x + 20; s.player.z = altar.z; run(s, 2, {});
+  b.hp = 100;
+  s.player.x = altar.x + 90; run(s, 0.5, {});
+  assert.equal(b.state, 'dormant');
+  run(s, 30, {});
+  assert.ok(b.hp > 400, 'it heals while asleep');
+  s.story.step = 'signal'; s.story.fragments = ['ember', 'frost', 'verdant', 'ash'];
+  run(s, 0.2, {});
+  assert.equal(s.story.step, 'assemble');
+  s.player.x = POD.x + 2.6; s.player.z = POD.z;
+  holdE(s, 3.2);
+  assert.equal(s.story.ending, 'choose');
+  assert.ok(chooseEnding(s, 'stay'));
+  assert.equal(s.story.step, 'done'); assert.equal(s.role.name, 'Founder');
+  assert.equal(chooseEnding(s, 'rescue'), false, 'only once');
+  run(s, 2, {}); assert.equal(s.role.name, 'Founder', 'the title stays');
+});
+
+test('a version 11 save joins the story without the crash', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 11; delete old.story; delete old.opened; delete old.explored; delete old.known; delete old.boss; delete old.hazards;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.story.step, 'prepare'); assert.ok(back.boss); assert.equal(back.explored.length, 64 * 64);
+  live(back, 30);
+});

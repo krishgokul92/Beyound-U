@@ -83,6 +83,13 @@ All creatures in the game keep six limbs; everything else differs.
 Any gem or ore works for ordinary recipes, so you can settle anywhere. The special recipes need that planet's own material, and the Thermal suit needs both
 cryo crystal and amber resin, so it rewards travelling.
 
+## The Silent Signal: what pulls you through
+
+- **Crash opening.** The pod comes down hard and your suit leaks. You patch it at the pod (hold E), fix the radio with 2 ore and a gem, and survive the first night beside the pod while stalkers circle. At dawn the pod's locker gives you a medkit.
+- **Main story.** The radio picks up a signal from an alien altar. Each planet has one altar with a shard, guarded by a warden boss: the Ridgeback Matriarch (ember), the Rime Wyrm (frost), the Bloom Mother (verdant) and the Magma Colossus (ash). Wardens telegraph attacks with red ground, enrage below half health, and go back to sleep and heal if you run. With all four shards you join the beacon at your pod and choose: call the colony fleet (Beacon Keeper) or stay silent and rule (Founder).
+- **Places to discover.** Wrecks, supply crates, ruins, outposts and geysers, opened once for loot with a rarity (common, rare, epic, legendary). Ruins carry logs from the colony ship Halcyon and map the land around them. The scanner (Q) finds places within 130 m. The map stays dark until you see it, and shows how much you have explored.
+- **Gear that changes play.** Jetpack (Space, flies over ridges), heat boots (walk on lava), deep scanner (260 m, sees buried burrowers), drill (mines twice as fast, more yield) and a big O2 tank. Each needs materials from more than one planet.
+
 ## Release plan
 
 Decided 2026-12-09: the single-player game is released on Steam first. Multiplayer is a later version, decided after seeing how the first release does.

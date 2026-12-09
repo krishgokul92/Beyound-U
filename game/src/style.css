@@ -407,3 +407,28 @@ body.touch-on #helpbtn { left: calc(50% - 46px); }
 .transit p { margin: 0; color: var(--dim); }
 
 body.cine .guide, body.cine .tcard, body.cine .hotbar, body.cine .round, body.cine .bottomleft, body.cine .toasts { display: none !important; }
+
+/* ---- the Silent Signal: boss bar, jetpack fuel, scanner, story screens ---- */
+.bossbar { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); width: min(460px, 60vw); display: none; gap: 4px; justify-items: center; }
+.bossbar b { font-size: 14px; color: #ffb3bb; text-shadow: 0 1px 3px #000; letter-spacing: 1px; }
+.bossbar div { width: 100%; height: 10px; border-radius: 5px; background: rgba(22, 26, 34, .85); border: 1px solid rgba(255, 90, 106, .6); overflow: hidden; }
+.bossbar i { display: block; height: 100%; background: linear-gradient(90deg, #ff3a4a, #ff8a5a); transition: width .2s; }
+.jetbar { position: absolute; left: 14px; top: 112px; width: 216px; height: 5px; border-radius: 3px; background: rgba(22, 26, 34, .8); overflow: hidden; display: none; }
+.jetbar i { display: block; height: 100%; background: var(--cyan); }
+.env { grid-template-columns: 1fr auto auto; }
+.scanchip { display: flex; align-items: center; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 7px; font-size: 12px; color: var(--dim); }
+.scanchip.ready { color: var(--cyan); border-color: rgba(59, 243, 250, .5); }
+.scanchip kbd { background: var(--cyan); color: #1a1d24; border-radius: 4px; padding: 0 4px; font: inherit; font-size: 11px; font-weight: 700; }
+.tags .scantag span { background: rgba(10, 30, 36, .85); color: var(--cyan); border: 1px solid rgba(59, 243, 250, .5); }
+.banner.lore { border-color: #9fe7ff; color: #c8f4ff; font-family: Georgia, serif; }
+.banner.lore small { font-family: Georgia, serif; font-style: italic; }
+.story { position: absolute; inset: 0; display: none; place-content: center; justify-items: center; gap: 10px; background: rgba(4, 6, 12, .95); pointer-events: auto; z-index: 30; text-align: center; padding: 24px; }
+.story.open { display: grid; }
+.story h2 { margin: 0; font-size: 30px; color: #c8f4ff; letter-spacing: 2px; }
+.story p { max-width: 560px; color: var(--dim); font-weight: 500; line-height: 1.5; margin: 0; }
+.story .stats { color: var(--amber); font-size: 13px; }
+.story .acts { display: flex; gap: 12px; margin-top: 10px; }
+.story button { font: inherit; font-size: 15px; border: 0; border-radius: 10px; padding: 11px 18px; background: var(--amber); color: #1a1d24; cursor: pointer; }
+.story button + button { background: #9fe7ff; }
+#t-jump { right: 196px; bottom: 28px; } #t-scan { right: 196px; bottom: 90px; }
+@media (max-height: 520px) { #t-jump { right: 160px; bottom: 4px; } #t-scan { right: 160px; bottom: 60px; } .jetbar { top: 66px; width: 170px; left: 8px; } .bossbar { top: 60px; } }

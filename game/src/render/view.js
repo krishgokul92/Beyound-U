@@ -11,6 +11,8 @@ import { createFx } from './fx.js';
 import { PALETTES } from './palette.js';
 import { kindOf } from '../sim/world.js';
 import { colonyBuildings, LAND, shielded } from '../sim/society.js';
+import { sites, SITE_TYPES } from '../sim/world.js';
+import { BOSSES, RARITY, siteOpen } from '../sim/story.js';
 import { rng, fbm, smooth } from '../sim/noise.js';
 import { dayPhase, nodeReady, WALK_SPEED, HUNTERS, HERD, ITEMS, ready, TERRITORY } from '../sim/sim.js';
 
@@ -18,6 +20,8 @@ const C = (hex) => new THREE.Color(hex);
 const PAL = {};          // set from the planet's palette when the view is made
 // Held tools attach to this bone (the loader strips the dot from Blender's "hand.R"), this far along it: the middle of the fist.
 const HAND_BONE = 'handR', PALM = 0.115;
+// The models of the places to discover, shared by every planet.
+const SITE_MODELS = ['wreck_0', 'wreck_1', 'crate', 'ruin_0', 'ruin_1', 'outpost', 'geyser_0', 'altar'];
 // Where the astronaut's feet-origin goes, in the rover's own space, so the seated pose lands on the seat.
 const SEAT = [0, 0.22, -0.20];
 
@@ -165,11 +169,12 @@ export async function createView(canvas, state, opts = {}) {
   const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
   const missing = [];
   const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
-  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, ...propGltfs] = await Promise.all(
-    [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'),
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, ...siteAndProps] = await Promise.all(
+    [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(cap(BOSSES[kindOf(seed)].kind), 'Stalker'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
       ...names.map((n) => tryLoad(n, 'rock_0'))]);
   if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
   const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
+  const siteGltf = Object.fromEntries(SITE_MODELS.map((n, i) => [n, siteAndProps[i]])), propGltfs = siteAndProps.slice(SITE_MODELS.length);
   const propParts = Object.fromEntries(names.map((n, i) => [n, partsOf(propGltfs[i])]));
 
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -376,6 +381,63 @@ export async function createView(canvas, state, opts = {}) {
     if (r.speed > 2 && (roverT -= dt) <= 0) { roverT = 0.09; fx.puff(r.x - fx_ * 1.3, rover.position.y + 0.15, r.z - fz * 1.3, '#F2B890', 0.34); }
   }
 
+  // ---- places to discover
+  const siteMesh = {};
+  for (const site of sites(seed)) {
+    const name = site.type === 'wreck' || site.type === 'ruin' ? `${site.type}_${site.variant}` : site.type === 'geyser' ? 'geyser_0' : site.type;
+    const m = siteGltf[name].scene.clone();
+    m.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } });
+    if (missing.includes(name)) m.scale.setScalar(site.type === 'altar' ? 2.5 : 1.6);       // a stand-in until the model exists
+    m.position.set(site.x, heightAt(seed, site.x, site.z), site.z); m.rotation.y = site.rot;
+    scene.add(m); siteMesh[site.id] = m;
+  }
+  function syncSites(s, px, pz) {
+    for (const site of sites(seed)) {
+      const m = siteMesh[site.id], near = (site.x - px) ** 2 + (site.z - pz) ** 2 < 260 * 260;
+      m.visible = near && !(site.type === 'crate' && !siteOpen(s, site));                    // an opened crate is gone
+      if (site.type === 'crate') m.visible = near && siteOpen(s, site);
+    }
+  }
+
+  // ---- the warden of this planet
+  const bossDefV = BOSSES[kindOf(seed)], bossActor = actor(bossGltf, cloneSkinned(bossGltf.scene));
+  const bossScale = missing.includes(cap(bossDefV.kind)) ? 3.2 : 1;
+  bossActor.root.scale.setScalar(bossScale);
+  const BOSS_CLIP = { charge: 'Charge', slam: 'Slam', erupt: 'Burrow', spray: 'Spray', bloom: 'Bloom', whip: 'Whip', pound: 'Pound', breath: 'Breath' };
+  let bossWasUnder = false;
+  function syncBoss(s, dt, px, pz) {
+    const b = s.boss, a = bossActor;
+    a.root.visible = !!b && !b.under && (b.x - px) ** 2 + (b.z - pz) ** 2 < 200 * 200;
+    if (!b) return;
+    if (bossWasUnder && !b.under) a.again('Erupt', 1);
+    bossWasUnder = b.under;
+    if (!a.root.visible) return;
+    a.root.position.set(b.x, heightAt(seed, b.x, b.z), b.z); a.root.rotation.y = b.yaw;
+    if (b.state === 'dead') a.play('Death', 1, true);
+    else if (b.state === 'dormant') a.play('Idle', 0.6);
+    else if (b.state === 'fight') a.play(b.speed > 0 ? 'Walk' : 'Idle', b.speed > 0 ? b.speed / bossDefV.speed : 1);
+    a.mixer.update(dt);
+  }
+
+  // ---- the jetpack on your back
+  const chest = astro.root.getObjectByName('chest'), jetpack = jetGltf.scene;
+  jetpack.traverse((o) => { if (o.isMesh) { o.material = charMats[o.material.name] || charMats.matte; o.castShadow = true; } });
+  if (chest && skinned) {
+    const rest = skinned.skeleton.boneInverses[skinned.skeleton.bones.indexOf(chest)].clone().invert();     // the chest bone's rest place in the body
+    const want = new THREE.Matrix4().makeTranslation(0, 1.12, -0.42);                                           // middle of the back, facing the way you face
+    const local = rest.clone().invert().multiply(want);
+    local.decompose(jetpack.position, jetpack.quaternion, jetpack.scale);
+    if (missing.includes('jetpack')) jetpack.scale.setScalar(0.6);
+    chest.add(jetpack);
+  }
+  jetpack.visible = false;
+  const jetFlame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.7, 6, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.3, 0.5), transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
+  jetFlame.rotation.x = Math.PI; jetFlame.visible = false; scene.add(jetFlame);
+
+  // ---- a shaking camera for big hits
+  let shake = 0;
+  const shakeAt = (x, z, amount) => { const p = state.player, d = Math.hypot(x - p.x, z - p.z); shake = Math.max(shake, amount * Math.max(0, 1 - d / 40)); };
+
   // the pod you landed in, at the same spot on every planet
   const pod = podGltf.scene.clone();
   pod.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } });
@@ -411,6 +473,17 @@ export async function createView(canvas, state, opts = {}) {
     c.t += dt;
     const k = Math.min(1, c.t / c.dur), ground = heightAt(seed, c.m.position.x, c.m.position.z);
     let lift;
+    if (c.kind === 'crash') {                                                                  // your pod comes in hot and hits hard
+      const k2 = Math.min(1, c.t / c.dur), fall = (1 - k2) ** 1.5;
+      c.m.position.set(POD.x + 40 * fall, ground + 90 * fall, POD.z - 25 * fall);
+      c.m.rotation.z = 0.5 * fall; flame.visible = false;
+      if (k2 < 1) { if (Math.random() < 0.9) { fx.puff(c.m.position.x, c.m.position.y + 1, c.m.position.z, '#4A3A3A', 0.9); fx.burst(c.m.position.x, c.m.position.y, c.m.position.z, '#FF8A2A', 2, 1.5); } }
+      else if (!c.done) { c.done = true; c.m.rotation.z = 0.12; shakeAt(POD.x, POD.z, 1.6); fx.shockwave({ position: c.m.position.clone() }, '#FF8A2A'); fx.burst(POD.x, ground + 1, POD.z, '#FF8A2A', 30, 6);
+        for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283; fx.puff(POD.x + Math.sin(a) * 3, ground + 0.3, POD.z + Math.cos(a) * 3, look.dust, 1); } }
+      focus.copy(c.m.position); focus.y += 1.5; cam.dist = 16 + 40 * fall; cam.pitch = 0.22 + 0.3 * fall;
+      if (c.t >= c.dur + 1.2) { cine = null; c.resolve(); }
+      return;
+    }
     if (c.kind === 'launch') lift = c.t < 0.9 ? 0 : (c.t - 0.9) ** 2.2 * 7;                  // engines roar, then it climbs faster and faster
     else lift = c.t < c.dur ? 70 * (1 - ease(k)) ** 1.6 : 0;                                   // slows as it nears the ground
     c.m.position.y = ground + lift;
@@ -431,6 +504,8 @@ export async function createView(canvas, state, opts = {}) {
     if ((c.kind === 'launch' && c.t >= c.dur) || (c.kind === 'land' && c.t >= c.dur + 1.2)) { cine = null; flame.visible = false; c.resolve(); }
   }
   /** Lift off: resolves when the rocket is out of sight. */
+  /** The opening: your pod falls burning from the sky. Resolves when you climb out. */
+  const crash = () => new Promise((resolve) => { cine = { kind: 'crash', t: 0, dur: 3.2, m: pod, resolve }; });
   const launch = (building) => new Promise((resolve) => { const v = built.get(building.id); if (!v) return resolve(); cine = { kind: 'launch', t: 0, dur: 4.2, m: v.m, resolve }; });
   /** Come down onto the rocket's spot: resolves once you have stepped out. */
   const landing = () => new Promise((resolve) => { pendingLanding = resolve; });
@@ -532,6 +607,20 @@ export async function createView(canvas, state, opts = {}) {
   const CLS_COLOR = { air: '#3BF3FA', food: '#FFB53A', water: '#4AA8FF', gem: '#E23ACB', ore: '#C9D4E0', heal: '#FF5A6A' };
   const FX_COLOR = new Proxy({ cryo: '#8FE8FF', resin: '#FFB53A', obsidian: '#9A6CFF', sulfur: '#FFE14A' }, { get: (own, key) => own[key] || CLS_COLOR[ITEMS[key]?.cls] || '#FFFFFF' });
   function onEvent(ev, s) {
+    const gy = (x, z) => heightAt(seed, x, z);
+    if (ev.type === 'hazard') { if (ev.shape === 'circle') fx.warn(ev.x, gy(ev.x, ev.z) + 0.15, ev.z, ev.dur, ev.r); else fx.warnRect(ev.x, gy(ev.x, ev.z) + 0.15, ev.z, ev.yaw, ev.len, ev.width, ev.dur);
+      if (ev.linger) setTimeout(() => fx.zone(ev.x, gy(ev.x, ev.z) + 0.12, ev.z, ev.r, ev.linger, ev.kind === 'lava' ? '#FF6A1A' : '#C86BFF'), ev.dur * 1000); return; }
+    if (ev.type === 'hazardhit') { const y = gy(ev.x, ev.z);
+      if (ev.shape === 'circle') { fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, ev.kind === 'lava' || ev.kind === 'pound' ? '#FF8A2A' : ev.kind === 'bloom' ? '#C86BFF' : '#F2B890'); for (let i = 0; i < 8; i++) { const a = i * 0.785; fx.puff(ev.x + Math.sin(a) * (ev.r || 3) * 0.7, y + 0.2, ev.z + Math.cos(a) * (ev.r || 3) * 0.7, look.dust, 0.5); } }
+      else for (let i = 0; i < 10; i++) fx.puff(ev.x + Math.sin(ev.yaw) * ev.len * i / 10, y + 0.3, ev.z + Math.cos(ev.yaw) * ev.len * i / 10, ev.kind === 'breath' ? '#FF7A2A' : look.dust, 0.6);
+      shakeAt(ev.x, ev.z, 0.6); return; }
+    if (ev.type === 'bossattack') { bossActor.again(BOSS_CLIP[ev.kind], 1); return; }
+    if (ev.type === 'bosswake') { bossActor.again('Roar', 1); shakeAt(s.boss.x, s.boss.z, 0.8); return; }
+    if (ev.type === 'bossdown') { const y = gy(ev.x, ev.z); fx.burst(ev.x, y + 2, ev.z, '#3BF3FA', 30, 6); fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, '#3BF3FA'); shakeAt(ev.x, ev.z, 1); return; }
+    if (ev.type === 'shard') { const p = s.player; fx.beam({ x: p.x, y: gy(p.x, p.z), z: p.z }, '#BFFBFF'); fx.shockwave(astro.root, '#3BF3FA'); return; }
+    if (ev.type === 'loot') { const y = gy(ev.x, ev.z); fx.beam({ x: ev.x, y, z: ev.z }, RARITY[ev.rarity]); fx.burst(ev.x, y + 1, ev.z, RARITY[ev.rarity], ev.rarity === 'common' ? 8 : 18, 3.5); return; }
+    if (ev.type === 'scan') { fx.pulse(ev.x, gy(ev.x, ev.z) + 0.3, ev.z, ev.range, '#3BF3FA'); return; }
+    if (ev.type === 'land' && ev.hard) { const p = s.player; fx.puff(p.x, gy(p.x, p.z) + 0.1, p.z, look.dust, 0.5); shakeAt(p.x, p.z, 0.25); return; }
     if (ev.type === 'harvest') { const y = heightAt(seed, ev.x, ev.z) + 0.5; fx.burst(ev.x, y, ev.z, FX_COLOR[ev.item], ITEMS[ev.item].cls === 'gem' ? 16 : 9, ITEMS[ev.item].cls === 'gem' ? 4.2 : 2.6); }
     else if (ev.type === 'use') fx.swirl(astro.root, FX_COLOR[ev.item]);
     else if (ev.type === 'checkpoint') fx.beam({ x: ev.x, y: heightAt(seed, ev.x, ev.z), z: ev.z });
@@ -573,8 +662,8 @@ export async function createView(canvas, state, opts = {}) {
     if (p.driving) {                                  // sit on the seat and lean with the rover
       astro.root.position.set(SEAT[0], SEAT[1], SEAT[2]).applyEuler(rover.rotation).add(rover.position);
       astro.root.rotation.copy(rover.rotation);
-    } else astro.root.position.set(p.x, py, p.z);
-    astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur)));     // you are inside the rocket
+    } else astro.root.position.set(p.x, py + (p.y || 0), p.z);
+    astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur) || (cine.kind === 'crash' && cine.t < cine.dur + 0.6)));     // you are inside the rocket
     const mining = !!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined;
     held.pickaxe.visible = mining && p.dead <= 0;
     held.blaster.visible = p.fireTimer > 0 && p.speed === 0 && p.dead <= 0;
@@ -622,6 +711,12 @@ export async function createView(canvas, state, opts = {}) {
       else a.play('Idle');
       a.mixer.update(dt);
     });
+    syncSites(s, p.x, p.z);
+    syncBoss(s, dt, p.x, p.z);
+    jetpack.visible = !!p.tools.jetpack && !p.driving;
+    jetFlame.visible = jetpack.visible && !!p.thrusting;
+    if (jetFlame.visible) { jetpack.getWorldPosition(jetFlame.position); jetFlame.position.y -= 0.45; jetFlame.scale.set(1, 0.8 + Math.random() * 0.6, 1); if (Math.random() < 0.4) fx.puff(jetFlame.position.x, jetFlame.position.y - 0.4, jetFlame.position.z, '#FFD2A0', 0.12); }
+    if (s.planet === 0 && ['crash', 'leak', 'beacon'].includes(s.story.step) && Math.random() < dt * 5 && !cine) fx.puff(POD.x + (Math.random() - 0.5), heightAt(seed, POD.x, POD.z) + 2.4, POD.z + (Math.random() - 0.5), '#3A3438', 0.35);
     if (lava) lava.material.color.setRGB(1.45 + 0.2 * Math.sin(t * 1.3), 0.4 + 0.07 * Math.sin(t * 2.1), 0.06);
     weather(s, dt);
     syncNodes(s);
@@ -655,6 +750,7 @@ export async function createView(canvas, state, opts = {}) {
     camera.position.y = Math.max(camera.position.y, heightAt(seed, camera.position.x, camera.position.z) + 0.6);
     for (const b of domes(s)) if ((b.x - camera.position.x) ** 2 + (b.z - camera.position.z) ** 2 < 3.3 * 3.3) camera.position.y = Math.max(camera.position.y, heightAt(seed, b.x, b.z) + 4.4);   // never inside a shelter
     camera.lookAt(focus);
+    if (shake > 0.001) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; camera.position.z += (Math.random() - 0.5) * shake; shake *= Math.exp(-dt * 7); }
     sky.mesh.position.copy(camera.position);
     const thick = WEATHER[env.hazard] ? 1 - storm * (1 - WEATHER[env.hazard].fog) : 1;      // a storm pulls the haze in close
     scene.fog.near = (70 + cam.dist * 2) * thick * thick; scene.fog.far = (400 + cam.dist * 4) * thick;
@@ -689,5 +785,5 @@ export async function createView(canvas, state, opts = {}) {
   renderer.info.autoReset = false;
   let stats = { calls: 0, triangles: 0 };
   const render = () => { renderer.info.reset(); composer ? composer.render() : renderer.render(scene, camera); stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
-  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
+  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, crash, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
 }

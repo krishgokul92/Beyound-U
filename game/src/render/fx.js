@@ -52,7 +52,8 @@ export function createFx(scene, low) {
       ring(follow, color, { life: 1.1, y0: 0.15, y1: 1.2, r0: 0.4, r1: 2.2, delay: 0.15 });
     },
     /** Checkpoint beacon: a pillar of light with rising rings. */
-    beam(pos) {
+    beam(pos, color) {
+      beamMesh.material.color.set(color || '#3BF3FA').multiplyScalar(1.6);
       beamMesh.position.set(pos.x, pos.y + 7, pos.z);
       beamMesh.visible = true; beamT = 1.5;
       const anchor = { position: new THREE.Vector3(pos.x, pos.y, pos.z) };
@@ -82,6 +83,24 @@ export function createFx(scene, low) {
       scene.add(mesh);
       warns.push({ mesh, t: 0, dur, radius });
     },
+    /** A red strip on the ground that brightens until something hits along it. */
+    warnRect(x, y, z, yaw, len, width, dur) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, len), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.25, 0.25), transparent: true, opacity: 0.35, side: THREE.DoubleSide, fog: false, depthWrite: false }));
+      mesh.rotation.set(-Math.PI / 2, 0, yaw + Math.PI); mesh.position.set(x + Math.sin(yaw) * len / 2, y, z + Math.cos(yaw) * len / 2);
+      scene.add(mesh); warns.push({ mesh, t: 0, dur, rect: true });
+    },
+    /** A patch of ground that stays dangerous for a while: spores, lava. */
+    zone(x, y, z, r, dur, color) {
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.3), transparent: true, opacity: 0.4, fog: false, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, y, z);
+      scene.add(mesh); warns.push({ mesh, t: 0, dur, zone: true });
+    },
+    /** The scanner sweep: a thin ring racing out to the scanner's range. */
+    pulse(x, y, z, range, color) {
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.4), transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, y, z);
+      scene.add(mesh); warns.push({ mesh, t: 0, dur: 1.4, pulse: range });
+    },
     update(dt) {
       for (let i = lobs.length - 1; i >= 0; i--) {
         const l = lobs[i];
@@ -96,7 +115,11 @@ export function createFx(scene, low) {
         const w = warns[i];
         w.t += dt;
         if (w.t >= w.dur) { scene.remove(w.mesh); w.mesh.material.dispose(); warns.splice(i, 1); continue; }
-        w.mesh.scale.setScalar(w.radius * (1.6 - 0.6 * w.t / w.dur)); w.mesh.material.opacity = 0.5 + 0.4 * Math.sin(w.t * 18);
+        const k = w.t / w.dur;
+        if (w.pulse) { w.mesh.scale.setScalar(2 + w.pulse * k); w.mesh.material.opacity = 0.8 * (1 - k); }
+        else if (w.zone) w.mesh.material.opacity = 0.42 * Math.min(1, (1 - k) * 4) * (0.8 + 0.2 * Math.sin(w.t * 6));
+        else if (w.rect) w.mesh.material.opacity = 0.25 + 0.45 * k + 0.15 * Math.sin(w.t * (8 + 14 * k));
+        else { w.mesh.scale.setScalar(w.radius * (1.6 - 0.6 * k)); w.mesh.material.opacity = 0.5 + 0.4 * Math.sin(w.t * 18); }
       }
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];

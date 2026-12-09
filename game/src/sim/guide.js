@@ -3,6 +3,8 @@
 import { envOf, lavaAt, POD } from './world.js';
 import { ITEMS, HUNTERS, held, itemsFor, localName, nearestOf, openObjectives, goalText, sheltered, warmed, isNight, dayPhase, chargeMax } from './sim.js';
 import { talkTarget, CAPTURE_TIME } from './society.js';
+import { interactTarget, bossDef, atLeast } from './story.js';
+import { sites, kindOf } from './world.js';
 
 const an = (name) => (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
 const KEY = { air: '1', food: '2', water: '3', heal: '4' };
@@ -23,7 +25,15 @@ export function advise(s, opts = {}) {
   if (p.dead > 0) return null;
 
   // ---- danger: something will kill you soon
-  if (lavaAt(s.seed, p.x, p.z) && !p.driving) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
+  const st = s.story;
+  if (st.step === 'crash') return { level: 'danger', id: 'crash', title: 'Impact!', text: 'Your pod has come down hard.', target: null };
+  if (st.step === 'leak') return { level: 'danger', id: 'leak', title: `Your suit is leaking! Air ${Math.round(p.o2)}%`, text: 'Move with W A S D and drag the mouse to look. Run to your pod and hold E at its hatch to patch the suit.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
+  const b = s.boss;
+  if (b && (b.state === 'fight' || b.state === 'attack' || b.state === 'roar')) {
+    const def = bossDef(s), pct = Math.round(b.hp / def.hp * 100);
+    return { level: 'danger', id: 'boss', title: `${def.name}${b.enraged ? ' (enraged)' : ''}: ${pct}%`, text: p.tools.blaster ? 'Step out of the red zones before they flash, then keep firing (F). Run far away to escape.' : 'You have no blaster: run! It will not follow you far from the altar.', target: null };
+  }
+  if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
   const hunter = s.predators.find((c) => c.state === 'chase' || c.state === 'attack' || c.state === 'spit' || c.state === 'emerge');
   if (hunter && Math.hypot(hunter.x - p.x, hunter.z - p.z) < 30) {
     const name = HUNTERS[hunter.kind].name, armed = p.tools.blaster && p.charge >= 1;
@@ -69,8 +79,31 @@ export function advise(s, opts = {}) {
   // ---- asked to go home (B)
   if (opts.home) return { level: 'home', id: 'home', title: 'Back to base', text: 'Follow the arrow and the light. Press B again to stop.', target: homeTarget(s) };
 
+  // ---- the opening and the Silent Signal
+  const work = interactTarget(s);
+  if (work) return { level: 'tip', id: 'work-' + work.key, title: work.label, text: 'Hold E.', target: null };
+  if (st.step === 'beacon') {
+    const ore = held(s, 'ore'), gem = held(s, 'gem'), ready = ore >= 2 && gem >= 1;
+    return { level: 'goal', id: 'beacon', title: `Repair the pod's radio (ore ${Math.min(ore, 2)}/2, gem ${Math.min(gem, 1)}/1)`,
+      text: ready ? 'Take them to the pod and hold E at the hatch.' : `Mine ${ore < 2 ? 'ore' : 'a gem'}: stand beside it and hold E.`, target: ready ? { x: POD.x, z: POD.z, label: 'Pod' } : nearestOf(s, ore < 2 ? 'ore' : 'gem') };
+  }
+  if (st.night1 === 'active' && !home(s)) return { level: 'warn', id: 'night1', title: 'First night: stay by your pod', text: 'Stalkers are circling. Beside the pod they cannot reach you, and your air refills.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
+  if (st.step === 'signal' || (st.step === 'prepare' && p.tools.blaster)) {
+    const altar = sites(s.seed).find((k) => k.type === 'altar'), here = kindOf(s.seed), have = st.fragments.includes(here);
+    if (!have && b && b.state === 'dead') return { level: 'goal', id: 'shard', title: 'Take the signal shard', text: 'The warden is down. Walk into the altar ring and hold E.', target: { x: altar.x, z: altar.z, label: 'Altar' } };
+    if (!have) return { level: 'goal', id: 'signal', title: `Follow the signal (${st.fragments.length} / 4 shards)`, text: `An alien altar holds a shard. Its warden, the ${bossDef(s).name}, wakes when you come close. Bring air, water and a full blaster.`, target: { x: altar.x, z: altar.z, label: 'Signal' } };
+    if (st.fragments.length < 4 && !opts.home) {
+      const rocket = s.buildings.find((k) => k.type === 'rocket');
+      if (rocket) return { level: 'goal', id: 'next', title: `Next shard: another planet (${st.fragments.length} / 4)`, text: 'Make fuel cells, carry food, then stand at your rocket and press T.', target: { x: rocket.x, z: rocket.z, label: 'Rocket' } };
+    }
+  }
+  if (st.step === 'assemble') {
+    if (s.planet === 0) return { level: 'goal', id: 'assemble', title: 'All four shards: go home to your pod', text: 'Hold E at the pod to join the shards into the beacon.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
+    return { level: 'goal', id: 'assemble', title: 'All four shards: fly home', text: `Your pod is on ${s.planets[0].name}. Stand at your rocket and press T.`, target: null };
+  }
+
   // ---- the first steps
-  if (s.stats.distance < 6 && s.played < 120)
+  if (s.stats.distance < 6 && s.played < 120 && !st.opening)
     return { level: 'intro', id: 'move', title: `Welcome to ${s.planets[s.planet].name}`, text: 'Move with W A S D (or the left stick). Drag with the mouse to look around. H shows all controls.', target: null };
 
   // ---- what to do next

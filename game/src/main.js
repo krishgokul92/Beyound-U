@@ -1,5 +1,6 @@
 import { ready, travel, travelProblem, travelCost, planetNow, useClass } from './sim/sim.js';
 import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
+import { chooseEnding } from './sim/story.js';
 import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder } from './sim/society.js';
 import { createView } from './render/view.js';
 import { createHud } from './ui/hud.js';
@@ -13,7 +14,7 @@ const canvas = document.getElementById('game');
 const raw = localStorage.getItem(SAVE_KEY) || '';
 let state = params.has('new') ? null : deserialize(raw);
 if (!state && raw && !params.has('new')) localStorage.setItem(SAVE_KEY + '-unreadable', raw);   // never overwrite a save we could not read
-if (!state) state = newGame(Number(params.get('seed')) || 1337);
+if (!state) state = newGame(Number(params.get('seed')) || 1337, { opening: !params.has('skipintro') });
 const save = () => { try { localStorage.setItem(SAVE_KEY, serialize(state)); } catch { /* storage full or blocked: keep playing */ } };
 
 const low = params.get('q') === 'low' || (params.get('q') !== 'high' && /Android|iPhone|iPad/i.test(navigator.userAgent));
@@ -54,14 +55,16 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   stash: (key, n) => stash(state, key, n), drive: () => toggleDrive(state), trade: (key, n) => trade(state, key, n),
   politics: (act, id) => (act === 'travel' ? fly(id) : ({ gift, ally: proposeAlliance, war: declareEnemy, invite: inviteSettler })[act](state, id)),
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
+  ending: (choice) => chooseEnding(state, choice),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
   guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
-input.bindTouch(hud.stick, hud.act, hud.fire);
+input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn);
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
 
 document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
 const view = await createView(canvas, state, { low });
 const firstTime = state.played < 1 && !localStorage.getItem('beyound-u-seen-help');
+if (state.story.step === 'crash') { cinematic = true; view.crash().then(() => { cinematic = false; }); setTimeout(() => sound.handle({ type: 'crash' }, state), 200); }
 if (state.justLanded) {
   delete state.justLanded;
   cinematic = true;
@@ -107,7 +110,7 @@ function frame(dt) {
   const mx = Math.cos(yaw) * inp.x - Math.sin(yaw) * inp.y, mz = -Math.sin(yaw) * inp.x - Math.cos(yaw) * inp.y;
   if (colony && (state.player.dead > 0 || state.player.driving)) toggleColony();
   if (colony) { view.pan(inp.x, inp.y, dt); tick(state, dt, {}); }
-  else tick(state, dt, { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire });
+  else tick(state, dt, { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire, jump: inp.jump, scan: inp.pressed.includes('KeyQ') });
   for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); }
   state.events.length = 0;
   const target = state.player.dead > 0 || place || colony ? null : nearestNode(state);

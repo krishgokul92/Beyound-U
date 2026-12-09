@@ -197,3 +197,37 @@ export function makePlanets(seed) {
   return [{ id: 0, name: pick(), seed, kind: kindOf(seed), orbit: 1 },
     ...others.map(([kind, orbit], i) => ({ id: i + 1, name: pick(), seed: seedFor(kind, Math.floor(rand() * 60000) + 1), kind, orbit }))];
 }
+
+// ---- places to discover. Fixed by the seed (never saved); what you have opened is saved.
+// solid: how wide each blocks the way. The altar has a ring of pillars instead of one solid middle.
+export const SITE_TYPES = {
+  wreck: { name: 'Wreck', count: 6, solid: 2.2, verb: 'Search' },
+  crate: { name: 'Supply crate', count: 14, solid: 0.6, verb: 'Open' },
+  ruin: { name: 'Ruins', count: 4, solid: 1.6, verb: 'Study' },
+  outpost: { name: 'Abandoned outpost', count: 3, solid: 2.0, verb: 'Search' },
+  geyser: { name: 'Crystal geyser', count: 5, solid: 1.1, verb: 'Mine' },
+  altar: { name: 'Signal altar', count: 1, solid: 0, verb: 'Take the shard', ring: 5.2, pillar: 0.6 },
+};
+const siteCache = new Map();
+export function sites(seed) {
+  if (siteCache.has(seed)) return siteCache.get(seed);
+  const rand = rng(seed + 9001), list = [], lairs = predators(seed);
+  const clear = (x, z, gap) => standable(seed, x, z, 2.5) && Math.hypot(x - POD.x, z - POD.z) > 12 && Math.hypot(x, z) > 25
+    && !list.some((s) => Math.hypot(s.x - x, s.z - z) < gap) && !lairs.some((l) => Math.hypot(l.lairX - x, l.lairZ - z) < 18)
+    && !rocks(seed).some((k) => k.radius && Math.hypot(k.x - x, k.z - z) < k.radius + 3);
+  for (const [type, def] of Object.entries(SITE_TYPES)) {
+    for (let i = 0; i < def.count; i++) {
+      for (let tries = 0; tries < 60; tries++) {
+        const far = type === 'altar', a = rand() * Math.PI * 2, r = far ? 150 + rand() * 40 : 30 + Math.sqrt(rand()) * (PLAY_RADIUS - 45);
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (!clear(x, z, far ? 30 : 24)) continue;
+        list.push({ id: list.length, type, x, z, rot: rand() * 6.283, variant: Math.floor(rand() * 2) });
+        break;
+      }
+    }
+  }
+  siteCache.set(seed, list);
+  return list;
+}
+/** The altar's pillars, which block the way; its middle is open so you can reach the shard. */
+export const altarPillars = (site) => Array.from({ length: 6 }, (_, i) => { const a = site.rot + i * Math.PI / 3; return { x: site.x + Math.sin(a) * SITE_TYPES.altar.ring, z: site.z + Math.cos(a) * SITE_TYPES.altar.ring }; });
