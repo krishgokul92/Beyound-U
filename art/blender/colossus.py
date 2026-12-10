@@ -1,11 +1,13 @@
 """Magma Colossus: apex creature of the dark volcanic planet. A hunched six-limbed brute built like a
 walking volcano: cooled-lava plates over a magma body with glowing cracks between them, a small
 armoured head low between huge shoulders, club-fisted arms it knuckle-walks on, four short thick
-legs, a glowing chimney vent on its back and the cyan signal shard lodged in its chest.
+legs, a glowing chimney vent on its back and the cyan signal shard lodged in its chest. Its open mouth is
+a furnace; the left front shoulder spike is snapped off and a crust of cooled lava covers the right shoulder.
 Rig, Idle, Walk, Pound, Breath, Roar and Death."""
 import math
 import random
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
@@ -33,6 +35,8 @@ BODY = [  # Y, centre Z, half width, half height
     (-2.95, 3.25, 0.75, 0.70), (-2.5, 3.5, 1.3, 1.0), (-1.8, 3.55, 1.5, 1.15), (-0.9, 3.25, 1.4, 1.05),
     (0.1, 2.8, 1.2, 0.92), (1.1, 2.5, 1.1, 0.82), (2.1, 2.35, 1.05, 0.78), (2.85, 2.25, 0.8, 0.62),
     (3.3, 2.15, 0.42, 0.38)]
+TAIL = [(2.55, 2.32, 0.62, 0.56), (3.25, 2.13, 0.64, 0.54), (3.9, 1.9, 0.56, 0.48), (4.45, 1.72, 0.42, 0.37),
+        (4.72, 1.64, 0.2, 0.2)]
 SPINE_M = Rx(-math.pi / 2)
 NECK_P = Vector((0, -2.45, 3.5))
 HEAD_P = Vector((0, -3.1, 3.2))
@@ -43,6 +47,13 @@ VENT = (0.22, 0.1)                           # x, y of the chimney on the back
 CHAR, BASALT, RUST, RUST_DK = '#2F2830', '#3B3238', '#5E2F26', '#45262A'
 ASH, ASH_DK, CREVICE, MOUTH = '#A8998F', '#5E5257', '#33212A', '#5A2430'
 AMBER, AMBER_LT, CYAN, CYAN_LT = '#FF9A2A', '#FFC266', '#3BF3FA', '#C8FBFF'
+CRUST, CRUST_DK = '#9A8E8C', '#5E5257'          # cooled lava crust: paler and greyer than the plates
+
+
+def jaw_top(y):
+    """Height of the jaw's top in head space: inside the skull at the back, 5 cm under it at the front,
+    so the closed mouth keeps a thin glowing slit between the teeth."""
+    return -0.06 + (y - 0.38) * (0.14 / 1.02)
 
 
 def along_y(rings):
@@ -58,10 +69,46 @@ def ring_at(rings, y):
     return r[1], r[2], r[3]
 
 
+def ring_pt(rings, y, phi, scale=1.0, out=0.0):
+    """Point on the ellipse through a ring list: phi is the angle from the top (positive towards +X)."""
+    zc, hw, hh = ring_at(rings, y)
+    return Vector(((hw * scale + out) * math.sin(phi), y, zc + (hh * scale + out) * math.cos(phi)))
+
+
 def surf(y, phi, scale=1.0, out=0.0):
     """Point on the body: phi is the angle from the top (positive towards +X)."""
-    zc, hw, hh = ring_at(BODY, y)
-    return Vector(((hw * scale + out) * math.sin(phi), y, zc + (hh * scale + out) * math.cos(phi)))
+    return ring_pt(BODY, y, phi, scale, out)
+
+
+def facet(rings, y, phi, out=0.0, sides=8):
+    """Point on the faceted 8-sided loft itself (its corners sit at phi = pi/8 + k pi/4), pushed `out`
+    along the facet's normal: the flat facets lie inside the ellipse, by up to 8% mid-facet."""
+    zc, hw, hh = ring_at(rings, y)
+    step = 2 * math.pi / sides
+    p0 = step / 2 + math.floor((phi - step / 2) / step) * step
+    A = Vector((hw * math.sin(p0), hh * math.cos(p0)))
+    B = Vector((hw * math.sin(p0 + step), hh * math.cos(p0 + step)))
+    d = Vector((hw * math.sin(phi), hh * math.cos(phi)))
+    e = B - A
+    t = (A.x * e.y - A.y * e.x) / (d.x * e.y - d.y * e.x)
+    n = Vector((e.y, -e.x)).normalized()
+    if n.dot(A) < 0:
+        n = -n
+    p = d * t + n * out
+    return Vector((p.x, y, zc + p.y))
+
+
+def glow_strip(b, sections, color=AMBER):
+    """Open glowing strip through cross-sections (point lists across it). The outer points of each section
+    sit under the surface it lies on, so it is joined to that surface and has no hidden underside."""
+    tb = bmesh.new()
+    vs = [[tb.verts.new(p) for p in s] for s in sections]
+    for r0, r1 in zip(vs, vs[1:]):
+        for k in range(len(r0) - 1):
+            tb.faces.new((r0[k], r0[k + 1], r1[k + 1], r1[k]))
+    tb.faces.new(list(reversed(vs[0])))
+    tb.faces.new(vs[-1])
+    return b._done(tb, color, mat='glow_amber')
 
 
 STOPS = [(-1.5, 'chest'), (0.6, 'spine'), (1.8, 'hips')]
@@ -250,6 +297,47 @@ def crack_phi(b, ph, ya, yb, w=0.042):
     b.weight(part, body_weights)
 
 
+VENT_RINGS = [(-0.55, 0.7, 0.68), (0.08, 0.86, 0.8), (0.35, 0.62, 0.6), (0.9, 0.5, 0.48), (1.02, 0.6, 0.58),
+              (1.2, 0.56, 0.54), (1.2, 0.40, 0.38), (1.0, 0.38, 0.36)]     # chimney: z, radius x, radius y
+LIP = '#B86B52'                                                             # the rim's top, lit by the magma
+
+
+def vent_run(b, a, z_end, w, out=0.028, sink=0.03):
+    """Magma run from the chimney's mouth over the lip and down the outer face at angle a (a facet's
+    middle), in chimney space. It hugs the profile in straight pieces, tapering towards its end."""
+    c8 = math.cos(math.pi / 8)
+    rings = VENT_RINGS[1:6][::-1]                     # lip outer edge, rim face, under the rim, waist, foot
+    prof = [(1.2, 0.40)] + [(z, (rx + ry) / 2 * c8) for z, rx, ry in rings]
+    path = []
+    for (z0, r0), (z1, r1) in zip(prof, prof[1:]):
+        if z0 <= z_end:
+            break
+        if z1 < z_end:
+            r1 = r0 + (r1 - r0) * (z0 - z_end) / (z0 - z1)
+            z1 = z_end
+        path.append(((z0, r0), (z1, r1)))
+    pts = [path[0][0]] + [q for _, q in path]
+    norms = []
+    for i in range(len(pts)):
+        ns = []
+        for j in (i - 1, i):
+            if 0 <= j < len(path):
+                (z0, r0), (z1, r1) = path[j]
+                ns.append(Vector((-(z1 - z0), r1 - r0)).normalized())       # (r, z) outward
+        norms.append(sum(ns, Vector((0, 0))).normalized())
+    ca, sa = math.cos(a), math.sin(a)
+    tang = Vector((-sa, ca, 0))
+    secs = []
+    for i, ((z, r), n) in enumerate(zip(pts, norms)):
+        f = i / (len(pts) - 1)
+        ww = w * (1.0 - 0.45 * f) if i < len(pts) - 1 else w * 0.3
+        P = Vector((r * ca, r * sa, z))
+        N = Vector((n.x * ca, n.x * sa, n.y))
+        secs.append([P - tang * (ww + 0.02) - N * sink, P - tang * ww + N * out,
+                     P + tang * ww + N * out, P + tang * (ww + 0.02) - N * sink])
+    return glow_strip(b, secs, AMBER_LT)
+
+
 def body_band(i, k):
     if k in (0, 1, 2):
         return RUST_DK if k == 1 else RUST
@@ -270,17 +358,24 @@ def build(collection):
     zc, hw, hh = ring_at(BODY, vy)
     vz = zc + hh * math.sqrt(max(0.0, 1 - (vx / hw) ** 2)) - 0.05
     vm = T(vx, vy, vz) @ Rx(0.14) @ Ry(0.06)
-    vent = b.loft([(0, 0, -0.55, 0.7, 0.68), (0, 0, 0.08, 0.86, 0.8), (0, 0, 0.35, 0.62, 0.6), (0, 0, 0.9, 0.5, 0.48),
-                   (0, 0, 1.02, 0.6, 0.58), (0, 0, 1.2, 0.56, 0.54), (0, 0, 1.2, 0.40, 0.38), (0, 0, 1.0, 0.38, 0.36)],
-                  CHAR, caps=(True, True), m=vm,
-                  band=lambda i, k: (RUST_DK if k % 2 else CHAR) if i < 3 else (ASH if i in (4, 5) else BASALT))
+    vent = b.loft([(0, 0, z, rx, ry) for z, rx, ry in VENT_RINGS], CHAR, caps=(True, True), m=vm,
+                  band=lambda i, k: (RUST_DK if k % 2 else CHAR) if i < 3 else
+                  (ASH if i == 4 else (LIP if i == 5 else BASALT)))
     b.weight(vent, body_weights)
-    glow = b.loft([(0, 0, 0.7, 0.43, 0.41), (0, 0, 1.12, 0.43, 0.41)], AMBER_LT, mat='glow_amber', m=vm)
+    # magma welling up above the rim, so it shows from the side, not only from above
+    glow = b.loft([(0, 0, 1.04, 0.42, 0.40), (0.02, 0.03, 1.25, 0.37, 0.35), (0.03, 0.05, 1.36, 0.2, 0.19),
+                   (0.04, 0.06, 1.4, 0, 0)], AMBER_LT, caps=(False, False), mat='glow_amber', m=vm,
+                  band=lambda i, k: AMBER if (i + k) % 3 == 0 else AMBER_LT)
     b.weight(glow, body_weights)
-    for a in (0.6, 2.4, 4.3):                                           # magma seeping through the chimney walls
-        part = limb_crack(b, vm @ Vector((0, 0, 0.32)), vm @ Vector((0, 0, 0.98)), 0.0, 0.85,
-                          Vector((math.cos(a), math.sin(a), 0)), 0.0, 0.38, 0.6, w=0.06)
-        b.weight(part, body_weights)
+    for (x, y, z), sz, lean in (((0.2, -0.12, 1.315), (0.2, 0.14, 0.06), 0.75), ((-0.18, 0.12, 1.325), (0.15, 0.19, 0.06), 0.75),
+                                ((0.05, 0.06, 1.38), (0.11, 0.09, 0.05), 0.1)):                   # cooled slag afloat
+        tilt = Matrix.Rotation(lean, 4, Vector((0, 0, 1)).cross(Vector((x, y, 0)).normalized()))
+        b.weight(b.rock((0, 0, 0), sz, npts=10, flat=1.0, side=CHAR, top=BASALT, under=CHAR,
+                        m=vm @ T(x, y, z) @ tilt), body_weights)
+    # and spilling over the lip, down the chimney's outer faces (all four sides, different lengths)
+    with b.at(vm):
+        for a, z_end, w in ((0.0, 0.1, 0.075), (math.pi, 0.45, 0.065), (math.pi / 2, 0.1, 0.07), (1.5 * math.pi, 0.62, 0.06)):
+            b.weight(vent_run(b, a, z_end, w), body_weights)
 
     # the signal shard, lodged in the chest
     base = Vector((0.5, -2.7, 2.75))
@@ -296,12 +391,33 @@ def build(collection):
                    [k * 6.283 / 7 for k in range(7)]] + [base + Vector((0, 0.35, 0.1))], rocky(BASALT))
     b.weight(sock, body_weights)
 
-    # stub tail with two spikes
+    # heavy stub tail: three plates with magma in the seams, ridge spikes, and a rocky knob at the end
     with b.at(bone='tail'):
-        b.loft(along_y([(2.75, 2.28, 0.55, 0.5), (3.45, 2.02, 0.4, 0.36), (4.0, 1.78, 0.12, 0.12)]), BASALT, m=SPINE_M,
+        b.loft(along_y(TAIL), BASALT, m=SPINE_M,
                band=lambda i, k: ASH_DK if k == 5 else (RUST_DK if k in (0, 1, 2) else BASALT))
-        for y, z, h in ((3.2, 2.32, 0.45), (3.6, 2.1, 0.3)):
-            b.hull([(sx * 0.12, y + sy * 0.16, z) for sx in (-1, 1) for sy in (-1, 1)] + [(0, y + 0.22, z + h)], rocky(CHAR))
+        for y in (3.65, 4.24):
+            phis = [-1.3] + [math.pi / 8 + k * math.pi / 4 for k in range(-2, 2)] + [1.3]
+            glow_strip(b, [[facet(TAIL, y - 0.06, ph, -0.03), facet(TAIL, y - 0.04, ph, 0.05),
+                            facet(TAIL, y + 0.04, ph, 0.05), facet(TAIL, y + 0.06, ph, -0.03)] for ph in phis])
+        for (y0, y1, ridge, col), (sy, h) in zip(((2.98, 3.6, 0.30, CHAR), (3.7, 4.19, 0.26, BASALT), (4.29, 4.62, 0.18, CHAR)),
+                                                ((3.28, 0.42), (3.93, 0.32), (None, 0))):
+            pts = []
+            for iy, y in enumerate((y0, (y0 + y1) / 2, y1)):
+                for ip, ph in enumerate((-1.55, 0.0, 1.55)):
+                    pts.append(ring_pt(TAIL, y, ph, 1.0, ridge if (iy, ip) == (1, 1) else (0.13 if ip == 1 else 0.09)))
+            for y in (y0, y1):
+                for ph in (-1.55, 1.55):
+                    pts.append(ring_pt(TAIL, y, ph, 0.7))
+            b.hull(pts, rocky(col, ash=ASH_DK, mid=col))
+            if sy:
+                zc, _, hh = ring_at(TAIL, sy)
+                z = zc + hh + ridge * 0.6
+                b.hull([(ex * 0.15, sy + ey * 0.18, z - 0.12) for ex in (-1, 1) for ey in (-1, 1)] + [(0, sy + 0.25, z + h)],
+                       rocky(BASALT))
+        b.hull([Vector((x, y, z)) for x, y, z in ((0.36, 4.33, 1.68), (-0.38, 4.38, 1.64), (0.3, 4.43, 2.05), (-0.27, 4.48, 2.01),
+                                                  (0.32, 4.8, 1.56), (-0.3, 4.84, 1.54), (0.22, 4.88, 1.87), (-0.2, 4.9, 1.85),
+                                                  (0.0, 4.58, 2.16), (0.0, 4.98, 1.68), (0.05, 4.53, 1.32), (-0.05, 4.83, 1.35))],
+               rocky(BASALT))
 
     # ------------------------------------------------ neck and head
     with b.at(bone='neck'):
@@ -310,22 +426,34 @@ def build(collection):
         b.hull([(sx * 0.5, y, 3.6) for sx in (-1, 1) for y in (-2.45, -2.95)] + [(0, -2.7, 4.12), (0, -2.45, 4.05),
                (0, -2.95, 3.85)], rocky(CHAR))       # nape plate
     with b.at(HEAD_M, bone='head'):
-        b.hull([(sx * x, y, z) for sx in (-1, 1) for x, y, z in
-                ((0.48, 0.35, -0.15), (0.45, 0.35, 0.42), (0.52, -0.1, -0.15), (0.5, -0.15, 0.4), (0.34, -0.62, -0.15),
-                 (0.3, -0.66, 0.12))] + [(0, 0.2, 0.58), (0, -0.35, 0.5)],
-               lambda f: MOUTH if f.normal.z < -0.7 else rocky(BASALT)(f))
+        skull = b.hull([(sx * x, y, z) for sx in (-1, 1) for x, y, z in
+                        ((0.48, 0.35, -0.15), (0.45, 0.35, 0.42), (0.52, -0.1, -0.15), (0.5, -0.15, 0.4), (0.34, -0.62, -0.15),
+                         (0.3, -0.66, 0.12))] + [(0, 0.2, 0.58), (0, -0.35, 0.5)],
+                       lambda f: MOUTH if f.normal.z < -0.7 else rocky(BASALT)(f))
+        # the palate: the whole roof of the mouth is a recessed furnace, ringed by dark gums
+        b.inset(skull.where(lambda f: f.normal.z < -0.7), 0.06, -0.05, inner=AMBER, rim=MOUTH, inner_mat='glow_amber')
+        # the throat: a glowing mound at the back of the mouth, hidden in the closed head
+        b.ball((0, 0.1, -0.15), 1.0, AMBER_LT, sides=6, rings=3, squash=(0.3, 0.27, 0.11), mat='glow_amber')
+        for x, y in ((0.0, -0.57), (0.16, -0.57), (0.29, -0.53), (0.37, -0.36), (0.40, -0.13)):        # upper teeth
+            for sx in ((-1, 1) if x else (1,)):
+                cone(b, (sx * x, y, -0.11), (sx * 0.1, -0.15, -1.0), 0.05 if x else 0.045, 0.13 + 0.03 * (y < -0.5), ASH,
+                     sides=4)
         b.hull([(sx * x, y, z) for sx in (-1, 1) for x, y, z in
                 ((0.58, -0.5, 0.24), (0.5, -0.66, 0.34), (0.47, -0.28, 0.5), (0.34, -0.47, 0.14))]
                + [(0, -0.6, 0.42), (0, -0.28, 0.6)], rocky(CHAR))                            # heavy brow
         for s in (-1, 1):
             b.box((s * 0.4, -0.5, 0.15), (0.16, 0.12, 0.08), AMBER_LT, mat='glow_amber', rot=Rz(-s * 0.3))   # eyes
             cone(b, (s * 0.22, 0.12, 0.42), (s * 0.25, 0.8, 0.55), 0.11, 0.5, ASH)                          # back horns
-        b.hull([(sx * 0.3, y, z) for sx in (-1, 1) for y in (-0.55, 0.25) for z in (-0.19, -0.09)], AMBER, mat='glow_amber')
         with b.at(bone='jaw'):
-            b.hull([(sx * x, y, z) for sx in (-1, 1) for x, y, z in
-                    ((0.46, 0.38, -0.08), (0.36, -0.7, -0.08), (0.44, 0.3, -0.42), (0.38, -0.3, -0.56), (0.3, -0.72, -0.42))]
-                   + [(0, -0.8, -0.3)], lambda f: MOUTH if f.normal.z > 0.7 else rocky(RUST_DK)(f))
-            b.hull([(sx * 0.28, y, z) for sx in (-1, 1) for y in (-0.5, 0.2) for z in (-0.13, -0.04)], AMBER, mat='glow_amber')
+            # the jaw's top slopes down to the front, so a closed mouth keeps a thin glowing slit between the teeth
+            jaw = b.hull([(sx * x, y, z) for sx in (-1, 1) for x, y, z in
+                          ((0.46, 0.38, -0.06), (0.34, -0.64, jaw_top(-0.64)), (0.44, 0.3, -0.42), (0.38, -0.3, -0.56),
+                           (0.3, -0.72, -0.42))] + [(0, -0.8, -0.3)],
+                         lambda f: MOUTH if f.normal.z > 0.7 else rocky(RUST_DK)(f))
+            b.inset(jaw.where(lambda f: f.normal.z > 0.7), 0.055, -0.04, inner=AMBER, rim=MOUTH, inner_mat='glow_amber')
+            for x, y in ((0.08, -0.6), (0.22, -0.59), (0.32, -0.4), (0.36, -0.12)):                        # lower teeth
+                for sx in (-1, 1):
+                    cone(b, (sx * x, y, jaw_top(y) - 0.03), (sx * 0.08, -0.1, 1.0), 0.05, 0.13, ASH, sides=4)
             for s in (-1, 1):
                 cone(b, (s * 0.3, -0.64, -0.25), (s * 0.15, -0.2, 1.0), 0.09, 0.52, ASH)                    # tusks
 
@@ -342,12 +470,37 @@ def build(collection):
                         ((0.1, 0, 1.0), (0.2, -0.85, 0.62), (0.2, 0.8, 0.55), (0.85, 0, 0.35), (0.7, -0.6, 0.1),
                          (0.7, 0.6, 0.1), (-0.75, 0, 0.55), (-0.6, -0.6, -0.2), (-0.6, 0.6, -0.2), (0.5, 0, 0.75))],
                        rocky(CHAR))
-                for dx, dy, h in ((0.25, -0.3, 0.55), (0.45, 0.25, 0.42), (0.0, 0.35, 0.35)):
+                for i, (dx, dy, h) in enumerate(((0.25, -0.3, 0.55), (0.45, 0.25, 0.42), (0.0, 0.35, 0.35))):
                     c = S + Vector((s * dx, dy, 0.82))
-                    b.hull([c + Vector((ex, ey, 0)) for ex in (-0.13, 0.13) for ey in (-0.13, 0.13)]
-                           + [c + Vector((s * 0.12, 0.1, h))], rocky(BASALT))
-                limb_crack(b, S + Vector((0, -0.9, 0.2)), S + Vector((0, 0.85, 0.2)), 0.15, 0.85,
-                           Vector((s * 0.5, 0, 1)), 0.0, 0.45, 0.72)
+                    if s > 0 and i == 0:
+                        # the left front spike is snapped off; magma still glows in the break
+                        b.hull([c + Vector((ex, ey, 0)) for ex in (-0.16, 0.16) for ey in (-0.16, 0.16)]
+                               + [c + Vector(q) for q in ((-0.13, -0.12, 0.33), (0.12, -0.13, 0.26), (0.13, 0.12, 0.17),
+                                                          (-0.12, 0.13, 0.24), (0.02, 0.0, 0.27))], rocky(BASALT))
+                        b.hull([c + Vector(q) for q in ((-0.08, -0.06, 0.1), (0.08, -0.06, 0.1), (0.0, 0.09, 0.1),
+                                                        (-0.07, -0.05, 0.33), (0.07, -0.04, 0.3), (0.0, 0.08, 0.28),
+                                                        (0.02, 0.0, 0.32))],
+                               AMBER, mat='glow_amber')
+                    elif s < 0 and i == 1:
+                        continue                                  # buried under the crust
+                    else:
+                        b.hull([c + Vector((ex, ey, 0)) for ex in (-0.13, 0.13) for ey in (-0.13, 0.13)]
+                               + [c + Vector((s * 0.12, 0.1, h))], rocky(BASALT))
+                if s > 0:
+                    limb_crack(b, S + Vector((0, -0.9, 0.2)), S + Vector((0, 0.85, 0.2)), 0.15, 0.85,
+                               Vector((s * 0.5, 0, 1)), 0.0, 0.45, 0.72)
+                else:
+                    # the right shoulder: a big crust of cooled lava has run over it and set, in flat lobes
+                    # draped down the hump's outer slope and front, each tilted to lie on it
+                    for (dx, dy, dz), (rx, ry, rz), tilt, roll in (
+                            ((0.4, 0.05, 0.86), (0.52, 0.72, 0.17), 0.45, 0.0),
+                            ((0.7, -0.2, 0.52), (0.34, 0.62, 0.16), 0.85, 0.1),
+                            ((0.78, 0.36, 0.2), (0.27, 0.44, 0.15), 1.15, -0.2),
+                            ((0.6, -0.72, 0.3), (0.3, 0.3, 0.15), 0.9, 0.55),
+                            ((0.15, 0.6, 0.72), (0.3, 0.32, 0.15), 0.3, -0.4),
+                            ((0.3, -0.68, 0.64), (0.34, 0.26, 0.14), 0.25, 0.8)):
+                        b.rock((0, 0, 0), (rx, ry, rz), npts=18, flat=1.0, side=CRUST, top=ASH, under=CRUST_DK,
+                               m=T(S + Vector((s * dx, dy, dz))) @ Ry(s * tilt) @ Rx(roll))
             with b.at(T(hip) @ Ft @ CANON.inverted(), bone=up):
                 b.ball((0, 0, 0), 0.64, RUST_DK, sides=8, rings=4)
                 b.loft([(0, 0, -L1[p] + 0.1, 0.44, 0.46), (0, 0, -L1[p] * 0.55, 0.58, 0.6), (0, 0, -0.2, 0.55, 0.55),
@@ -651,7 +804,7 @@ def roar_pose(rig, t):
 
 
 DEATH_N = 60
-DEATH = dict(drop=-1.62, pitch=0.06, hips=-0.06, chest=0.0)
+DEATH = dict(drop=-1.62, pitch=0.06, hips=-0.06, chest=0.0, tail=0.19)
 
 
 def death_pose(rig, t):
@@ -668,7 +821,9 @@ def death_pose(rig, t):
                  Rx(curve(ts, [(0, 0), (0.5, -0.35), (1.45, 0.1), (2.2, 0.68)])), None),
         'head': (Ry(0.25 * kit.smooth((ts - 1.6) / 0.7)) @ Rx(curve(ts, [(0, 0), (0.5, -0.2), (1.45, 0.0), (2.2, 0.15)])), None),
         'jaw': (Rx(curve(ts, [(0, 0), (0.45, 0.75, 'o'), (1.3, 0.5), (2.2, 0.3)])), None),
-        'tail': (Rx(curve(ts, [(0, 0), (0.6, 0.15), (1.5, -0.05), (2.2, 0.03)])), None),
+        # the heavy tail is flung up as the body drops, then settles flat on the ground
+        'tail': (Rx(curve(ts, [(0, 0), (0.6, 0.15), (1.45, DEATH['tail'] + 0.08), (1.85, DEATH['tail'] - 0.02),
+                               (2.2, DEATH['tail'])])), None),
     }
     clav(pose, curve(ts, [(0, 0), (0.5, 0.04), (1.45, -0.05)]))
     world = rig.fk(pose)
