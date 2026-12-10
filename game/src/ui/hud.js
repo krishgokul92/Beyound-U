@@ -102,6 +102,8 @@ export function createHud(root, state, on) {
     <div class="bossbar"><b></b><div><i></i></div></div><div class="jetbar"><i></i></div><div class="stambar" title="Stamina: hold Shift to sprint"><i></i></div>
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
+    <div class="dmg"></div>
+    <div class="rotate"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h7a2 2 0 0 1 2 2v6h-2V4H7v16h4v2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm6 12h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zm0 2v4h7v-4zM17 4a5 5 0 0 1 5 5h-2l3 3 3-3h-2a7 7 0 0 0-7-7z"/></svg><b>Turn your phone sideways</b><span>Beyound-U is played in landscape.</span></div>
     <div class="touch mini" id="t-fire"><img src="./icons/blaster.png" alt=""><span>Fire</span></div>`;
   const q = (s) => root.querySelector(s);
   const vitals = Object.fromEntries([...root.querySelectorAll('.gauge')].map((el) => [el.dataset.k, el]));
@@ -177,6 +179,12 @@ export function createHud(root, state, on) {
   function drawTags(s, view) {
     const p = s.player;
     let html = '';
+    for (const pk of s.packs) {                                         // your backpack is always labelled, so it is never mistaken for a crate
+      const d = Math.hypot(pk.x - p.x, pk.z - p.z);
+      if (d > 90 || d < 2) continue;
+      const at = view.project(pk.x, view.groundAt(pk.x, pk.z) + 1.2, pk.z);
+      if (at.visible) html += `<div class="scantag" style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px"><span>Your backpack · ${Math.round(d)} m</span></div>`;
+    }
     if (lastScan && s.time < lastScan.until) {                         // what the scanner found, pinned in the world for a while
       for (const id of lastScan.found) {
         const site = sites(s.seed)[id]; if (!site || !siteOpen(s, site)) continue;
@@ -360,6 +368,18 @@ export function createHud(root, state, on) {
       <div class="acts"><button data-end="continue">Keep playing</button></div>`;
   }
   storyEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-end]'); if (!b) return; if (b.dataset.end === 'continue') storyEl.className = 'story'; else on.ending(b.dataset.end); });
+  // damage numbers: they pop up where a hit lands, rise and fade
+  const hits = [], dmgEl = q('.dmg');
+  function drawHits(dt, view) {
+    let html = '';
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i]; h.t += dt;
+      if (h.t > 0.9) { hits.splice(i, 1); continue; }
+      const at = view.project(h.x, view.groundAt(h.x, h.z) + h.high + h.t * 1.6, h.z);
+      if (at.visible) html += `<b class="${h.kill ? 'kill' : h.boss ? 'boss' : ''}" style="left:${(at.x + h.dx).toFixed(0)}px;top:${at.y.toFixed(0)}px;opacity:${Math.min(1, 2.2 - h.t * 2.4).toFixed(2)};transform:translate(-50%,-50%) scale(${(1 + Math.max(0, 0.25 - h.t) * 2).toFixed(2)})">${h.text}</b>`;
+    }
+    dmgEl.innerHTML = html;
+  }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
   function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
@@ -415,6 +435,7 @@ export function createHud(root, state, on) {
     else if (ev.type === 'shard') showBanner(`Signal shard ${ev.count} of 4<small>${ev.count < 4 ? 'The others lie on the other worlds of this system.' : 'All four. Take them home.'}</small>`, 7, 'gold');
     else if (ev.type === 'ending') showStory('choose');
     else if (ev.type === 'ended') showStory(ev.choice);
+    else if (ev.type === 'hit') hits.push({ x: ev.x, z: ev.z, high: ev.high, text: Math.round(ev.amount), kill: ev.kill, boss: ev.boss, t: 0, dx: (Math.random() - 0.5) * 30 });
     else if (ev.type === 'respawn') { if (ev.pack) toast('Your backpack waits where you fell', 'backpack'); }
     else if (ev.type === 'pack') toast(`Backpack recovered: ${Object.entries(ev.items).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(', ')}`, 'backpack');
     else if (ev.type === 'swing' && ev.parried) toast('Parried! It is knocked off its stride', 'pickaxe');
@@ -474,7 +495,7 @@ export function createHud(root, state, on) {
       slots[k].classList.toggle('tool', tool && p.tools[k]);
       if (!tool) {                                           // show the item of this kind you actually carry
         const best = itemsFor(s, k).find((item) => p.inventory[item] > 0), file = best ? ICON[best] : ICON[k], img = slots[k].querySelector('img');
-        if (img.dataset.file !== file) { img.dataset.file = file; delete img.dataset.fallback; img.src = `./icons/${file}.png`; slots[k].title = best ? ITEMS[best].name : CLASS_NAME[k]; }
+        if (img.dataset.file !== file) { img.dataset.file = file; delete img.dataset.fallback; img.src = `./icons/${file}.png`; slots[k].title = best ? ITEMS[best].name : CLASS_NAME[k] || ITEMS[k]?.name || k; }
       }
     }
     const hazard = envOf(s.seed).hazard, inLava = lavaAt(s.seed, p.x, p.z) && !p.driving;
@@ -514,6 +535,7 @@ export function createHud(root, state, on) {
       if (at.visible) bars += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px"><i style="width:${Math.max(0, c.hp / full * 100)}%"></i></div>`;
     }
     if (bars !== hpEl.innerHTML) hpEl.innerHTML = bars;
+    drawHits(dt, view);
     const work = p.dead > 0 ? null : interactTarget(s);
     // the warden's health, while you fight it
     const b = s.boss, fighting = b && ['roar', 'fight', 'attack'].includes(b.state);

@@ -93,6 +93,8 @@ export function createSound() {
     weather: (v, ev) => { if (ev.on) for (let i = 0; i < 2; i++) tone(520, 390, 0.5, 0.22, 'triangle', i * 0.5); else chime([523, 659], 0.14); },
     landed: () => chime([392, 494, 587, 784], 0.2, 0.16),
     launch: (v, ev) => { hiss(120, ev.landing ? 3.6 : 4, 0.9, 0, 0.6); hiss(60, ev.landing ? 3.6 : 4, 0.8, 0, 0.5); tone(ev.landing ? 140 : 70, ev.landing ? 60 : 160, 4, 0.35, 'sawtooth'); },
+    spines: () => { hiss(300, 0.7, 0.5, 0, 2); tone(220, 90, 0.6, 0.25, 'sawtooth', 0.55); },
+    hit: (v, ev) => { tone(ev.kill ? 140 : 260, ev.kill ? 50 : 160, ev.kill ? 0.35 : 0.09, ev.kill ? 0.4 : 0.18, 'sine'); if (ev.kill) hiss(700, 0.25, 0.25, 0, 1); },
     swing: (v, ev) => { hiss(1800, 0.12, 0.22, 0, 1.4); if (ev.hit) { tone(ev.parried ? 1500 : 180, ev.parried ? 900 : 90, ev.parried ? 0.25 : 0.14, ev.parried ? 0.22 : 0.4, ev.parried ? 'triangle' : 'sine', 0.06); } },
     flare: () => { hiss(2600, 0.5, 0.35, 0, 0.6); tone(220, 180, 0.6, 0.08, 'sawtooth'); },
     scared: () => tone(520, 900, 0.18, 0.08, 'square'),

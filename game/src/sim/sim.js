@@ -55,7 +55,7 @@ export const BUILDINGS = {
   rocket: { name: 'Rocket', radius: 2.3, clear: 3.8 },
 };
 // Real seconds a thing takes to build. The clock keeps running while the game is closed.
-export const BUILD_TIME = { workbench: 120, rover: 900, shelter: 1800, turret: 600, shieldgen: 1200, rocket: 3600 };
+export const BUILD_TIME = { workbench: 120, rover: 900, shelter: 1800, turret: 600, shieldgen: 1200, rocket: 1200 };
 export const RECIPES = [
   { id: 'pickaxe', kind: 'tool', icon: 'pickaxe', cost: { ore: 3, gem: 2 }, text: 'Mines ore and gems faster, and gets more from each.' },
   { id: 'medkit', kind: 'item', icon: 'medkit', cost: { food: 2, air: 1, water: 1 }, text: 'Restores 45 health.' },
@@ -552,6 +552,7 @@ export function fireTarget(s) {
 /** Damage a stalker. byPlayer: counts towards the player's record and makes it turn on them. */
 export function hitStalker(s, c, damage, byPlayer) {
   c.hp -= damage; c.stagger = 0.3;
+  if (byPlayer) s.events.push({ type: 'hit', x: c.x, z: c.z, amount: damage, kill: c.hp <= 0, high: 1.2 });
   if (c.hp <= 0) {
     c.state = 'dead'; c.timer = 8; c.speed = 0; c.respawnAt = s.time + 900;
     s.events.push({ type: 'hunterdown', id: c.id });

@@ -263,12 +263,14 @@ export function inArena(s, x, z) {
 
 // ---------------------------------------------------------------- the wardens
 export const BOSSES = {
-  ember: { kind: 'matriarch', name: 'Ridgeback Matriarch', hp: 700, speed: 1.4, body: 3.2, attacks: ['charge', 'slam'] },
+  ember: { kind: 'matriarch', name: 'Ridgeback Matriarch', hp: 700, speed: 1.4, body: 3.2, attacks: ['charge', 'slam', 'spines'] },
   frost: { kind: 'wyrm', name: 'Rime Wyrm', hp: 640, speed: 2.0, body: 2.2, attacks: ['erupt', 'spray'] },
   verdant: { kind: 'bloom', name: 'Bloom Mother', hp: 760, speed: 0.8, body: 3.0, attacks: ['bloom', 'whip'] },
   ash: { kind: 'colossus', name: 'Magma Colossus', hp: 820, speed: 1.2, body: 3.0, attacks: ['pound', 'breath'] },
 };
 export const WAKE = 26, LEASH = 60;
+/** How near (min) and far (max) each attack is used from: a warden picks the next attack in its rotation that fits where you stand, so keeping your distance is no hiding place. */
+const RANGE = { charge: [6, 26], slam: [0, 10], spines: [9, 30], erupt: [0, 30], spray: [0, 20], bloom: [0, 30], whip: [0, 11], pound: [0, 12], breath: [0, 17] };
 function makeBoss(seed) {
   const altar = sites(seed).find((k) => k.type === 'altar'), def = BOSSES[kindOf(seed)];
   if (!altar) return null;
@@ -286,21 +288,31 @@ const inside = (h, x, z) => {
 };
 
 function startAttack(s, b, def) {
-  const p = s.player, kind = def.attacks[b.step++ % def.attacks.length];
+  const p = s.player, dp = Math.hypot(p.x - b.x, p.z - b.z), n = def.attacks.length;
+  let kind = def.attacks[b.step % n];
+  for (let i = 0; i < n; i++) { const k = def.attacks[(b.step + i) % n], [lo, hi] = RANGE[k]; if (dp >= lo && dp <= hi) { kind = k; b.step += i; break; } }
+  b.step++;
   const toward = Math.atan2(p.x - b.x, p.z - b.z);
   b.yaw = toward; b.attack = kind; b.state = 'attack'; b.t = 0;
   s.events.push({ type: 'bossattack', kind });
   if (kind === 'charge') { b.dur = 1.6; hazard(s, { shape: 'line', x: b.x, z: b.z, yaw: toward, len: 24, width: 3.4, dur: 1.1, damage: 30, kind }); b.dashFrom = [b.x, b.z]; b.dashYaw = toward; }
+  else if (kind === 'spines') {                                          // it rears and shakes loose its back plates: they come down where you stand and where you are heading
+    b.dur = 1.6;
+    const lead = p.speed * 1.2, shots = [];
+    for (let i = 0; i < 6; i++) { const a = roll(s) * 6.283, r = i === 0 ? 0 : i === 1 ? lead : 1.5 + roll(s) * 3.5, ax = i === 1 ? Math.sin(p.yaw) : Math.sin(a), az = i === 1 ? Math.cos(p.yaw) : Math.cos(a);
+      const shot = { kind: 'spine', x: b.x, z: b.z, tx: p.x + ax * r, tz: p.z + az * r, t: -0.35, dur: 0.75, damage: 14, radius: 1.8 }; s.projectiles.push(shot); shots.push(shot); }
+    s.events.push({ type: 'spines', x: b.x, z: b.z, shots: shots.map((k) => [k.tx, k.tz]), delay: 0.35, dur: 0.75, radius: 1.8 });
+  }
   else if (kind === 'slam') { b.dur = 1.5; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 7.5, dur: 0.95, damage: 26, kind }); }
   else if (kind === 'erupt') { b.dur = 2.4; b.under = true; b.target = [p.x, p.z]; hazard(s, { shape: 'circle', x: p.x, z: p.z, r: 4.2, dur: 1.4, damage: 30, kind }); }
   else if (kind === 'spray') { b.dur = 1.4; for (const off of [-0.32, 0, 0.32]) { const a = toward + off, d = Math.min(18, Math.hypot(p.x - b.x, p.z - b.z) + 2);
     s.projectiles.push({ kind: 'ice', x: b.x, z: b.z, tx: b.x + Math.sin(a) * d, tz: b.z + Math.cos(a) * d, t: -0.79, dur: 0.75, damage: 12, radius: 1.7 }); }
     s.events.push({ type: 'spray', x: b.x, z: b.z, yaw: toward }); }
-  else if (kind === 'bloom') { b.dur = 1.8; for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = i ? 3 + roll(s) * 5 : 0; hazard(s, { shape: 'circle', x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r, r: 3.4, dur: 1.1, damage: 6, linger: 4, kind }); } }
+  else if (kind === 'bloom') { b.dur = 1.8; for (let i = 0; i < 5; i++) { const a = roll(s) * 6.283, r = i ? 3 + roll(s) * 6 : 0; hazard(s, { shape: 'circle', x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r, r: 3.4, dur: 1.1, damage: 8, linger: 4, kind }); } }
   else if (kind === 'whip') { b.dur = 1.2; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8.5, dur: 0.75, damage: 22, kind }); }
   else if (kind === 'pound') { b.dur = 1.6; hazard(s, { shape: 'circle', x: b.x, z: b.z, r: 8, dur: 1.0, damage: 28, kind });
-    for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = 9 + roll(s) * 5; hazard(s, { shape: 'circle', x: b.x + Math.sin(a) * r, z: b.z + Math.cos(a) * r, r: 2.2, dur: 1.0, damage: 10, linger: 7, kind: 'lava' }); } }
-  else if (kind === 'breath') { b.dur = 2.0; hazard(s, { shape: 'line', x: b.x, z: b.z, yaw: toward, len: 17, width: 4.4, dur: 0.8, damage: 28, kind }); }
+    for (let i = 0; i < 3; i++) { const a = roll(s) * 6.283, r = 9 + roll(s) * 5; hazard(s, { shape: 'circle', x: b.x + Math.sin(a) * r, z: b.z + Math.cos(a) * r, r: 2.2, dur: 1.35, damage: 10, linger: 7, kind: 'lava' }); } }   // the splashes land a moment after the fists
+  else if (kind === 'breath') { b.dur = 2.5; hazard(s, { shape: 'line', x: b.x, z: b.z, yaw: toward, len: 17, width: 4.4, dur: 1.3, damage: 28, kind }); }   // it draws breath for half a second first (the view holds the clip back)
 }
 
 function updateBoss(s, dt) {
@@ -332,7 +344,7 @@ function updateBoss(s, dt) {
   // between attacks: close in, turn to face you
   b.yaw += ((((Math.atan2(p.x - b.x, p.z - b.z) - b.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI)) * Math.min(1, dt * 2.5);
   const want = def.kind === 'bloom' ? 16 : 7;
-  b.speed = dp > want ? def.speed * (b.enraged ? 1.4 : 1) : 0;
+  b.speed = dp > want ? def.speed * (b.enraged ? 1.4 : 1) * (def.kind === 'matriarch' && dp > 16 ? 1.7 : 1) : 0;      // the matriarch closes the gap when you keep away
   if (b.speed) { const nx = b.x + Math.sin(b.yaw) * b.speed * dt, nz = b.z + Math.cos(b.yaw) * b.speed * dt; if (Math.hypot(nx - altar.x, nz - altar.z) < LEASH - 8) { b.x = nx; b.z = nz; } }
   if ((b.cd -= dt) <= 0 && dp < 26) startAttack(s, b, def);
 }
@@ -357,6 +369,7 @@ function updateHazards(s, dt) {
 export function hitBoss(s, damage) {
   const b = s.boss, def = bossDef(s);
   b.hp -= damage;
+  s.events.push({ type: 'hit', x: b.x, z: b.z, amount: damage, kill: b.hp <= 0, boss: true, high: 4 });
   if (b.hp > 0) return;
   Object.assign(b, { state: 'dead', hp: 0, speed: 0, attack: null, under: false });
   s.hazards.length = 0;

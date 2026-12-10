@@ -446,3 +446,23 @@ body.resting .restveil { display: grid; }
 body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 #t-sprint { right: 258px; bottom: 28px; } #t-flare { right: 258px; bottom: 90px; }
 @media (max-height: 520px) { #t-sprint { right: 216px; bottom: 4px; } #t-flare { right: 216px; bottom: 60px; } .stambar { top: 72px; width: 170px; left: 8px; } }
+
+/* ---- damage numbers ---- */
+.dmg { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+.dmg b { position: absolute; font-size: 20px; font-weight: 800; color: #fff; text-shadow: 0 2px 3px #000, 0 0 6px rgba(0, 0, 0, .6); }
+.dmg b.boss { color: #ffd166; }
+.dmg b.kill { color: #ff5a6a; font-size: 26px; }
+
+/* ---- phone held sideways: keep the guide, the round buttons and the toasts apart ---- */
+@media (max-height: 520px) {
+  body.touch-on #helpbtn { left: 8px; top: 92px; transform: none; }
+  body.touch-on #homebtn { left: 54px; top: 92px; }
+  body.touch-on .toasts { left: 8px; right: auto; top: 140px; bottom: auto; justify-items: start; max-width: 250px; }
+}
+
+/* ---- a phone held upright: the game is played sideways ---- */
+.rotate { position: fixed; inset: 0; display: none; place-content: center; justify-items: center; gap: 10px; background: #0c0e16; color: var(--text); z-index: 100; text-align: center; padding: 30px; pointer-events: auto; }
+.rotate svg { width: 72px; height: 72px; color: var(--cyan); }
+.rotate b { font-size: 22px; } .rotate span { color: var(--dim); }
+@media (orientation: portrait) and (max-width: 700px) and (pointer: coarse) { .rotate { display: grid; } }
+@media (orientation: portrait) and (max-width: 700px) { body.touch-on .rotate { display: grid; } }

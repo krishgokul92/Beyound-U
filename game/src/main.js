@@ -75,7 +75,13 @@ if (state.justLanded) {
 document.getElementById('loading').classList.add('done');
 setTimeout(() => document.getElementById('loading').remove(), 900);
 
-let fps = 60;
+let fps = 60, hitstop = 0;
+/** Every event goes to the screen, the world view and the sound; a hard hit also freezes time for a few frames so it lands. */
+function react(ev) {
+  hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state);
+  const stop = ev.type === 'bossdown' ? 0.28 : ev.type === 'swing' && ev.parried ? 0.11 : ev.type === 'hit' && ev.kill ? 0.08 : ev.type === 'hurt' && ev.amount >= 20 ? 0.07 : 0;
+  hitstop = Math.max(hitstop, stop);
+}
 function frame(dt) {
   const inp = input.read();
   document.body.classList.toggle('cine', cinematic);
@@ -115,12 +121,12 @@ function frame(dt) {
     const steps = state.player.resting ? 40 : 1, frameInput = { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire, jump: inp.jump, sprint: inp.sprint, scan: inp.pressed.includes('KeyQ'), flare: inp.pressed.includes('KeyG') };
     for (let i = 0; i < steps; i++) {
       tick(state, dt, i ? { mx, mz } : frameInput);
-      for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); }
+      for (const ev of state.events) react(ev);
       state.events.length = 0;
       if (!state.player.resting) break;
     }
   }
-  for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); }
+  for (const ev of state.events) react(ev);
   state.events.length = 0;
   const target = state.player.dead > 0 || place || colony ? null : nearestNode(state);
   view.update(state, dt, target);
@@ -139,7 +145,9 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
-  frame(dt);
+  const slow = hitstop > 0 ? 0.08 : 1;                // a hit-stop: the world nearly halts for a moment
+  hitstop = Math.max(0, hitstop - dt);
+  frame(dt * slow);
   if ((sinceSave += dt) > 10) { sinceSave = 0; save(); }
   requestAnimationFrame(loop);
 }
@@ -155,7 +163,7 @@ window.__game = {
   drive: () => toggleDrive(state), stash: (k, n) => stash(state, k, n),
   craft: startCraft, get placing() { return placing; },
   get state() { return state; }, view, save, fps: () => fps,
-  step(seconds, inp = {}, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) { tick(state, dt, inp); for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); } state.events.length = 0; view.update(state, dt, null); } frame(0.0001); },
+  step(seconds, inp = {}, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) { tick(state, dt, inp); for (const ev of state.events) react(ev); state.events.length = 0; view.update(state, dt, null); } frame(0.0001); },
   setPhase(p) { state.time = (Math.floor(state.time / 720) + p) * 720; frame(0.0001); },
   teleport(x, z) { state.player.x = x; state.player.z = z; frame(0.0001); },
 };

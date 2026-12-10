@@ -20,7 +20,7 @@ export function createInput(canvas) {
     if (e.pointerType === 'touch') { document.body.classList.add('touch-on'); touch.cam = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     drag = { x: e.clientX, y: e.clientY };
     down = { x: e.clientX, y: e.clientY };
-    canvas.setPointerCapture(e.pointerId);
+    grab(canvas, e);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch') {
@@ -38,14 +38,16 @@ export function createInput(canvas) {
   canvas.addEventListener('wheel', (e) => { st.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  /** Keep a finger's moves even when it slides off the button; some browsers refuse, and the button still works without it. */
+  const grab = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* not every pointer can be captured */ } };
   function bindTouch(stickEl, actEl, fireEl, jumpEl, scanEl, sprintEl, flareEl) {
-    sprintEl.addEventListener('pointerdown', (e) => { touch.sprint = true; sprintEl.setPointerCapture(e.pointerId); });
+    sprintEl.addEventListener('pointerdown', (e) => { touch.sprint = true; grab(sprintEl, e); });
     for (const type of ['pointerup', 'pointercancel']) sprintEl.addEventListener(type, () => { touch.sprint = false; });
     flareEl.addEventListener('pointerdown', () => st.pressed.push('KeyG'));
-    jumpEl.addEventListener('pointerdown', (e) => { touch.jump = true; jumpEl.setPointerCapture(e.pointerId); });
+    jumpEl.addEventListener('pointerdown', (e) => { touch.jump = true; grab(jumpEl, e); });
     for (const type of ['pointerup', 'pointercancel']) jumpEl.addEventListener(type, () => { touch.jump = false; });
     scanEl.addEventListener('pointerdown', () => st.pressed.push('KeyQ'));
-    fireEl.addEventListener('pointerdown', (e) => { touch.fire = true; fireEl.setPointerCapture(e.pointerId); });
+    fireEl.addEventListener('pointerdown', (e) => { touch.fire = true; grab(fireEl, e); });
     for (const type of ['pointerup', 'pointercancel']) fireEl.addEventListener(type, () => { touch.fire = false; });
     const knob = stickEl.querySelector('i');
     const move = (e) => {
@@ -56,12 +58,12 @@ export function createInput(canvas) {
       touch.sx = dx; touch.sy = -dy;
       knob.style.transform = `translate(${dx * 36}px, ${dy * 36}px)`;
     };
-    stickEl.addEventListener('pointerdown', (e) => { touch.stick = e.pointerId; stickEl.setPointerCapture(e.pointerId); move(e); });
+    stickEl.addEventListener('pointerdown', (e) => { touch.stick = e.pointerId; grab(stickEl, e); move(e); });
     stickEl.addEventListener('pointermove', (e) => { if (touch.stick === e.pointerId) move(e); });
     const up = () => { touch.stick = null; touch.sx = touch.sy = 0; knob.style.transform = ''; };
     stickEl.addEventListener('pointerup', up);
     stickEl.addEventListener('pointercancel', up);
-    actEl.addEventListener('pointerdown', (e) => { touch.act = true; st.pressed.push('KeyE'); actEl.setPointerCapture(e.pointerId); });
+    actEl.addEventListener('pointerdown', (e) => { touch.act = true; st.pressed.push('KeyE'); grab(actEl, e); });
     actEl.addEventListener('pointerup', () => { touch.act = false; });
     actEl.addEventListener('pointercancel', () => { touch.act = false; });
   }
