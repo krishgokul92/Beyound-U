@@ -169,9 +169,9 @@ export async function createView(canvas, state, opts = {}) {
   const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
   const missing = [];
   const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
-  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
     [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(cap(BOSSES[kindOf(seed)].kind), 'Stalker'),
-      tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
+      tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
       ...names.map((n) => tryLoad(n, 'rock_0'))]);
   if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
   const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
@@ -511,6 +511,16 @@ export async function createView(canvas, state, opts = {}) {
     chest.add(jetpack);
   }
   jetpack.visible = false;
+  // ---- a crate of rocket parts in your arms (the Carry clip holds it against the chest)
+  const carried = crateGltf.scene;
+  carried.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; } });
+  if (chest && skinned) {
+    const rest = skinned.skeleton.boneInverses[skinned.skeleton.bones.indexOf(chest)].clone().invert();
+    rest.clone().invert().multiply(new THREE.Matrix4().makeTranslation(0, 1.13, 0.41)).decompose(carried.position, carried.quaternion, carried.scale);
+    if (missing.includes('carry_crate')) carried.scale.setScalar(0.45);
+    chest.add(carried);
+  }
+  carried.visible = false;
   const jetFlame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.7, 6, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.3, 0.5), transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
   jetFlame.rotation.x = Math.PI; jetFlame.visible = false; scene.add(jetFlame);
 
@@ -696,6 +706,9 @@ export async function createView(canvas, state, opts = {}) {
       shakeAt(ev.x, ev.z, 0.6); return; }
     if (ev.type === 'daily' && ev.kind === 'meteor') { ev.falls.forEach(([x, z], i) => setTimeout(() => { const y = gy(x, z); fx.lob(x + 40, y + 90, z - 25, x, y + 0.5, z, 1.1, '#FFB53A', 0); setTimeout(() => { fx.burst(x, y + 1, z, '#FF8A2A', 24, 6); fx.shockwave({ position: new THREE.Vector3(x, y, z) }, '#FF8A2A'); for (let k = 0; k < 6; k++) fx.puff(x, y + 0.5, z, '#3A3438', 0.6); shakeAt(x, z, 0.5); }, 1100); }, i * 450)); return; }
     if (ev.type === 'daily' && ev.kind === 'wreck') { const y = gy(ev.x, ev.z); fx.lob(ev.x - 60, y + 110, ev.z + 30, ev.x, y + 1, ev.z, 1.6, '#FF5A1A', 0); setTimeout(() => { fx.burst(ev.x, y + 1.5, ev.z, '#FF5A1A', 30, 7); fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, '#FF8A2A'); shakeAt(ev.x, ev.z, 0.8); }, 1600); return; }
+    if (ev.type === 'hurt' && ev.amount >= 6 && s.player.dead <= 0 && !s.player.driving && !((s.player.y || 0) > 0.25)) astroOnce('HitReact', 0.45, 1.2);
+    if (ev.type === 'jump' && !s.player.tools.jetpack) astroOnce('Hop', 0.72);        // it holds its landing pose until you touch down
+    if (ev.type === 'wave' || ev.type === 'rescued') astroOnce('Wave', 1.2);
     if (ev.type === 'hit') { if (ev.kill || ev.boss) shakeAt(ev.x, ev.z, ev.kill ? 0.3 : 0.1); return; }
     if (ev.type === 'hurt' && ev.amount > 0) { const p = s.player; shakeAt(p.x, p.z, Math.min(0.5, ev.amount / 50)); }
     if (ev.type === 'spines') { const y0 = gy(ev.x, ev.z) + 4; for (const [tx, tz] of ev.shots) { const y1 = gy(tx, tz) + 0.2; fx.warn(tx, y1, tz, ev.delay + ev.dur, ev.radius); setTimeout(() => fx.lob(ev.x, y0, ev.z, tx, y1, tz, ev.dur, '#C8743A', 7), ev.delay * 1000); } return; }
@@ -744,6 +757,9 @@ export async function createView(canvas, state, opts = {}) {
   const domes = (s) => [...s.buildings.filter((b) => b.type === 'shelter'), ...s.colonies.flatMap((col) => (Math.abs(col.x - s.player.x) < 40 && Math.abs(col.z - s.player.z) < 40 ? colonyBuildings(col).filter((b) => b.type === 'shelter') : []))];
   const focus = new THREE.Vector3();
   let t = 0, stepT = 0;
+  let oneShotT = 0;
+  /** Play a one-shot astronaut clip, if the model has it, and let it finish. */
+  function astroOnce(name, seconds, speed = 1) { if (!astro.has(name)) return; astro.again(name, speed); oneShotT = seconds / speed; }
   function update(s, dt, target) {
     t += dt;
     const p = s.player, py = heightAt(seed, p.x, p.z);
@@ -757,7 +773,13 @@ export async function createView(canvas, state, opts = {}) {
     const swinging = p.swingTimer > 0, mining = (!!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined) || (swinging && (p.tools.pickaxe || p.tools.drill));
     held.pickaxe.visible = mining && p.dead <= 0;
     held.blaster.visible = p.fireTimer > 0 && p.speed === 0 && p.dead <= 0;
-    if (p.dead > 0) astro.play('Death', 1.25, true);
+    oneShotT = Math.max(0, oneShotT - dt);
+    const carrying = p.inventory.part > 0 && !s.buildings.some((b) => b.type === 'rocket') && astro.has('Carry');   // rocket parts are carried home in your arms
+    carried.visible = carrying && p.speed > 0 && !p.harvest && !swinging && oneShotT <= 0 && p.dead <= 0 && !p.driving && !((p.y || 0) > 0.25);
+    if (oneShotT > 0 && p.dead <= 0 && !p.driving) { /* a one-shot clip (a flinch, a hop, a wave) plays to its end */ }
+    else if (p.dead > 0) astro.play('Death', 1.25, true);
+    else if ((p.y || 0) > 0.25 && p.tools.jetpack && astro.has('Fly')) astro.play('Fly', 1);
+    else if (carrying && p.speed > 0 && !p.harvest && !swinging) astro.play('Carry', Math.min(2.4, p.speed / 0.94));
     else if (p.driving) astro.play(astro.has('Drive') ? 'Drive' : 'Idle');
     else if (swinging && astro.has('Mine')) astro.play('Mine', 1.8);
     else if (p.harvest && mining && astro.has('Mine')) astro.play('Mine', 1.0);

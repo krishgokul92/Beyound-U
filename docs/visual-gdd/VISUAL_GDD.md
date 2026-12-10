@@ -283,15 +283,15 @@ Storage Tank, Landing Pad, Defence Turret, Rover Bay, Low Wall.
 | Effects: shield dome | Done (colony mode) |
 | Astronaut clips: Harvest, Use item, Death | Done |
 | Astronaut clips: Mine, Shoot (with held pickaxe and blaster) | Done |
-| Astronaut clips: Hit react, Carry, Jetpack, Wave | Not started |
+| Astronaut clips: Hit react, Carry (with a crate of rocket parts), Hop, Fly (jetpack), Wave | Done |
 | Grazer clips: Flee, Graze | Done |
 | Capped glowing oxy bloom | Done |
 | Phone layout | Done, held sideways (a phone held upright is asked to turn). Thumb buttons: Harvest, Use, Craft, Map, Fire, Jump, Scan, Sprint, Flare |
-| Planet travel map | Done as a list in the rocket's panel (planet, kind, cost, launch); the sheet's drawn star chart is not started |
-| Region map | Not started (the M key enlarges the minimap) |
-| Crafting menu | Done (a list panel; the sheet's grid layout comes when there are more recipes) |
+| Planet travel map | Done: a drawn star chart at the rocket (worlds on their orbits, a dotted route, a route card with have / need, the warden and its shard) |
+| Region map | Done (M): north-up, fog, territories in their owners' colours, filters, distance scale, zoom and drag, a marker of your own that the guide follows |
+| Crafting menu | Done as a grid: recipe tiles by group, the picked recipe with have / need per material and one Craft button with its build time |
 | Shelter storage panel, rover with Drive clip and battery chip | Done |
-| Big map (M) | Done as an enlarged minimap; the full region map is not started |
+| Big map (M) | Replaced by the region map |
 | Stalker: Idle, Walk, Run, Attack, Death | Done |
 | Diplomacy and trade panel, name tags, speech bubbles, credits purse | Done as a list panel (the sheet's full diplomacy screen comes with phase 4) |
 | Construction frame with countdown, settler invite, raid banner and map pulse | Done |
@@ -301,7 +301,7 @@ Storage Tank, Landing Pad, Defence Turret, Rover Bay, Low Wall.
 | Guide: what to do now at the top (warnings in red with the fix, goals in amber with a how-to), direction arrow and distance, beacon in the world, ring or rim arrow on the minimap, help screen (H) | Done. The bracket box was replaced by a small arrow over the target |
 | Layout v2 (agreed from mockups, 2026-12-10): ring gauges for air, food, water and health with a temperature scale and money under them; compact goals box with the role at the bottom left; info strip above the minimap; round buttons fold into a 2 x 2 block below 1220 px wide; on phones the goals box gives way to the top guide card. Mockup: `game/mockups/layout.html` | Done; no panels overlap at 1366, 1024 and 900 px wide or on a sideways phone |
 | Landing pod at the start of every planet, always pinned on the minimap with its distance; B leads you back to your shelter or the pod | Done |
-| Colony mode | First version: high camera, colony panel (protection, defence, people, storage, build list), click the ground to place, territory ring, shield dome. Squad orders (guard, follow, attack) are in the panel; the sheet's selection of single units by dragging is not started |
+| Colony mode | First version: high camera, colony panel (protection, defence, people, storage, build list), click the ground to place, territory ring, shield dome. Squad orders (guard, follow, attack) are in the panel; drag a box to pick guards, then click open ground, an enemy colony or your shelter to send them |
 
 ## Open decisions
 

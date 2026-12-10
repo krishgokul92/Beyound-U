@@ -384,6 +384,186 @@ def drive_pose(rig, t):
     return pose
 
 
+def _bump(t, t0, t1):
+    """0 outside [t0, t1], a smooth hump inside."""
+    return math.sin(math.pi * min(1.0, max(0.0, (t - t0) / (t1 - t0))))
+
+
+def _feet(rig, pose, ankles, pitches=(0.0, 0.0)):
+    """Solve both legs to ankle targets (armature space) once the upper body is posed."""
+    world = rig.fk(pose)
+    for S_, ank, p in (('L', ankles[0], pitches[0]), ('R', ankles[1], pitches[1])):
+        kit.leg_pose(rig, pose, world, 'pelvis', ('thigh.' + S_, 'shin.' + S_, 'foot.' + S_), ank, p, L1, L2)
+    return pose
+
+
+IDLE_ANKLE = (Vector((HIP_X + 0.02, -0.03, ANKLE_Z)), Vector((-HIP_X - 0.02, 0.03, ANKLE_Z)))   # where idle_pose stands
+
+
+def hit_pose(rig, t):
+    """A blow from the front: torso and head snap back, arms fly out, the right foot catches half a step
+    back, then the body recovers to the Idle pose. Plays once."""
+    k = kit.smooth(t / 0.16) * (1 - kit.smooth((t - 0.30) / 0.70))               # the knock
+    h = kit.smooth(t / 0.24) * (1 - kit.smooth((t - 0.38) / 0.62))               # the head lags the body
+    back = kit.smooth((t - 0.05) / 0.27) * (1 - kit.smooth((t - 0.50) / 0.42))    # right foot out and home again
+    pose = {
+        'pelvis': (Rz(0.05 * k) @ Rx(0.01 - 0.10 * k), Vector((0, 0.11 * k, -0.012 - 0.05 * k))),
+        'spine': (Rx(-0.12 * k), None),
+        'chest': (Rz(0.06 * k) @ Rx(-0.20 * k), None),
+        'head': (Rx(-0.34 * h) @ Rz(-0.06 * h), None),
+    }
+    for S_, sg in (('L', 1), ('R', -1)):
+        pose['upper_arm.' + S_] = (kit.swing(0.04 + 0.45 * k) @ Ry(-sg * (0.05 + 0.85 * k)), None)
+        pose['forearm.' + S_] = (kit.swing(0.28 + 0.45 * h), None)
+        pose['hand.' + S_] = (kit.swing(0.25 * h), None)
+    lift = 0.05 * _bump(t, 0.05, 0.32) + 0.04 * _bump(t, 0.50, 0.92)
+    right = IDLE_ANKLE[1] + Vector((0, 0.22 * back, lift))
+    return _feet(rig, pose, (IDLE_ANKLE[0], right), (0.0, -3.0 * lift))
+
+
+def _track(t, keys):
+    """One-shot value through (time, value) keys, eased between them and held at the ends."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if t <= t1:
+            return v0 + (v1 - v0) * kit.smooth((t - t0) / (t1 - t0))
+    return keys[-1][1]
+
+
+def _roll(p):
+    """Ankle (forward, up) offset when the foot pivots on the ball by pitch p (< 0: heel up)."""
+    return BALL - BALL * math.cos(p) - ANKLE_Z * math.sin(p), -BALL * math.sin(p) + ANKLE_Z * math.cos(p) - ANKLE_Z
+
+
+HOP_PUSH = (0.22, 0.38)        # crouched at the first time, toes leave the ground at the second
+
+
+def hop_pose(rig, t):
+    """A short jump in place: crouch, push off with the arms swinging up, tuck, reach down for the
+    landing. The game lifts the body; here only the pose changes. Plays once and holds the reach."""
+    c0, c1 = HOP_PUSH
+    lean = _track(t, [(0, 0.01), (c0, 0.30), (c1, -0.06), (0.62, 0.16), (1.0, 0.06)])
+    bend = _track(t, [(0, 0.0), (c0, 0.12), (c1, -0.04), (0.62, 0.10), (1.0, 0.03)])
+    pose = {
+        'pelvis': (Rx(lean), Vector((0, _track(t, [(0, 0), (c0, 0.06), (c1, -0.02), (0.62, 0.0)]),
+                                     _track(t, [(0, -0.012), (c0, -0.17), (c1, 0.04), (0.62, 0.03), (1.0, -0.01)])))),
+        'spine': (Rx(bend), None),
+        'chest': (Rx(bend), None),
+        'head': (Rx(-0.75 * (lean + 2 * bend) + 0.04), None),
+    }
+    swing = _track(t, [(0, 0.04), (c0, -0.55), (c1, 2.3), (0.62, 1.0), (1.0, 0.55)])
+    out = _track(t, [(0, 0.05), (c1, 0.12), (0.62, 0.30), (1.0, 0.60)])
+    for S_, sg in (('L', 1), ('R', -1)):
+        pose['upper_arm.' + S_] = (kit.swing(swing) @ Ry(-sg * out), None)
+        pose['forearm.' + S_] = (kit.swing(_track(t, [(0, 0.28), (c0, 0.30), (c1, 0.35), (0.62, 0.95), (1.0, 0.45)])), None)
+        pose['hand.' + S_] = (kit.swing(_track(t, [(0, 0.0), (c0, -0.2), (c1, 0.25), (1.0, 0.1)])), None)
+    if t <= c1:                                         # on the ground: flat, then rolling up onto the balls
+        p = -0.8 * kit.smooth((t - c0) / (c1 - c0))
+        f, z = _roll(p)
+    else:                                               # in the air: tuck, then reach down
+        f0, z0 = _roll(-0.8)
+        p = _track(t, [(c1, -0.8), (0.62, -0.35), (1.0, -0.12)])
+        f = _track(t, [(c1, f0), (0.62, -0.06), (1.0, 0.05)])
+        z = _track(t, [(c1, z0), (0.62, 0.30), (1.0, 0.03)])
+    ank = [a + Vector((0, -f, z)) for a in IDLE_ANKLE]
+    return _feet(rig, pose, ank, (p, p))
+
+
+def fly_pose(rig, t):
+    """Hovering on the jetpack: legs together, a little bent and trailing, a gentle bob, arms a little out
+    for balance, eyes ahead. Loops."""
+    w = 2 * math.pi * t
+    bob, lag = math.sin(w), math.sin(w - 1.0)          # the legs and arms follow the body a beat late
+    pose = {
+        'pelvis': (Rz(0.03 * math.sin(w + 0.6)) @ Rx(0.12 + 0.015 * lag), Vector((0, 0, 0.05 + 0.022 * bob))),
+        'spine': (Rx(-0.02), None),
+        'chest': (Rx(-0.03 + 0.01 * lag) @ Rz(-0.02 * math.sin(w + 0.6)), None),
+        'head': (Rz(0.04 * math.sin(w + 1.6)) @ Rx(-0.08 - 0.02 * lag), None),
+    }
+    for S_, sg in (('L', 1), ('R', -1)):
+        k = math.sin(w - 1.0 + sg * 0.5)
+        pose['upper_arm.' + S_] = (kit.swing(0.16 + 0.04 * k) @ Ry(-sg * (0.42 + 0.05 * k)), None)
+        pose['forearm.' + S_] = (kit.swing(0.48 + 0.06 * lag), None)
+        pose['hand.' + S_] = (kit.swing(0.22), None)
+    dz = 0.02 + 0.026 * lag
+    ank = (Vector((0.125, 0.25, 0.27 + dz)), Vector((-0.125, 0.30, 0.31 + dz)))
+    return _feet(rig, pose, ank, (-0.45 + 0.05 * lag, -0.55 + 0.05 * lag))
+
+
+def wave_pose(rig, t):
+    """A friendly greeting from Idle: the right arm goes up and out, the forearm waves twice with the palm
+    to the front, the head tilts, then back to Idle. Plays once."""
+    k = kit.smooth(t / 0.25) * (1 - kit.smooth((t - 0.78) / 0.22))
+    u = min(1.0, max(0.0, (t - 0.25) / 0.53))
+    wave = 0.40 * math.sin(4 * math.pi * u) * kit.smooth(u / 0.2) * kit.smooth((1 - u) / 0.2)
+    pose = idle_pose(rig, 0.0)
+    pose['chest'] = (Ry(0.04 * k) @ Rz(-0.05 * k), None)
+    pose['head'] = (Ry(0.13 * k + 0.03 * wave) @ Rz(0.10 * math.sin(0.4) - 0.14 * k) @ Rx(-0.05 * k), None)
+    pose['upper_arm.R'] = (kit.swing(0.04 * (1 - k)) @ Rx(0.30 * k) @ Ry(0.05 + 2.15 * k), None)
+    pose['forearm.R'] = (kit.swing(0.28 * (1 - k)) @ Ry(k * (0.85 + wave)), None)
+    hand = rig.rest['hand.R'].to_3x3() @ Vector((0, 1, 0))            # turn the palm to the front
+    pose['hand.R'] = (Matrix.Rotation(k * math.pi / 2, 4, hand) @ Ry(0.15 * wave), None)
+    pose['upper_arm.L'] = (kit.swing(0.04 + 0.05 * k) @ Ry(-0.05 - 0.06 * k), None)
+    return pose
+
+
+# Carry: Walk's feet (same cycle, stride and timing, so the same speed), a crate held against the chest.
+CARRY = dict(WALK, drop=0.06, bob=0.026, lift=0.09, lean=-0.03)
+# the carried crate (carry_crate.py builds it to this size), its centre in armature space with the chest at
+# rest; it rides on the chest bone, and so do the arms, so it stays between the hands in every frame
+CRATE = dict(size=(0.50, 0.355, 0.355), centre=Vector((0, -0.41, 1.13)))
+GRIP = Vector((0.305, -0.43, 1.08))      # left palm centre, chest at rest (the right one mirrored)
+
+
+def _aim(d0, x0, d1, x1):
+    """Rotation taking direction d0 to d1, with side x0 turned towards x1."""
+    def frame(d, x):
+        d = d.normalized()
+        x = (x - d * x.dot(d)).normalized()
+        return Matrix((d, x, d.cross(x))).transposed()
+    return (frame(d1, x1) @ frame(d0, x0).transposed()).to_4x4()
+
+
+def carry_arms(rig):
+    """Arm rotations (relative to the chest) that put the palms on the crate's sides, elbows bent down and out."""
+    pose = {}
+    X = Vector((1, 0, 0))
+    for S_, sg in (('L', 1), ('R', -1)):
+        S = rig.rest['upper_arm.' + S_].translation
+        hand = Vector((-sg * 0.03, -1.0, -0.12)).normalized()            # fingers forward along the side
+        W = Vector((sg * GRIP.x, GRIP.y, GRIP.z)) - hand * 0.115
+        n = (W - S).normalized()
+        d = (W - S).length
+        pole = Vector((sg * 0.7, 0.35, -1.0))
+        p = (pole - n * pole.dot(n)).normalized()
+        a = math.acos(max(-1.0, min(1.0, (UPPER ** 2 + d * d - FORE ** 2) / (2 * UPPER * d))))
+        E = S + (n * math.cos(a) + p * math.sin(a)) * UPPER
+        du, df = (E - S).normalized(), (W - E).normalized()
+        hinge = du.cross(df)
+        hinge = hinge if hinge.x > 0 else -hinge
+        rest = {b: rig.rest[b + '.' + S_].to_3x3() @ Vector((0, 1, 0)) for b in ('upper_arm', 'forearm', 'hand')}
+        Wu = _aim(rest['upper_arm'], X, du, hinge)
+        Wf = _aim(rest['forearm'], X, df, hinge)
+        Wh = _aim(rest['hand'], X, hand, X)
+        pose['upper_arm.' + S_] = (Wu, None)
+        pose['forearm.' + S_] = (Wu.inverted() @ Wf, None)
+        pose['hand.' + S_] = (Wf.inverted() @ Wh, None)
+    return pose
+
+
+def carry_pose(rig, t):
+    """Walking with a crate hugged to the chest: elbows bent, a slight backward lean, the chest kept square."""
+    c, s = math.cos(2 * math.pi * t), math.sin(2 * math.pi * (t - 0.05))
+    step = math.cos(4 * math.pi * (t - 0.07))
+    pose = walk_pose(rig, t, CARRY)
+    pose['spine'] = (Rz(0.06 * c) @ Ry(0.025 * s) @ Rx(-0.03), None)
+    pose['chest'] = (Rz(0.07 * c) @ Ry(0.02 * s) @ Rx(-0.04 + 0.012 * step), None)
+    pose['head'] = (Rz(-0.03 * c) @ Rx(0.08 - 0.012 * step), None)
+    pose.update(carry_arms(rig))
+    return pose
+
+
 def animate(arm):
     rig = kit.Rig(arm)
     arm.animation_data_create()
@@ -393,6 +573,9 @@ def animate(arm):
                         ('Death', 40, lambda t: death_pose(rig, t)),
                         ('Mine', 19, lambda t: mine_pose(rig, t)), ('Shoot', 10, lambda t: shoot_pose(rig, t)),
                         ('Drive', 36, lambda t: drive_pose(rig, t)),
+                        ('HitReact', 11, lambda t: hit_pose(rig, t)), ('Hop', 15, lambda t: hop_pose(rig, t)),
+                        ('Fly', 24, lambda t: fly_pose(rig, t)), ('Wave', 29, lambda t: wave_pose(rig, t)),
+                        ('Carry', CARRY['frames'], lambda t: carry_pose(rig, t)),
                         ('Walk', WALK['frames'], lambda t: walk_pose(rig, t))):
         act = bpy.data.actions.new(name)
         act.use_fake_user = True
@@ -400,33 +583,41 @@ def animate(arm):
         rig._lastq = {}
         for fr in range(n + 1):
             rig.key(fn(fr / n), fr + 1)
-        act['speed'] = {'Walk': WALK['speed'], 'Run': RUN['speed']}.get(name, 0.0)
+        act['speed'] = {'Walk': WALK['speed'], 'Run': RUN['speed'], 'Carry': CARRY['speed']}.get(name, 0.0)
         actions[name] = (act, n)
     return rig, actions
 
 
-def check_walk(arm, rig):
-    """Measure foot slide and ground penetration on the evaluated rig (cm)."""
+def check_walk(arm, rig, clips=(('Walk', WALK), ('Carry', CARRY))):
+    """Measure foot slide and ground penetration on the evaluated rig (cm), worst over the walking clips."""
     scene = bpy.context.scene
-    n = WALK['frames']
+    was = arm.animation_data.action
     worst_slide = worst_sink = 0.0
     pts = {'heel': Vector((0, -HEEL, 0)), 'ball': Vector((0, -BALL, 0)), 'toe': Vector((0, -TOE, 0.01))}
-    for fr in range(n):
-        scene.frame_set(fr + 1)
-        dg = bpy.context.evaluated_depsgraph_get()
-        ev = arm.evaluated_get(dg)
-        for S_, sg, off in (('L', 1, 0.0), ('R', -1, 0.5)):
-            pb = ev.pose.bones['foot.' + S_]
-            M = pb.matrix @ rig.rest['foot.' + S_].inverted()
-            x = sg * HIP_X
-            got = {k: M @ (Vector((x, 0, 0)) + p) for k, p in pts.items()}
-            worst_sink = max(worst_sink, -min(g.z for g in got.values()))
-            _, _, contact = foot_state(fr / n + off)
-            if contact:
-                kind, fpos = contact
-                p = got['heel'] if kind == 'heel' else got['ball']
-                want_f = fpos if kind != 'flat' else fpos + BALL
-                worst_slide = max(worst_slide, abs(-p.y - want_f), abs(p.z))
+    for name, w in clips:
+        arm.animation_data.action = bpy.data.actions[name]
+        n = w['frames']
+        slide = sink = 0.0
+        for fr in range(n):
+            scene.frame_set(fr + 1)
+            dg = bpy.context.evaluated_depsgraph_get()
+            ev = arm.evaluated_get(dg)
+            for S_, sg, off in (('L', 1, 0.0), ('R', -1, 0.5)):
+                pb = ev.pose.bones['foot.' + S_]
+                M = pb.matrix @ rig.rest['foot.' + S_].inverted()
+                x = sg * HIP_X
+                got = {k: M @ (Vector((x, 0, 0)) + p) for k, p in pts.items()}
+                sink = max(sink, -min(g.z for g in got.values()))
+                _, _, contact = foot_state(fr / n + off, w)
+                if contact:
+                    kind, fpos = contact
+                    p = got['heel'] if kind == 'heel' else got['ball']
+                    want_f = fpos if kind != 'flat' else fpos + BALL
+                    slide = max(slide, abs(-p.y - want_f), abs(p.z))
+        print('  %s: foot slide %.2f cm, ground penetration %.2f cm, speed %.3f m/s' % (name, slide * 100, sink * 100, w['speed']))
+        worst_slide, worst_sink = max(worst_slide, slide), max(worst_sink, sink)
+    arm.animation_data.action = was
     return worst_slide * 100, worst_sink * 100
 REVIEW = dict(size=1.95, target_z=1.0)
-POSE_SHOTS = [('Harvest', 0.25), ('Use', 0.5), ('Death', 0.3), ('Death', 1.0), ('Run', 0.2), ('Mine', 0.3), ('Shoot', 0.15), ('Drive', 0.25)]
+POSE_SHOTS = [('Harvest', 0.25), ('Use', 0.5), ('Death', 0.3), ('Death', 1.0), ('Run', 0.2), ('Mine', 0.3), ('Shoot', 0.15), ('Drive', 0.25),
+              ('HitReact', 0.27), ('Carry', 0.25), ('Hop', 0.5), ('Fly', 0.25), ('Wave', 0.45)]

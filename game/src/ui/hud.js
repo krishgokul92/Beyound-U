@@ -826,5 +826,5 @@ export function createHud(root, state, on) {
       requestAnimationFrame(() => { el.classList.add('on'); const ship = el.querySelector('.ship'); setTimeout(() => { ship.style.marginLeft = x1 + 'px'; ship.style.marginTop = y1 + 'px'; }, 300); });
       return new Promise((resolve) => setTimeout(resolve, 3400));
     }, toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
-    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
+    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

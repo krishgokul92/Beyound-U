@@ -127,7 +127,7 @@ function frame(dt) {
     }
     else if (code === 'Click' && colony && !placing) commandSelected(view.pick(inp.pointer.x, inp.pointer.y));
     else if (code === 'Click' && colony) confirm = true;
-    else if (code === 'KeyT') hud.toggleTalk();
+    else if (code === 'KeyT') { const was = hud.talking; hud.toggleTalk(); if (!was && hud.talking) view.onEvent({ type: 'wave' }, state); }   // a wave as you greet someone
     else if (code === 'Escape' && colony && selected.length && !placing) selected = [];
     else if (code === 'Escape') { if (!placing && !hud.closeMap() && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
     else if ((code === 'KeyE' || code === 'Space' || code === 'Enter') && !colony) confirm = true;
