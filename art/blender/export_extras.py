@@ -184,22 +184,17 @@ def frame_from(z_axis, x_hint):
 
 # ---------------------------------------------------------------- meteorite
 
-ROCK = {0: dict(c=(0.0, 0.0, 0.42), size=(0.74, 0.64, 0.50), rot=Rz(0.3), n=18, seed=11),
-        1: dict(c=(0.08, 0.02, 0.40), size=(0.78, 0.54, 0.50), rot=Rz(0.12) @ Ry(0.34), n=18, seed=23)}
+ROCK = {0: dict(c=(0.0, 0.0, 0.42), size=(0.74, 0.64, 0.50), rot=Rz(0.3), n=18, seed=11)}   # meteorite 1: SHARDS
 # glowing cracks on the rock, as (azimuth, elevation) seen from the rock centre; azimuth 0 = +X, -90 = front (-Y)
 CRACKS = {0: [[(-50, -40), (-42, -18), (-56, 2), (-44, 22), (-60, 42)],
               [(128, -40), (120, -15), (138, 8), (124, 32)],
               [(-44, 22), (-18, 34), (-2, 58)],
-              [(-105, -38), (-98, -12), (-114, 12), (-100, 34)]],
-          1: [[(-62, -40), (-70, -15), (-55, 8), (-72, 30), (-60, 52)],
-              [(150, -30), (160, -5), (145, 20)],
-              [(-55, 8), (-30, 5), (-12, 22)],
-              [(-118, -35), (-110, -10), (-126, 14)]]}
+              [(-105, -38), (-98, -12), (-114, 12), (-100, 34)]]}
 # glowing fissures in the crater floor, running out from under the rock (azimuth in degrees)
 FISSURES = {0: (-55, 75, 190), 1: (-62, 20, 150)}
 # ejected fragments on the rim: (azimuth, size, glowing)
 EJECTA = {0: ((35, 0.13, False), (155, 0.11, False), (285, 0.10, True), (240, 0.08, False)),
-          1: ((5, 0.14, False), (-28, 0.11, True), (32, 0.10, False), (205, 0.09, False))}
+          1: ((5, 0.14, False), (-28, 0.08, True), (32, 0.10, False), (205, 0.09, False))}
 CRATER_N = 10
 CRATER_FR = (1.0, 0.86, 0.74, 0.64, 0.54)        # ring radii as fractions of the outer radius
 
@@ -216,8 +211,80 @@ def rock_colour(rng):
     return colour
 
 
+# meteorite 1 is a tall jagged shard instead: it came in low from -X, went in nose first, and its tail stands tilted
+# out of the crater back the way it came, a splinter of it jutting the other way. Rings along each axis: (t along it,
+# offset across, offset towards +Y, half-width across, half-thickness); 5 sides, each ring twisted and its corners
+# chipped at random.
+SHARDS = (dict(base=(0.26, 0.0, -0.14), axis=(-0.62, 0.12, 1.0), length=1.66,
+               rings=((0.0, 0.0, 0.0, 0.34, 0.21), (0.2, 0.05, 0.0, 0.37, 0.22), (0.38, -0.07, 0.02, 0.26, 0.17),
+                      (0.52, 0.07, 0.0, 0.30, 0.16), (0.74, 0.10, 0.01, 0.16, 0.11)), tip=(1.0, 0.17, 0.02)),
+          dict(base=(0.40, -0.16, -0.06), axis=(0.45, -0.42, 1.0), length=0.56,
+               rings=((0.0, 0.0, 0.0, 0.15, 0.10), (0.45, 0.02, 0.0, 0.11, 0.075)), tip=(1.0, 0.04, 0.0)))
+SHARD_SEED = 23
+# glowing cracks on the main shard as (angle round the axis, t along it); angle 0 = the side facing up and +X,
+# -90 = front (-Y)
+SHARD_CRACKS = [[(-72, 0.16), (-60, 0.30), (-80, 0.45), (-62, 0.60), (-74, 0.76)],
+                [(12, 0.17), (28, 0.31), (10, 0.47)],
+                [(-132, 0.16), (-120, 0.28), (-140, 0.39)],
+                [(150, 0.18), (162, 0.32), (146, 0.44)]]
+
+
+def shard_axes(S):
+    D = Vector(S['axis']).normalized()
+    E1 = (Vector((1, 0, 0)) - D * D.x).normalized()      # across the shard: its upper side, towards +X
+    return D, E1, D.cross(E1)                           # ... and towards +Y
+
+
+def shard_point(S, t, o1=0.0, o2=0.0):
+    D, E1, E2 = shard_axes(S)
+    return Vector(S['base']) + D * (t * S['length']) + E1 * o1 + E2 * o2
+
+
+def shard(b, S, rng):
+    """One tilted 5-sided shard, chipped and twisted, ending in an off-centre point."""
+    D, E1, E2 = shard_axes(S)
+    tb = bmesh.new()
+    rings = []
+    for t, o1, o2, hw, ht in S['rings']:
+        p, tw = shard_point(S, t, o1, o2), rng.uniform(-0.25, 0.25)
+        rings.append([tb.verts.new(p + (E1 * (math.cos(a) * hw) + E2 * (math.sin(a) * ht)) * rng.uniform(0.85, 1.12))
+                      for a in (2 * math.pi * k / 5 + tw for k in range(5))])
+    tip = tb.verts.new(shard_point(S, *S['tip']))
+    for A, B in zip(rings, rings[1:]):
+        for k in range(5):
+            tb.faces.new((A[k], A[(k + 1) % 5], B[(k + 1) % 5], B[k]))
+    for k in range(5):
+        tb.faces.new((rings[-1][k], rings[-1][(k + 1) % 5], tip))
+    tb.faces.new(list(reversed(rings[0])))
+    return b._done(tb, rock_colour(rng))
+
+
+def meteor_shard(b):
+    """Meteorite 1's rock: the shard and its splinter, with glowing cracks. Returns (rock part, rock centre)."""
+    rng = random.Random(SHARD_SEED)
+    main, splinter = (shard(b, S, rng) for S in SHARDS)
+    rock = kit.Part(main.verts + splinter.verts, main.faces + splinter.faces)
+    side = [f for f in rock.faces if f.is_valid and -0.2 < f.normal.z < 0.75]
+    rng.shuffle(side)
+    b.paint(side[:max(2, len(side) // 4)], M_IRON, 'gloss')
+    S = SHARDS[0]
+    D, E1, E2 = shard_axes(S)
+    bvh = bvh_of(main)
+    for path in SHARD_CRACKS:
+        pts = []
+        for ang, t in path:
+            a = math.radians(ang)
+            e = E1 * math.cos(a) + E2 * math.sin(a)
+            loc, nrm, _, _ = bvh.ray_cast(shard_point(S, t) + e * 3, -e)
+            pts.append(loc + nrm * 0.012)
+        tube(b, pts, [0.0] + [0.024] * (len(pts) - 2) + [0.0], EMBER, sides=3, mat='glow_amber')
+    return rock, shard_point(S, 0.3)
+
+
 def meteor_rock(b, v, zmin=-0.02):
     """The rock itself with its glowing cracks. Returns (rock part, rock centre)."""
+    if v == 1:
+        return meteor_shard(b)
     R = ROCK[v]
     rng = random.Random(R['seed'])
     c = Vector(R['c'])
@@ -302,26 +369,53 @@ def meteor(b, v):
     return {'solid': [rock]}
 
 
-# ---------------------------------------------------------------- dropped backpack (lying on its back)
+# ---------------------------------------------------------------- dropped backpack (lying on its side)
+
+# Built upright in the pack's own axes (x across, y back to front with the harness at +y, z up the spine), then laid
+# on its side: top towards +X, its right side up, the harness towards the front (-Y) and tipped a little up, so the
+# upper shoulder strap shows; the lower strap has flopped out onto the ground.
+PACK_LAY = Matrix(((0, 0, 1, 0), (0, -1, 0, 0), (1, 0, 0, 0), (0, 0, 0, 1)))
+PACK_ROLL, PACK_Z = -0.2, 0.095
+# body rings (x, y, z, half-width, half-depth): wider at the bottom, the harness side flat, the outer face bulging
+# low down; then the top flap, its lip overhanging the outer face
+PACK_BODY = [(0, -0.015, -0.21, 0.10, 0.10), (0, -0.025, -0.175, 0.128, 0.135), (0, -0.008, 0.135, 0.117, 0.117),
+             (0, -0.032, 0.135, 0.132, 0.146), (0, -0.024, 0.19, 0.126, 0.138), (0, -0.014, 0.215, 0.10, 0.11)]
+PACK_TANK = (0.085, -0.115, 0.042)                   # side tanks: across, back, radius; their tops tuck under the flap
+# the upper shoulder strap keeps its padded S-curve: (back, up) points in the pack's axes, out from the harness
+PACK_STRAP = ((0.09, 0.08), (0.15, 0.05), (0.185, -0.03), (0.175, -0.11), (0.09, -0.17))
+
 
 def backpack(b, v):
-    # long axis X (+X = the pack's top), outer face up; the harness side lies on the ground
-    b.box((0, 0, 0.085), (0.50, 0.32, 0.25), 'cream', bevel=0.045, taper=(0.92, 0.86))              # body
-    b.box((0.245, 0, 0.07), (0.13, 0.20, 0.08), 'warm_grey', rot=Ry(math.pi / 2), taper=0.8)        # top module
-    # the suit pack's back face, as worn: dark screen panel with the cyan strip, orange bar beneath
-    b.box((0.06, 0, 0.212), (0.24, 0.20, 0.03), 'grey_dk', taper=0.9)
-    b.box((0.06, 0, 0.226), (0.15, 0.05, 0.016), 'cyan', mat='glow_cyan')
-    b.box((-0.09, 0, 0.207), (0.06, 0.22, 0.03), 'orange')
-    b.box((-0.15, 0, 0.088), (0.04, 0.335, 0.256), 'plum', taper=(1.0, 0.865))                      # compression strap
+    M = T(0, 0, PACK_Z) @ Rx(PACK_ROLL) @ PACK_LAY
+
+    def body_band(i, k):                 # k = 1 harness, 3 left side, 5 outer face, 7 right side
+        if i == 0:
+            return 'cream_dk'
+        if i == 1:
+            return 'grey_dk' if k == 1 else ('cream', CREAM_2)[k % 2]
+        return ('warm_grey', '#8C807F')[k % 2]
+    b.loft(PACK_BODY, 'warm_grey', sides=8, band=body_band, m=M)
+    tx, ty, tr = PACK_TANK
     for s in (-1, 1):
-        b.loft([(0, 0, -0.20, 0.045, 0.045), (0, 0, -0.14, 0.06, 0.06), (0, 0, 0.19, 0.055, 0.055)], 'warm_grey',
-               sides=6, m=T(0.0, s * 0.152, 0.062) @ Ry(math.pi / 2),
-               band=lambda i, k: 'grey_dk' if i == 0 else ('warm_grey' if k % 2 else '#8C807F'))    # side tanks
-        b.loft([(0, 0, -0.02, 0.035, 0.035), (0, 0, 0.055, 0.05, 0.05)], 'plum', sides=6, caps=(False, True),
-               m=T(-0.25, s * 0.075, 0.075) @ Ry(-math.pi / 2))                                       # thrusters
-    # padded shoulder straps squashed out from under the pack, one each side
-    strap(b, [(0.08, -0.10, 0.0), (0.06, -0.21, 0.018), (0.15, -0.25, 0.018), (0.20, -0.12, 0.0)], 0.07, 0.03, 'plum')
-    strap(b, [(-0.12, 0.10, 0.0), (-0.15, 0.21, 0.016), (-0.05, 0.245, 0.016), (0.0, 0.12, 0.0)], 0.07, 0.03, 'grey_dk')
+        b.loft([(s * tx, ty, -0.17, tr * 0.7, tr * 0.7), (s * tx, ty, -0.14, tr, tr), (s * tx, ty, 0.14, tr, tr)],
+               'warm_grey', sides=6, band=lambda i, k: ('orange', ('warm_grey', '#8C807F')[k % 2])[i], m=M)
+    b.box((0.116, 0.0, -0.04), (0.018, 0.042, 0.20), 'cyan', mat='glow_cyan', m=M)                     # status strip
+    def strap_band(i, k):                # orange padding, dark edges
+        return 'orange' if k == 2 else 'plum'
+    # upper shoulder strap: arched out from the harness, broad side outwards
+    xs, w, t = 0.052, 0.03, 0.012
+    rings = []
+    for i, (y, z) in enumerate(PACK_STRAP):
+        (y0, z0), (y1, z1) = PACK_STRAP[max(i - 1, 0)], PACK_STRAP[min(i + 1, len(PACK_STRAP) - 1)]
+        n = Vector((0, -(z1 - z0), y1 - y0)).normalized() * t       # in-plane normal, away from the harness
+        p = Vector((xs, y, z))
+        rings.append([M @ (p + Vector((dx, 0, 0)) + n * dn) for dx, dn in ((-w, -1), (w, -1), (w, 1), (-w, 1))])
+    skin(b, rings, 'orange', band=strap_band)
+    # lower shoulder strap: flopped out of the harness, lying in a loop on the ground in front and past the bottom
+    top, bot = M @ Vector((-xs, 0.09, 0.08)), M @ Vector((-xs * 1.3, 0.09, -0.17))
+    strap(b, [top, Vector((top.x - 0.02, -0.19, 0.03)), Vector((top.x - 0.10, -0.32, 0.012)),
+              Vector((bot.x - 0.10, -0.29, 0.012)), Vector((bot.x - 0.15, -0.14, 0.012)), bot], 0.06, 0.024, 'orange',
+          band=strap_band)
     return {}
 
 
@@ -610,6 +704,33 @@ print('FAILED %d' % failed)
 FLOORS = {'orange': ('#F07A30', '#F59448'), 'charcoal': ('#4C4149', '#63565E'),
           'paleblue': ('#A9C4D6', '#C2D6E2'), 'teal': ('#3E9A84', '#52AE94')}
 
+# Icons are drawn with no bloom behind them, so red and amber glow at the game's strength tone-maps to pink-white
+# and pale peach. For the icon renders only (the GLBs are exported before this), a deeper emission colour at a low
+# strength, over a dimmed base colour, keeps them saturated. Same values as export_sites.py.
+ICON_GLOW = {'glow_red': ((1.0, 0.08, 0.04), 0.6, 0.3),       # emission colour, strength, base colour dim
+             'glow_amber': ((1.0, 0.45, 0.05), 0.8, 0.3)}
+
+
+def icon_glow():
+    """Emission colour and strength; the lit base colour dimmed (x dim) and no specular sheen (a glossy face
+    picks up the pale ambient), so the emission sets the hue."""
+    for name, (rgb, strength, dim) in ICON_GLOW.items():
+        m = bpy.data.materials.get(name)
+        if not m:
+            continue
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        bsdf.inputs['Emission Color'].default_value = (*rgb, 1)
+        bsdf.inputs['Emission Strength'].default_value = strength
+        bsdf.inputs['Specular IOR Level'].default_value = 0.0
+        mul = nt.nodes.new('ShaderNodeMix')
+        mul.data_type, mul.blend_type = 'RGBA', 'MULTIPLY'
+        mul.inputs['Factor'].default_value = 1.0
+        mul.inputs[7].default_value = (dim, dim, dim, 1)
+        vc = next(n for n in nt.nodes if n.bl_idname == 'ShaderNodeVertexColor')
+        nt.links.new(vc.outputs['Color'], mul.inputs[6])
+        nt.links.new(mul.outputs[2], bsdf.inputs['Base Color'])
+
 
 def make_floor(name, c0, c1, radius=20, n=34):
     b = kit.Builder('Floor_' + name, 3)
@@ -631,9 +752,10 @@ if RENDERS:
     kit.stage(coll, mist=(80, 600), moons=False)
     cam = kit.camera(coll, (0, -5, 1), (0, 0, 0), lens=50)
     scene = bpy.context.scene
-    # ordinary rocks and the astronaut, for comparison and scale in the lineup
+    # ordinary rocks and the astronaut, for comparison and scale in the lineup; the supply crate, which the dropped
+    # backpack must not be mistaken for
     extra = []
-    for fname in ('rock_0.glb', 'rock_1.glb', 'Astronaut.glb'):
+    for fname in ('rock_0.glb', 'rock_1.glb', 'Astronaut.glb', 'crate.glb'):
         p = os.path.join(GAME, 'models', fname)
         if os.path.exists(p):
             before = set(bpy.data.objects)
@@ -689,8 +811,8 @@ if RENDERS:
             built[k][0].location = (x, y, 0)
             built[k][0].rotation_euler = (0, 0, rz)
     for fname, roots, _ in extra:
-        loc = {'rock_0.glb': (-6.0, 9.0), 'rock_1.glb': (6.5, 3.5), 'Astronaut.glb': (-0.3, 1.6)}[fname]
-        for o in roots:
+        loc = {'rock_0.glb': (-6.0, 9.0), 'rock_1.glb': (6.5, 3.5), 'Astronaut.glb': (-0.3, 1.6)}.get(fname)
+        for o in roots if loc else ():
             o.location = (loc[0], loc[1], 0)
     for fl in FLOORS:
         show(present, fl, extras=('rock_0.glb', 'rock_1.glb', 'Astronaut.glb'))
@@ -701,6 +823,32 @@ if RENDERS:
     kit.silhouette(present, True)
     kit.render(os.path.join(RENDERS, 'all_silhouette.png'), res=(1600, 800), samples=8)
     kit.silhouette(present, False)
+
+    # the dropped backpack between two supply crates, 8 m and 16 m from the game's camera (3.1 m up, 50 degree
+    # view), the pack turned two ways: from there it must not be mistaken for a crate
+    crate = next((roots for fname, roots, _ in extra if fname == 'crate.glb'), None)
+    if 'backpack' in built and crate:
+        pack, copies = built['backpack'][0], []
+        for y, dx in ((8.0, 1.3), (16.0, 2.0)):
+            for src, x, rz in [(pack, -dx, 0.5), (pack, 0.0, 3.7)] + [(o, dx, 0.3) for o in crate] + \
+                              [(o, -2 * dx, 2.0) for o in crate]:
+                o = src.copy()
+                coll.objects.link(o)
+                o.rotation_mode, o.location, o.rotation_euler, o.hide_render = 'XYZ', (x, y, 0), (0, 0, rz), False
+                copies.append(o)
+        cam.data.sensor_fit, cam.data.angle_y = 'VERTICAL', math.radians(50)
+        cam.location = (0, 0, 3.15)
+        kit.look_at(cam, (0, 12, 0.3))
+        for fl in FLOORS:
+            show([], fl)
+            kit.render(os.path.join(RENDERS, 'pack_vs_crate_%s.png' % fl), res=(1600, 800), samples=24)
+        show([], 'orange')
+        kit.silhouette([pack] + crate, True)
+        kit.render(os.path.join(RENDERS, 'pack_vs_crate_silhouette.png'), res=(1600, 800), samples=8)
+        kit.silhouette([pack] + crate, False)
+        for o in copies:
+            bpy.data.objects.remove(o)
+        cam.data.sensor_fit, cam.data.lens = 'AUTO', 50
     for o, *_ in built.values():
         o.location = (0, 0, 0)
         o.rotation_euler = (0, 0, 0)
@@ -708,6 +856,7 @@ if RENDERS:
     # icons: alone, transparent, orthographic, filling 80% of the frame (as export_sites.py)
     scene.use_nodes = False
     scene.render.film_transparent = True
+    icon_glow()
     for f in floors.values():
         f.hide_render = True
     for light in bpy.data.lights:

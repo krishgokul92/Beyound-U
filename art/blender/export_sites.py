@@ -1,10 +1,10 @@
 """Sites used on every planet: wrecks, crate, alien ruins, outpost, crystal geyser, signal altar, jetpack,
 plus icon-only gear models. Builds, checks, exports and renders every model.
-blender -b --factory-startup -P export_sites.py -- <out_dir> [render_dir | norender] [only=name,name]
+blender -b --factory-startup -P export_sites.py -- <out_dir> [render_dir | norender] [only=name,name] [nocopy]
 
 One GLB per model, one object each, vertex colours, +Z up, front facing -Y, origin at ground centre with the
 base sunk 4 cm (the jetpack: origin where it touches the wearer's back). GLB copies go to game/public/models,
-icons to game/public/icons."""
+icons to game/public/icons (unless nocopy)."""
 import math, os, shutil, sys
 import bmesh
 import bpy
@@ -22,7 +22,8 @@ sys.argv = _argv
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 OUT = ARGS[0]
 ONLY = next((a[5:].split(',') for a in ARGS[1:] if a.startswith('only=')), None)
-rest = [a for a in ARGS[1:] if not a.startswith('only=')]
+NOCOPY = 'nocopy' in ARGS[1:]
+rest = [a for a in ARGS[1:] if not a.startswith('only=') and a != 'nocopy']
 RENDERS = None if rest[:1] == ['norender'] else (rest[0] if rest else os.path.join(HERE, '..', 'renders', 'sites'))
 GAME = os.path.normpath(os.path.join(HERE, '..', '..', 'game', 'public'))
 os.makedirs(OUT, exist_ok=True)
@@ -251,8 +252,9 @@ def crate(b, v, s=1.0):
 
 # ---------------------------------------------------------------- alien ruins
 
-def monolith(b, x, y, h, wd, th, lean=(0.0, 0.0), yaw=0.0, grooves=(), seed=0):
-    """A tall smooth slab with a pinched waist and an off-centre tip; glowing grooves on its front face."""
+def monolith(b, x, y, h, wd, th, lean=(0.0, 0.0), yaw=0.0, grooves=(), seed=0, groove=('cyan', 'glow_cyan')):
+    """A tall smooth slab with a pinched waist and an off-centre tip; glowing grooves on its front face.
+    groove: colour and material of the grooves (the ruins use the dimmer glow_leaf, the altar full cyan)."""
     lx, ly = lean
     zf = (-0.10, 0.22, 0.60, 0.86, 1.0)
     rs = ((0.92, 0.95), (0.70, 0.78), (1.0, 1.0), (0.80, 0.86), (0.22, 0.40))
@@ -275,18 +277,21 @@ def monolith(b, x, y, h, wd, th, lean=(0.0, 0.0), yaw=0.0, grooves=(), seed=0):
             return Vector((X + s * 0.707 * RX, Y - 0.707 * RY + 0.012, z))
         for g in grooves:
             pts = [fp(s, zz) for s, zz in g]
-            tube(b, pts, [0.03] * len(pts), 'cyan', sides=3, mat='glow_cyan', up=(0, 1, 0))
+            tube(b, pts, [0.03] * len(pts), groove[0], sides=3, mat=groove[1], up=(0, 1, 0))
+
+
+RUIN_GROOVE = ('leaf_tip', 'glow_leaf')        # old carvings, dimmer than working tech (cyan family, weaker glow)
 
 
 def ruin(b, v):
     if v == 0:
         b.loft([(0, 0, -0.08, 2.3, 1.6), (0, 0, 0.16, 2.2, 1.5), (0.1, 0.05, 0.26, 1.7, 1.1)], STONE_2, sides=6,
                band=lambda i, k: (STONE_DK, STONE_2)[i % 2] if i < 2 else None)
-        monolith(b, -0.6, 0.15, 5.6, 0.85, 0.42, lean=(0.55, 0.1), yaw=0.15,
+        monolith(b, -0.6, 0.15, 5.6, 0.85, 0.42, lean=(0.55, 0.1), yaw=0.15, groove=RUIN_GROOVE,
                  grooves=[((-0.45, 0.12), (-0.45, 0.48), (0.35, 0.56), (0.35, 0.80)), ((0.55, 0.20), (0.55, 0.36))])
-        monolith(b, 0.95, -0.2, 3.7, 0.62, 0.34, lean=(-0.35, -0.15), yaw=-0.35,
+        monolith(b, 0.95, -0.2, 3.7, 0.62, 0.34, lean=(-0.35, -0.15), yaw=-0.35, groove=RUIN_GROOVE,
                  grooves=[((0.0, 0.10), (0.0, 0.40), (-0.5, 0.52), (-0.5, 0.75))])
-        monolith(b, 0.2, 0.95, 2.2, 0.55, 0.3, lean=(0.7, 0.3), yaw=0.9,
+        monolith(b, 0.2, 0.95, 2.2, 0.55, 0.3, lean=(0.7, 0.3), yaw=0.9, groove=RUIN_GROOVE,
                  grooves=[((0.3, 0.15), (0.3, 0.55))])
         stone(b, (-1.7, -0.6, 0.1), (0.5, 0.4, 0.32), 9, side=STONE_2, top=STONE, under=STONE_DK, seed=3)
     else:
@@ -311,7 +316,7 @@ def ruin(b, v):
                     p = Vector(path[i]).lerp(Vector(path[i + 1]), f)
                     r = radii[i] + (radii[i + 1] - radii[i]) * f
                     pts.append(p + Vector((0, -0.707 * r + 0.012, 0)))
-                tube(b, pts, [0.03] * len(pts), 'cyan', sides=3, mat='glow_cyan', up=(0, 1, 0))
+                tube(b, pts, [0.03] * len(pts), RUIN_GROOVE[0], sides=3, mat=RUIN_GROOVE[1], up=(0, 1, 0))
         # the broken-off top lies at the foot of the right leg
         b.loft([(0, 0, -0.35, 0.38, 0.3), (0.1, 0, 0.6, 0.36, 0.28), (0.15, 0, 0.75, 0.2, 0.16)], STONE, sides=4, phase=math.pi / 4,
                band=lambda i, k: (STONE_2, STONE)[k % 2], m=T(1.75, -0.65, 0.15) @ Rz(0.6) @ Ry(1.25))
@@ -545,8 +550,9 @@ for full, fn, v, budget, shade_kw, kind, key in MODELS:
         bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=True,
                                   export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
         failed += 0 if ok else 1
-        if ok:
+        if ok and not NOCOPY:
             shutil.copyfile(path, os.path.join(GAME, 'models', full + '.glb'))
+            print('COPIED', os.path.join(GAME, 'models', full + '.glb'))
     results.append('MODEL %-10s %3d tris (budget %d%s)  parts %2d  floating %d  loose %d  mats %d  size %.2f x %.2f x %.2f  '
                    'z %.3f..%.3f  radius %.2f  %s' % (full, tris, budget, '' if tris <= budget else ' OVER', len(isl), nfloat, loose,
                                                     len(me.materials), hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2], hi[2], rad,
@@ -584,6 +590,34 @@ def make_floor(name, c0, c1, radius=20, n=34):
 def view_dir(az, el):
     a, e = math.radians(az), math.radians(el)
     return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+
+
+# Icons are drawn with no bloom behind them, so red and amber glow at the game's strength tone-maps to pink-white
+# and pale peach. For the icon renders only (the GLBs are exported before this), a deeper emission colour at a low
+# strength, over a dimmed base colour, keeps them saturated. Same values as export_extras.py.
+ICON_GLOW = {'glow_red': ((1.0, 0.08, 0.04), 0.6, 0.3),       # emission colour, strength, base colour dim
+             'glow_amber': ((1.0, 0.45, 0.05), 0.8, 0.3)}
+
+
+def icon_glow():
+    """Emission colour and strength; the lit base colour dimmed (x dim) and no specular sheen (a glossy face
+    picks up the pale ambient), so the emission sets the hue."""
+    for name, (rgb, strength, dim) in ICON_GLOW.items():
+        m = bpy.data.materials.get(name)
+        if not m:
+            continue
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        bsdf.inputs['Emission Color'].default_value = (*rgb, 1)
+        bsdf.inputs['Emission Strength'].default_value = strength
+        bsdf.inputs['Specular IOR Level'].default_value = 0.0
+        mul = nt.nodes.new('ShaderNodeMix')
+        mul.data_type, mul.blend_type = 'RGBA', 'MULTIPLY'
+        mul.inputs['Factor'].default_value = 1.0
+        mul.inputs[7].default_value = (dim, dim, dim, 1)
+        vc = next(n for n in nt.nodes if n.bl_idname == 'ShaderNodeVertexColor')
+        nt.links.new(vc.outputs['Color'], mul.inputs[6])
+        nt.links.new(mul.outputs[2], bsdf.inputs['Base Color'])
 
 
 if RENDERS:
@@ -643,6 +677,7 @@ if RENDERS:
     # icons: alone, transparent, orthographic, filling 80% of the frame
     scene.use_nodes = False
     scene.render.film_transparent = True
+    icon_glow()
     for f in floors.values():
         f.hide_render = True
     for light in bpy.data.lights:
@@ -665,6 +700,6 @@ if RENDERS:
         kit.look_at(cam, tgt)
         path = os.path.join(RENDERS, 'icon_%s.png' % key)
         kit.render(path, res=(256, 256), samples=32)
-        if failed == 0:
+        if failed == 0 and not NOCOPY:
             shutil.copyfile(path, os.path.join(GAME, 'icons', key + '.png'))
             print('ICON', os.path.join(GAME, 'icons', key + '.png'))
