@@ -1,8 +1,9 @@
 """Build, check, export and render the plants and scenery of the jungle planet "verdant".
-blender -b --factory-startup -P export_verdant.py -- <out_dir> [render_dir | norender] [icon_dir] [only=name,name]
+blender -b --factory-startup -P export_verdant.py -- <out_dir> [render_dir | norender] [icon_dir] [only=name,name] [icons]
 
 Every model: one object, vertex colours, +Z up, origin on the ground at its centre, base sunk
-3 to 5 cm. Each is checked for floating parts with integrity.py before export."""
+3 to 5 cm. Each is checked for floating parts with integrity.py before export.
+icons: build and check, then render the icons only (no GLB export, no review renders or sheets)."""
 import math, os, sys
 import bmesh
 import bpy
@@ -21,7 +22,8 @@ sys.argv = _argv
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 OUT = ARGS[0]
 ONLY = next((a[5:].split(',') for a in ARGS[1:] if a.startswith('only=')), None)
-rest = [a for a in ARGS[1:] if not a.startswith('only=')]
+ICONS_ONLY = 'icons' in ARGS[1:]
+rest = [a for a in ARGS[1:] if not a.startswith('only=') and a != 'icons']
 RENDERS = None if rest[:1] == ['norender'] else (rest[0] if rest else os.path.join(HERE, '..', 'renders', 'verdant'))
 ICONS = rest[1] if len(rest) > 1 else os.path.join(HERE, '..', '..', 'game', 'public', 'icons')
 os.makedirs(OUT, exist_ok=True)
@@ -475,6 +477,39 @@ def fit(cam, ob, az, el, fill):
     cam.data.shift_y = (max(vs) + min(vs)) / 2 - 0.5
 
 
+# Icons are drawn with no bloom behind them, so red and amber glow at the game's strength tone-maps to pink-white
+# and pale peach. For the icon render only (the GLB is exported before it), a deeper emission colour at a low
+# strength, over a dimmed base colour, keeps them saturated. Same values as export_extras.py and export_sites.py.
+ICON_GLOW = {'glow_red': ((1.0, 0.08, 0.04), 0.6, 0.3),       # emission colour, strength, base colour dim
+             'glow_amber': ((1.0, 0.45, 0.05), 0.8, 0.3)}
+
+
+def icon_glow(ob):
+    """Swap the object's red and amber glow materials for copies with the emission colour and strength above, the
+    lit base colour dimmed (x dim) and no specular sheen (a glossy face picks up the pale ambient), so the emission
+    sets the hue. Returns the original materials, to put back before the review render."""
+    saved = [s.material for s in ob.material_slots]
+    for s in ob.material_slots:
+        if s.material is None or s.material.name not in ICON_GLOW:
+            continue
+        rgb, strength, dim = ICON_GLOW[s.material.name]
+        m = s.material.copy()
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        bsdf.inputs['Emission Color'].default_value = (*rgb, 1)
+        bsdf.inputs['Emission Strength'].default_value = strength
+        bsdf.inputs['Specular IOR Level'].default_value = 0.0
+        mul = nt.nodes.new('ShaderNodeMix')
+        mul.data_type, mul.blend_type = 'RGBA', 'MULTIPLY'
+        mul.inputs['Factor'].default_value = 1.0
+        mul.inputs[7].default_value = (dim, dim, dim, 1)
+        vc = next(n for n in nt.nodes if n.bl_idname == 'ShaderNodeVertexColor')
+        nt.links.new(vc.outputs['Color'], mul.inputs[6])
+        nt.links.new(mul.outputs[2], bsdf.inputs['Base Color'])
+        s.material = m
+    return saved
+
+
 def sheet(paths, cols, out):
     """Paste equal-sized PNGs into one contact sheet, row by row from the top left."""
     import numpy as np
@@ -523,17 +558,19 @@ for name, fn, v, budget, shade_kw, icon in MODELS:
             vs = {x for f in isl[i] for x in me.polygons[f].vertices}
             cen = sum((co[x] for x in vs), Vector()) / len(vs)
             print('  FLOATING part in %s: centre (%.2f, %.2f, %.2f), %d faces' % (name, cen.x, cen.y, cen.z, len(isl[i])))
-    for o in bpy.data.objects:
-        o.select_set(o is ob)
-    bpy.context.view_layer.objects.active = ob
     path = os.path.join(OUT, name + '.glb')
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=True,
-                              export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
+    if not ICONS_ONLY:
+        for o in bpy.data.objects:
+            o.select_set(o is ob)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=True,
+                                  export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
     tris = kit.tri_count(ob)
     results.append('MODEL %-12s %4d tris (budget %d%s) %3.0f KB  parts %d  floating %d  loose verts %d  materials %d  '
                    'size %.2f x %.2f x %.2f  min z %.3f  max z %.2f'
-                   % (name, tris, budget, '' if tris <= budget else ' OVER', os.path.getsize(path) / 1024, len(isl), nfloat,
-                      len(me.vertices) - len(used), len(me.materials), hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2], hi[2]))
+                   % (name, tris, budget, '' if tris <= budget else ' OVER', 0 if ICONS_ONLY else os.path.getsize(path) / 1024,
+                      len(isl), nfloat, len(me.vertices) - len(used), len(me.materials), hi[0] - lo[0], hi[1] - lo[1],
+                      hi[2] - lo[2], lo[2], hi[2]))
     if RENDERS:
         os.makedirs(RENDERS, exist_ok=True)
         scene = bpy.context.scene
@@ -546,15 +583,20 @@ for name, fn, v, budget, shade_kw, icon in MODELS:
             scene.render.film_transparent = True
             scene.render.image_settings.color_mode = 'RGBA'
             fit(cam, ob, 32, 20, 0.80)
+            saved = icon_glow(ob)
             kit.render(os.path.join(ICONS, icon + '.png'), res=(256, 256), samples=48)
+            for slot, m in zip(ob.material_slots, saved):
+                slot.material = m
             scene.use_nodes = True
+        if ICONS_ONLY:
+            continue
         kit.studio_floor(coll)
         scene.render.resolution_x = scene.render.resolution_y = 480
         fit(cam, ob, 32, 20, 0.72)
         shot = os.path.join(RENDERS, name + '.png')
         kit.render(shot, res=(480, 480), samples=24)
         shots.append(shot)
-if RENDERS and not ONLY:
+if RENDERS and not ONLY and not ICONS_ONLY:
     sheet(shots[:10], 5, os.path.join(RENDERS, 'sheet_harvest.png'))
     sheet(shots[10:], 3, os.path.join(RENDERS, 'sheet_scenery.png'))
 for r in results:

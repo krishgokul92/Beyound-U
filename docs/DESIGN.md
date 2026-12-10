@@ -110,6 +110,12 @@ The same play-test afterwards, on two seeds: no deaths in 90 minutes, a blaster 
 - **Collecting.** Scanning a creature kind for the first time adds it to the codex (+25 credits, a warden +100). All twelve: +500 and a scanner that recharges twice as fast.
   All twelve Halcyon logs: the captain's last message, +400 credits, and a blaster that hits a quarter harder.
 
+- **Combat feel.** A hard hit (a kill, a parry, a big blow to you, a warden falling) freezes the world for a few frames; damage numbers rise where hits land; the camera shakes on kills and hard hits.
+- **Warden difficulty**, measured 2026-12-10 against a simulated player who reacts 0.35 to 0.7 s late, 24 fights each: Ridgeback Matriarch always won, losing 14 to 27% health
+  (she flings spine plates at range and closes the gap, so keeping away is no hiding place); Rime Wyrm 92 to 100% won; Bloom Mother 79 to 83%; Magma Colossus 71 to 83%
+  (its fire breath and lava splashes now warn half a second longer). Each warden picks the next attack that fits how far away you are.
+- **Phones** are played sideways; a phone held upright is asked to turn.
+
 ## Release plan
 
 Decided 2026-12-09: the single-player game is released on Steam first. Multiplayer is a later version, decided after seeing how the first release does.

@@ -1,8 +1,9 @@
 """Planet 'ash' (volcanic): harvestables and scenery. Builds, checks, exports and renders every model.
-blender -b --factory-startup -P export_ash.py -- <out_dir> [render_dir | norender] [only=name,name]
+blender -b --factory-startup -P export_ash.py -- <out_dir> [render_dir | norender] [only=name,name] [icons]
 
 One GLB per variant, one object each, vertex colours, +Z up, origin at ground centre, base sunk 3-5 cm.
-Icons of variant 0 of each harvestable go to game/public/icons/<item key>.png, GLB copies to game/public/models."""
+Icons of variant 0 of each harvestable go to game/public/icons/<item key>.png, GLB copies to game/public/models.
+icons: build and check, then render and copy the icons only (no GLB export or copy, no review renders)."""
 import math, os, random, shutil, sys
 import bmesh
 import bpy
@@ -20,7 +21,8 @@ sys.argv = _argv
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 OUT = ARGS[0]
 ONLY = next((a[5:].split(',') for a in ARGS[1:] if a.startswith('only=')), None)
-rest = [a for a in ARGS[1:] if not a.startswith('only=')]
+ICONS_ONLY = 'icons' in ARGS[1:]
+rest = [a for a in ARGS[1:] if not a.startswith('only=') and a != 'icons']
 RENDERS = None if rest[:1] == ['norender'] else (rest[0] if rest else os.path.join(HERE, '..', 'renders', 'ash'))
 GAME = os.path.normpath(os.path.join(HERE, '..', '..', 'game', 'public'))
 os.makedirs(OUT, exist_ok=True)
@@ -452,17 +454,18 @@ for name, fn, nv, budget, shade_kw, key in MODELS:
                 vs = {x for f in isl[i] for x in me.polygons[f].vertices}
                 cen = sum((co[x] for x in vs), Vector()) / len(vs)
                 print('  FLOATING part in %s: centre (%.2f, %.2f, %.2f), %d faces' % (full, cen.x, cen.y, cen.z, len(isl[i])))
-        for o in bpy.data.objects:
-            o.select_set(o is ob)
-        bpy.context.view_layer.objects.active = ob
         path = os.path.join(OUT, full + '.glb')
-        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=True,
-                                  export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
+        if not ICONS_ONLY:
+            for o in bpy.data.objects:
+                o.select_set(o is ob)
+            bpy.context.view_layer.objects.active = ob
+            bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=True,
+                                      export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
         tris = kit.tri_count(ob)
         rad = max(math.hypot(c.x, c.y) for c in co)
         ok = tris <= budget and nfloat == 0 and loose == 0 and len(me.materials) <= 3 and -0.055 <= lo[2] <= -0.025
         failed += 0 if ok else 1
-        if ok:
+        if ok and not ICONS_ONLY:
             os.makedirs(os.path.join(GAME, 'models'), exist_ok=True)
             shutil.copyfile(path, os.path.join(GAME, 'models', full + '.glb'))
         results.append('MODEL %-13s %3d tris (budget %d%s)  parts %2d  floating %d  loose %d  mats %d  size %.2f x %.2f x %.2f  '
@@ -497,6 +500,34 @@ def view_dir(az, el):
     return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
 
 
+# Icons are drawn with no bloom behind them, so red and amber glow at the game's strength tone-maps to pink-white
+# and pale peach. For the icon renders only (the GLBs are exported before this), a deeper emission colour at a low
+# strength, over a dimmed base colour, keeps them saturated. Same values as export_extras.py and export_sites.py.
+ICON_GLOW = {'glow_red': ((1.0, 0.08, 0.04), 0.6, 0.3),       # emission colour, strength, base colour dim
+             'glow_amber': ((1.0, 0.45, 0.05), 0.8, 0.3)}
+
+
+def icon_glow():
+    """Emission colour and strength; the lit base colour dimmed (x dim) and no specular sheen (a glossy face
+    picks up the pale ambient), so the emission sets the hue."""
+    for name, (rgb, strength, dim) in ICON_GLOW.items():
+        m = bpy.data.materials.get(name)
+        if not m:
+            continue
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        bsdf.inputs['Emission Color'].default_value = (*rgb, 1)
+        bsdf.inputs['Emission Strength'].default_value = strength
+        bsdf.inputs['Specular IOR Level'].default_value = 0.0
+        mul = nt.nodes.new('ShaderNodeMix')
+        mul.data_type, mul.blend_type = 'RGBA', 'MULTIPLY'
+        mul.inputs['Factor'].default_value = 1.0
+        mul.inputs[7].default_value = (dim, dim, dim, 1)
+        vc = next(n for n in nt.nodes if n.bl_idname == 'ShaderNodeVertexColor')
+        nt.links.new(vc.outputs['Color'], mul.inputs[6])
+        nt.links.new(mul.outputs[2], bsdf.inputs['Base Color'])
+
+
 if RENDERS:
     os.makedirs(RENDERS, exist_ok=True)
     floor = ash_floor()
@@ -515,7 +546,7 @@ if RENDERS:
         for o, _, _ in built.values():
             o.hide_render = o not in obs
 
-    for name, items in groups.items():
+    for name, items in ([] if ICONS_ONLY else groups.items()):
         w = max(max(hi[0] - lo[0], hi[1] - lo[1]) for _, lo, hi in items)
         h = max(hi[2] for _, lo, hi in items)
         step = w * 1.25
@@ -535,27 +566,29 @@ if RENDERS:
             ob.location = (0, 0, 0)
 
     # everything together from 15 m
-    row = [n for n in ('ventmoss', 'cinderroot', 'steamcap', 'obsidian', 'sulfur') if n in groups]
-    x = -4.6
-    for name in row:
-        for ob, _, _ in groups[name]:
-            ob.location = (x, 0, 0)
-            x += 1.02
-    for name, places in (('basalt', ((-3.6, 3.2), (-0.6, 3.4), (2.8, 3.6))), ('ashshrub', ((-2.2, 1.5), (0.6, 1.4), (4.6, 1.6))),
-                         ('cinder', ((-1.2, -1.2), (1.0, -1.3), (3.0, -1.1)))):
-        for (ob, _, _), (px, py) in zip(groups.get(name, []), places):
-            ob.location = (px, py, 0)
-    show([o for o, _, _ in built.values()])
-    cam.location = (0, -14.5, 4.2)
-    kit.look_at(cam, (0, 0.6, 0.5))
-    kit.render(os.path.join(RENDERS, 'all_15m.png'), res=(1600, 720), samples=24)
-    for ob, _, _ in built.values():
-        ob.location = (0, 0, 0)
+    if not ICONS_ONLY:
+        row = [n for n in ('ventmoss', 'cinderroot', 'steamcap', 'obsidian', 'sulfur') if n in groups]
+        x = -4.6
+        for name in row:
+            for ob, _, _ in groups[name]:
+                ob.location = (x, 0, 0)
+                x += 1.02
+        for name, places in (('basalt', ((-3.6, 3.2), (-0.6, 3.4), (2.8, 3.6))), ('ashshrub', ((-2.2, 1.5), (0.6, 1.4), (4.6, 1.6))),
+                             ('cinder', ((-1.2, -1.2), (1.0, -1.3), (3.0, -1.1)))):
+            for (ob, _, _), (px, py) in zip(groups.get(name, []), places):
+                ob.location = (px, py, 0)
+        show([o for o, _, _ in built.values()])
+        cam.location = (0, -14.5, 4.2)
+        kit.look_at(cam, (0, 0.6, 0.5))
+        kit.render(os.path.join(RENDERS, 'all_15m.png'), res=(1600, 720), samples=24)
+        for ob, _, _ in built.values():
+            ob.location = (0, 0, 0)
 
     # icons: variant 0 alone, transparent, orthographic, filling 80% of the frame
     scene = bpy.context.scene
     scene.use_nodes = False
     scene.render.film_transparent = True
+    icon_glow()
     floor.hide_render = True
     for light in bpy.data.lights:
         if light.name == 'Sun':
