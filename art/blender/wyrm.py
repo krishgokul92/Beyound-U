@@ -13,7 +13,7 @@ from kit import Rx, Ry, Rz, T
 
 NAVY, NAVY_DK, STEEL, STEEL_LT = '#1D2A4C', '#151D36', '#3A5A8C', '#5F86B4'
 FROST, FROST_DK, BELLY, MEMBRANE = '#D8E6EE', '#A8C3D8', '#141A2E', '#10172B'
-ICE, ICE_LT, ICE_DK = '#86D2F0', '#C2EEFA', '#4A9CD2'
+ICE, ICE_LT, ICE_DK = '#3CCBEB', '#7FE2F5', '#1C94C6'
 CLAW, MOUTH, SHARD, SHARD_DK = '#C9DCE8', '#2A1834', '#C8F8FF', '#6FE3F4'
 
 # ---------------------------------------------------------------- body chain
@@ -159,7 +159,7 @@ def ice_crystal(b, base, direction, radius, height, sides=6, mat='gloss', colors
 
     def band(i, k):
         c0, c1, c2 = colors
-        return (c0, c1, c2)[(k + i) % 3] if i == 0 else (c2, c1, c2)[k % 3]
+        return (c0, c1, c2)[(k + i) % 3] if i == 0 else (c1, c2, c1)[k % 3]
     return b.loft(rings, colors[1], sides=sides, band=band, mat=mat, m=T(base) @ rot, **kw)
 
 
@@ -366,6 +366,12 @@ def legs(rig, pose, targets, label=''):
 PADDLE = {'L1': 0.0, 'R1': 0.5, 'L2': 0.33, 'R2': 0.83, 'L3': 0.66, 'R3': 0.16}
 
 
+FOOT_SOLE = ([Vector((dx * 1.7, ty, -ANKLE_Z)) for dx, ty in ((-0.09, -TOE + 0.05), (0.0, -TOE - 0.01), (0.09, -TOE + 0.05))]
+             + [Vector((0, HEEL + 0.01, -ANKLE_Z))]
+             + [Vector((0.15 * math.cos(a), -0.03 + 0.16 * math.sin(a), -ANKLE_Z)) for a in
+                (math.pi / 6 + k * math.pi / 3 for k in range(6))])    # claw tips, heel spur and sole ring, from the ankle
+
+
 def leg_local(p, s, tuck):
     """Rest-space ankle target for a leg carried by its segment; tuck pulls the claws in."""
     hip = REST['LR'[s < 0] + str(p)][0]
@@ -393,7 +399,9 @@ def shape_pose(rig, p, t=0.0, paddle=0.0, ground=None, splay=0.0, label=''):
             flat.z = ANKLE_Z
             tg = tg.lerp(flat, ground)
             yaw = math.atan2(-(R.to_3x3() @ Vector((0, 1, 0))).x, (R.to_3x3() @ Vector((0, 1, 0))).y)
-            foot = Rz(yaw)
+            foot = foot.to_quaternion().slerp(Rz(yaw).to_quaternion(), ground).to_matrix().to_4x4()
+            low = min((foot.to_3x3() @ c).z for c in FOOT_SOLE)
+            tg.z = max(tg.z, -low)                     # the claws come down onto the ground, never through it
         targets[n] = (tg, foot, pole)
     return legs(rig, pose, targets, label)
 
@@ -551,37 +559,278 @@ def roar_pose(rig, t):
     return shape_pose(rig, keyed(keys, time), time * 0.6, paddle=0.8, label='Roar')
 
 
-BURROW = dict(depth=-1.20, fwd=-0.70)
+# ---------------------------------------------------------------- travelling along a path (Burrow, Erupt)
+# The head tip runs along a path and every joint follows it: J0 sits LEAD behind the head tip on the
+# path, and each joint one segment length behind the one before, so each segment goes where the head went.
+
+LEAD = 1.40                                    # head tip ahead of the neck joint J0, along the head
+ZUP = Vector((0, 0, 1))
+
+
+def head_dir(hy, hr):
+    """Unit vector from J0 to the head tip for head yaw hy and rise hr (rise > 0 lifts the nose)."""
+    return Vector((math.sin(hy) * math.cos(hr), -math.cos(hy) * math.cos(hr), math.sin(hr)))
+
+
+def joints_of(p):
+    J = chain(p)
+    return J, J[0] + head_dir(*p['head'][:2]) * LEAD
+
+
+def to_params(d, ref=None):
+    """(yaw, rise) whose direction() is d, on the branch nearest ref: a segment leaning back past upright
+    keeps its yaw instead of flipping round."""
+    r = math.asin(max(-1.0, min(1.0, -d.z)))
+    y = math.atan2(-d.x, d.y) if d.x * d.x + d.y * d.y > 1e-12 else (ref[0] if ref else 0.0)
+    if ref is None:
+        return y, r
+    best = None
+    for yy, rr in ((y, r), (y + math.pi, math.pi - r), (y + math.pi, -math.pi - r)):
+        yy = ref[0] + (yy - ref[0] + math.pi) % (2 * math.pi) - math.pi
+        c = abs(yy - ref[0]) + abs(rr - ref[1])
+        if best is None or c < best[0]:
+            best = (c, yy, rr)
+    return best[1], best[2]
+
+
+def _cr(p0, p1, p2, p3, u):
+    """Centripetal Catmull-Rom between p1 and p2."""
+    t1 = max((p1 - p0).length ** 0.5, 1e-4)
+    t2 = t1 + max((p2 - p1).length ** 0.5, 1e-4)
+    t3 = t2 + max((p3 - p2).length ** 0.5, 1e-4)
+    t = t1 + (t2 - t1) * u
+    a1 = p0 * ((t1 - t) / t1) + p1 * (t / t1)
+    a2 = p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1))
+    a3 = p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2))
+    b1 = a1 * ((t2 - t) / t2) + a2 * (t / t2)
+    b2 = a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
+    return b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1))
+
+
+class Path:
+    """A smooth curve through control points, from the tail end (s = 0) to the far end of the head's run."""
+
+    def __init__(self, ctrl, n=12):
+        ctrl = [Vector(c) for c in ctrl]
+        ext = [ctrl[0] * 2 - ctrl[1]] + ctrl + [ctrl[-1] * 2 - ctrl[-2]]
+        self.p = []
+        for i in range(1, len(ext) - 2):
+            self.p += [_cr(ext[i - 1], ext[i], ext[i + 1], ext[i + 2], k / n) for k in range(n)]
+        self.p.append(ctrl[-1].copy())
+        self.s = [0.0]
+        for a, b in zip(self.p, self.p[1:]):
+            self.s.append(self.s[-1] + (b - a).length)
+        self.knots = []                            # arc length of every control point
+        k = 0
+        for c in ctrl:
+            while (self.p[k] - c).length > 1e-6:
+                k += 1
+            self.knots.append(self.s[k])
+        self.ref, prev = [], None                  # (yaw, rise) of the path, kept continuous along it
+        for k in range(len(self.p)):
+            d = self.p[max(k - 1, 0)] - self.p[min(k + 1, len(self.p) - 1)]
+            prev = to_params(d.normalized(), prev)
+            self.ref.append(prev)
+
+    def _k(self, s):
+        lo, hi = 0, len(self.s) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if self.s[mid] <= s:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
+    def at(self, s):
+        k = self._k(s)
+        u = (s - self.s[k]) / (self.s[k + 1] - self.s[k])    # outside 0..1 past the ends: straight on
+        return self.p[k].lerp(self.p[k + 1], u)
+
+    def ref_at(self, s):
+        return self.ref[min(max(self._k(s), 0), len(self.ref) - 1)]
+
+    def back(self, q, s0, length, pt):
+        """Largest s below s0 whose point pt(s) is `length` from q."""
+        k = self._k(s0)
+        hi, lo = s0, None
+        while k >= 0:
+            if (pt(self.s[k]) - q).length >= length:
+                lo = self.s[k]
+                break
+            hi = min(hi, self.s[k])
+            k -= 1
+        if lo is None:                             # off the start: carry on straight
+            lo = hi - length - 1.0
+            while (pt(lo) - q).length < length:
+                lo -= length
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if (pt(mid) - q).length >= length:
+                lo = mid
+            else:
+                hi = mid
+        return (lo + hi) / 2
+
+
+def follow(path, s_lead, lift, base):
+    """The body shape whose head tip is at s_lead and whose joints all lie on the path.
+    lift(who, s) raises the path for one joint (who = -1 for the head tip, 0..9 for J0..J9).
+    base supplies jaw, tuck and head roll."""
+    def pt(who):
+        return lambda s: path.at(s) + ZUP * lift(who, s)
+    tip = pt(-1)(s_lead)
+    J, ss = [], []
+    q, sq = tip, s_lead
+    for i in range(N + 1):
+        s = path.back(q, sq, LEAD if i == 0 else SEGL[i], pt(i))
+        q, sq = pt(i)(s), s
+        J.append(q)
+        ss.append(s)
+    hy, hr = to_params((J[0] - tip).normalized(), path.ref_at((s_lead + ss[0]) / 2))
+    segs = []
+    for i in range(1, N + 1):
+        y, r = to_params((J[i] - J[i - 1]).normalized(), path.ref_at((ss[i - 1] + ss[i]) / 2))
+        segs.append((y, r, 0.0))
+    return P(0, J[0], segs, (hy, hr, base['head'][2]), base['jaw'], base['tuck']), ss
+
+
+def ride(path, run):
+    """lift(who, s) that keeps each joint at its own resting height while it slides along the stretch
+    of path lying on the ground (run = (s0, s1, s2, s3): ramps in over s0..s1, out over s2..s3).
+    Along that stretch the path height belongs to whichever joint rests there."""
+    zs = [JZ[N - k] for k in range(N + 1)]        # resting height of J9 .. J0
+    s0, s1, s2, s3 = run
+
+    def zref(s):
+        ks = path.knots_j
+        if s <= ks[0]:
+            return zs[0]
+        for (a, za), (b, zb) in zip(zip(ks, zs), zip(ks[1:], zs[1:])):
+            if s <= b:
+                return za + (zb - za) * (s - a) / (b - a)
+        return zs[-1]
+
+    def lift(who, s):
+        w = kit.smooth((s - s0) / max(s1 - s0, 1e-6)) * (1 - kit.smooth((s - s2) / max(s3 - s2, 1e-6)))
+        return w * (JZ[max(who, 0)] - zref(s)) if w > 0 else 0.0
+    return lift
+
+
+_PATHS = {}
+
+
+def burrow_path():
+    """The Idle body line, then the head's run: up, turning to its left, over and head first into a hole
+    in the ice beside the front of the body."""
+    if 'burrow' not in _PATHS:
+        J, tip = joints_of(STANCE)
+        hole = BURROW['hole']
+        over = [tip + Vector(v) for v in ((0.12, -0.18, 0.90), (0.50, -0.30, 1.75), (1.20, -0.08, 2.15))] + \
+               [hole + Vector(v) for v in ((-0.62, -0.50, 3.45), (-0.33, -0.27, 2.45), (-0.15, -0.12, 1.45),
+                                           (-0.05, -0.04, 0.68), (0, 0, 0))]
+        down, q, d = [], hole, Vector((0.30, 0.25, -1)).normalized()
+        for k in range(9):                         # down through the ice, levelling out deep below
+            d = (d + Vector((0.06, 0.05, 0.035))).normalized()
+            q = q + d * 0.9
+            down.append(q)
+        tail = J[N] + (J[N] - J[N - 1]).normalized() * 0.9
+        path = Path([tail] + J[::-1] + [tip] + over + down)
+        path.knots_j = path.knots[1:N + 2]         # J9 .. J0
+        path.tip = path.knots[N + 2]
+        path.hole = path.knots[N + 2 + len(over)]
+        _PATHS['burrow'] = path
+    return _PATHS['burrow']
+
+
+BURROW = dict(hole=Vector((2.15, -3.05, 0.0)), sink=1.15)     # sink: how far J9 ends beyond the hole
 
 
 def burrow_pose(rig, t):
-    """Rear back, arc the front over and dive head first; the body sinks after it."""
+    """Rear up, arc the front over and dive head first into the ice; every segment follows the head
+    down the same hole."""
     time = t * BURROW_N / FPS
-    wind = mod(STANCE, rises={1: 1.35, 2: 1.35, 3: 1.05, 4: 0.52}, head=(0, 0.45, 0), jaw=0.35, tuck=0.8, dA=(0, 0.25, 0.05))
-    over = mod(STANCE, rises={1: -0.70, 2: 0.45, 3: 1.20, 4: 0.85}, yaws={1: 0, 2: 0, 3: 0, 4: 0},
-               head=(0, -1.25, 0), jaw=0.15, tuck=1.0, A=(0, 0.05, 0.42))
-    under = mod(STANCE, rises={1: -1.45, 2: -1.35, 3: -1.00, 4: -0.50}, yaws={1: 0, 2: 0, 3: 0, 4: 0},
-                head=(0, -1.50, 0), jaw=0.0, tuck=1.0, A=(0, BURROW['fwd'], BURROW['depth']))
-    keys = [(0, STANCE), (0.30, wind), (0.54, over), (BURROW_N / FPS, under)]
-    return shape_pose(rig, keyed(keys, time), time, paddle=0.6, label='Burrow')
+    path = burrow_path()
+    if 'burrow_end' not in _PATHS:              # head-tip travel that leaves J9 `sink` beyond the hole
+        lift = ride(path, (path.knots_j[0] - 1, path.knots_j[0], path.knots_j[N - 4], path.knots_j[N - 3]))
+        s_end = path.tip + path.hole + BURROW['sink'] - path.knots_j[0]
+        for _ in range(6):
+            _, ss = follow(path, s_end, lift, STANCE)
+            s_end += path.hole + BURROW['sink'] - ss[N]
+        _PATHS['burrow_end'] = (s_end, lift)
+    s_end, lift = _PATHS['burrow_end']
+    # the path places the body; these keys only give the jaw, the tucked claws and the head roll
+    wind = mod(STANCE, head=(0, 0.45, 0), jaw=0.35, tuck=0.8)
+    over = mod(STANCE, head=(0, -1.25, 0), jaw=0.15, tuck=1.0)
+    under = mod(STANCE, head=(0, -1.50, 0), jaw=0.0, tuck=1.0)
+    base = keyed([(0, STANCE), (0.30, wind), (0.54, over), (BURROW_N / FPS, under)], time)
+    u = time / (BURROW_N / FPS)
+    e = u * u * (2 - u)                          # gathers speed, still diving at the end
+    p, _ = follow(path, path.tip + (s_end - path.tip) * e, lift, base)
+    return shape_pose(rig, p, time, paddle=0.6, label='Burrow')
 
 
-ERUPT = dict(depth=-5.42)
+ERUPT = dict(hole=0.95, rise=2.0, under=0.55)   # hole: beyond J9 along the tail; rise: height of the burst arc;
+                                                # under: how far down the shaft the head tip starts
 
 
-def erupt_pose(rig, t):
-    """Starts buried, bursts straight up, arcs the front over and slams the head down,
-    then settles into the Idle stance."""
-    time = t * ERUPT_N / FPS
+def erupt_shapes():
     zero = {1: 0, 2: 0, 3: 0, 4: 0}
-    buried = mod(STANCE, rises={1: 1.50, 2: 1.50, 3: 1.50, 4: 1.45}, yaws=zero, head=(0, 1.50, 0), jaw=0.0, tuck=1.0,
-                 dA=(0, 0, ERUPT['depth'] - JZ[4]))
     tall = mod(STANCE, rises={1: 1.75, 2: 1.62, 3: 1.52, 4: 1.42}, yaws=zero, head=(0, 1.10, 0), jaw=0.45, tuck=0.9)
     peak = mod(tall, rises={1: 1.55, 2: 1.60, 3: 1.50, 4: 1.40}, head=(0, 0.60, 0), jaw=1.0)
     slam = mod(STANCE, rises={1: -0.74, 2: -0.10, 3: 0.75, 4: 1.15}, yaws=zero, head=(0, -0.95, 0), jaw=0.0, tuck=0.5,
                dA=(0, -0.20, 0))
-    keys = [(0, buried), (0.42, tall), (0.54, peak), (ERUPT_HIT / FPS, slam), (ERUPT_N / FPS, STANCE)]
-    return shape_pose(rig, keyed(keys, time), time, paddle=0.7, label='Erupt')
+    buried = mod(tall, jaw=0.0, tuck=1.0)
+    return buried, tall, peak, slam
+
+
+def erupt_path():
+    """Up out of a hole just past the tail end, along the line the tail and body will lie on, and up
+    into the reared column of the peak pose."""
+    if 'erupt' not in _PATHS:
+        _, _, peak, _ = erupt_shapes()
+        J, tip = joints_of(peak)
+        out = J[N] - J[N - 1]
+        out.z = 0
+        out.normalize()
+        hole = J[N] + out * ERUPT['hole']
+        hole.z = 0.0
+        tunnel, q = [], hole
+        for k in range(15):                        # the shaft it comes up, steepening with depth
+            a = math.radians(min(48 + 5 * k, 80))
+            q = q + (out * math.cos(a) - ZUP * math.sin(a)) * 0.8
+            tunnel.append(q)
+        path = Path(tunnel[::-1] + [hole] + J[::-1] + [tip])
+        path.hole = path.knots[len(tunnel)]
+        path.knots_j = path.knots[len(tunnel) + 1:len(tunnel) + N + 2]
+        path.tip = path.knots[-1]
+        _PATHS['erupt'] = path
+    return _PATHS['erupt']
+
+
+def erupt_pose(rig, t):
+    """Bursts up out of the ice head first, the body pouring out of the same hole after it along the
+    line it will lie on, rears up tall, arcs over and slams the head down, then settles into Idle."""
+    time = t * ERUPT_N / FPS
+    buried, tall, peak, slam = erupt_shapes()
+    t_peak = 0.54
+    if time >= t_peak:
+        keys = [(t_peak, peak), (ERUPT_HIT / FPS, slam), (ERUPT_N / FPS, STANCE)]
+        return shape_pose(rig, keyed(keys, time), time, paddle=0.7, label='Erupt')
+    path = erupt_path()
+    ks = path.knots_j
+    on_ground = ride(path, (path.hole, path.hole + 0.5, ks[N - 4], ks[N - 3]))
+    s_hole = path.hole
+    arc = ERUPT['rise'] * (1 - kit.smooth((time - 0.10) / 0.34))
+
+    def lift(who, s):
+        return on_ground(who, s) + arc * kit.smooth((s - s_hole) / 1.8)
+    u = time / t_peak
+    e = 1.2 * u + 0.6 * u * u - 0.8 * u ** 3      # bursts out fast, slows into the reared pose
+    s0 = s_hole - ERUPT['under']
+    base = keyed([(0, buried), (0.42, tall), (t_peak, peak)], time)
+    p, _ = follow(path, s0 + (path.tip - s0) * e, lift, base)
+    return shape_pose(rig, p, time, paddle=0.7, label='Erupt')
 
 
 def dead_params():

@@ -464,12 +464,19 @@ export async function createView(canvas, state, opts = {}) {
   const bossScale = missing.includes(cap(bossDefV.kind)) ? 3.2 : 1;
   bossActor.root.scale.setScalar(bossScale);
   const BOSS_CLIP = { spines: 'Roar', charge: 'Charge', slam: 'Slam', erupt: 'Burrow', spray: 'Spray', bloom: 'Bloom', whip: 'Whip', pound: 'Pound', breath: 'Breath' };
-  let bossWasUnder = false;
+  let bossWasUnder = false, bossDove = false;
+  /** Snow thrown up where the wyrm goes into or comes out of the ice. (lx, lz): the hole, in the model's own frame. */
+  function snowBurst(b, lx, lz, n) {
+    const c = Math.cos(b.yaw), sn = Math.sin(b.yaw), x = b.x + lx * c + lz * sn, z = b.z - lx * sn + lz * c, y = heightAt(seed, x, z);
+    fx.burst(x, y + 0.6, z, '#E4F3FF', n, 6); for (let i = 0; i < 8; i++) fx.puff(x + (Math.random() - 0.5) * 2, y + 0.3, z + (Math.random() - 0.5) * 2, '#E4F3FF', 0.7);
+  }
   function syncBoss(s, dt, px, pz) {
     const b = s.boss, a = bossActor;
-    a.root.visible = !!b && !b.under && (b.x - px) ** 2 + (b.z - pz) ** 2 < 200 * 200;
+    a.root.visible = !!b && (b.x - px) ** 2 + (b.z - pz) ** 2 < 200 * 200;     // under the ground its own clips (Burrow, Erupt) keep it out of sight
     if (!b) return;
-    if (bossWasUnder && !b.under) a.again('Erupt', 1);
+    if (bossWasUnder && !b.under) { a.again('Erupt', 1); snowBurst(b, -3.05, -3.61, 26); }     // it bursts out of the ice behind you
+    if (b.attack === 'erupt' && b.under && b.t > 0.7 && !bossDove) { bossDove = true; snowBurst(b, 2.15, 3.05, 16); }   // the dive goes into the ice
+    if (!b.under) bossDove = false;
     bossWasUnder = b.under;
     if (!a.root.visible) return;
     a.root.position.set(b.x, heightAt(seed, b.x, b.z), b.z); a.root.rotation.y = b.yaw;
