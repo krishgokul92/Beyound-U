@@ -1493,3 +1493,17 @@ test('a version 12 save gets the new things, and wrecks already searched count a
   assert.equal(back.player.stamina, 100); assert.deepEqual(back.codex, []);
   live(back, 30);
 });
+
+test('a warden fits its attack to your distance: keep away from the matriarch and her spines find you', () => {
+  const s = newGame(7); quiet(s); still(s);
+  const altar = sites(s.seed).find((k) => k.type === 'altar'), b = s.boss;
+  s.player.x = altar.x + 22; s.player.z = altar.z;
+  run(s, 2, {});
+  const seen = new Set();
+  for (let i = 0; i < 400 && seen.size < 2; i++) { s.player.health = 100; tick(s, 0.05, {}); for (const e of s.events) if (e.type === 'bossattack') seen.add(e.kind); s.events.length = 0; if (Math.hypot(s.player.x - b.x, s.player.z - b.z) < 14) { s.player.x = b.x + 18; s.player.z = b.z; } }
+  assert.ok(seen.has('spines'), 'at range it flings spines');
+  assert.ok(!seen.has('slam'), 'it does not slam the ground when you are far away');
+  s.player.tools.blaster = true; s.player.x = b.x + 10; s.player.z = b.z;
+  tick(s, 0.05, { fire: true });
+  assert.ok(s.events.some((e) => e.type === 'hit' && e.boss && e.amount === BLASTER.damage), 'each hit is reported for the damage numbers');
+});
