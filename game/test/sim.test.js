@@ -1769,3 +1769,86 @@ test('Life: plants regrow twice as fast and Renewal heals; Energy: turrets hit h
   tick(e, 0.05, { fire: true });
   assert.equal(c.hp, HUNTERS.stalker.hp - BLASTER.damage * 2, 'double damage while overcharged');
 });
+
+// ---- phase 8: routes, wormholes and the flight between worlds
+import { routesTo, wormholes, wormholeState, jumpsBetween, flown, FLIGHT, WORMHOLE } from '../src/sim/travel.js';
+/** A game whose landing world has a wormhole, with a finished rocket beside you and plenty to fly on. */
+const wormholeGame = () => {
+  for (let seed = 1; seed < 200; seed++) {
+    const s = newGame(seed); const w = wormholes(s.planets).find((k) => k.a === 0 || k.b === 0);
+    if (!w) continue;
+    quiet(s); still(s); noRace(s);
+    s.buildings.push({ id: 900, type: 'rocket', x: s.player.x + 3, z: s.player.z, rot: 0, doneAt: 0 });
+    s.player.inventory.fuel = 60; s.player.inventory.food = 30;
+    return { s, w, to: w.a === 0 ? w.b : w.a };
+  }
+  throw new Error('no seed with a wormhole at the landing world');
+};
+const openAt = (s, w, want) => { for (let i = 0; i < 400; i++) { if (wormholeState(s, w).open === want) return; s.time += DAY_LENGTH / 50; } throw new Error('never changed'); };
+
+test('every pair of worlds has a jump route; two wormholes join far worlds and open two days in three', () => {
+  const s = newGame(7), ws = wormholes(s.planets);
+  assert.equal(ws.length, 2);
+  const far = Math.max(...s.planets.flatMap((a) => s.planets.map((b) => Math.abs(a.orbit - b.orbit))));
+  assert.equal(Math.abs(s.planets[ws[0].a].orbit - s.planets[ws[0].b].orbit), far, 'one joins the two worlds furthest apart');
+  for (const to of [1, 2, 3]) {
+    const jump = routesTo(s, to).find((r) => r.kind === 'jump');
+    assert.equal(jump.jumps, jumpsBetween(s.planets, 0, to)); assert.equal(jump.days, jump.jumps);
+  }
+  const w = ws[0], cheap = routesTo(s, w.b, w.a).find((r) => r.kind === 'wormhole'), slow = routesTo(s, w.b, w.a).find((r) => r.kind === 'jump');
+  assert.ok(cheap.fuel < slow.fuel && cheap.days < slow.days, 'a wormhole saves fuel and time');
+  let open = 0; const t0 = s.time;
+  for (let i = 0; i < 300; i++) { s.time = t0 + i * (WORMHOLE.period * DAY_LENGTH / 300); if (wormholeState(s, w).open) open++; }
+  assert.ok(Math.abs(open / 300 - WORMHOLE.open / WORMHOLE.period) < 0.02, 'open two days in three');
+  s.time = t0; const st = wormholeState(s, w); s.time += st.change + 1;
+  assert.notEqual(wormholeState(s, w).open, st.open, 'it changes when it says it will');
+});
+
+test('a closed wormhole cannot be flown; an open one is a quarter of a day, and skipping it costs hull', () => {
+  const { s, w, to } = wormholeGame();
+  openAt(s, w, false);
+  assert.match(travelProblem(s, to, 'wormhole'), /closed/);
+  openAt(s, w, true);
+  assert.equal(travelProblem(s, to, 'wormhole'), null);
+  const t0 = s.time, fuel = s.player.inventory.fuel;
+  assert.ok(travel(s, to, 'wormhole'));
+  assert.equal(s.time - t0, WORMHOLE.days * DAY_LENGTH);
+  assert.equal(fuel - s.player.inventory.fuel, WORMHOLE.fuel);
+  const [lo, hi] = FLIGHT.skipWormhole;
+  assert.ok(s.lastFlight.skipped && s.lastFlight.lost >= 100 - hi && s.lastFlight.lost <= 100 - lo, 'an average beating in the wormhole');
+  assert.ok(!flown(s, 0, to, 'wormhole'), 'a skipped flight does not count as flown');
+});
+
+test('the flight decides the landing: lost hull hurts you and keeps the rocket in repair; salvage comes aboard; a skipped jump route is clean', () => {
+  const { s, to } = wormholeGame();
+  s.player.health = 100;
+  const carried = Object.values(s.player.inventory).reduce((a, b) => a + b, 0);
+  assert.ok(travel(s, to, 'jump', { hull: 70, salvage: 3 }));
+  assert.equal(s.lastFlight.lost, 30); assert.equal(s.lastFlight.repair, 30 * FLIGHT.repair);
+  assert.equal(s.player.health, 100 - 30 * FLIGHT.hurt);
+  const got = Object.values(s.lastFlight.got).reduce((a, b) => a + b, 0);
+  assert.ok(got >= 3 && got <= 6, 'three canisters, one or two things each');
+  assert.ok(flown(s, 0, to, 'jump') && flown(s, to, 0, 'jump'), 'a route flown once can be skipped both ways');
+  const rocket = s.buildings.find((b) => b.type === 'rocket');
+  s.player.x = rocket.x; s.player.z = rocket.z + 4;
+  assert.match(travelProblem(s, 0), /repair/);
+  assert.ok(Math.abs(buildLeft(s, rocket) - 30 * FLIGHT.repair) < 1);
+  finish(s);
+  assert.equal(travelProblem(s, 0), null, 'repaired');
+  assert.ok(Object.values(s.player.inventory).reduce((a, b) => a + b, 0) > carried - 40, 'the salvage is in the pack');
+  s.player.health = 100;
+  assert.ok(travel(s, 0, 'jump', { skipped: true }));
+  assert.equal(s.lastFlight.lost, 0); assert.deepEqual(s.lastFlight.got, {}); assert.equal(s.player.health, 100);
+  assert.ok(ready(s, s.buildings.find((b) => b.type === 'rocket')), 'a clean flight needs no repairs');
+});
+
+test('armies take the jump route: an attack lands no sooner than the jumps between the worlds', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s); holding(s);
+  const f = s.factions.find((k) => jumpsBetween(s.planets, k.home, 0) >= 2) || s.factions[0];
+  f.nextAttack = 0; s.control[f.home] = { owner: f.id, since: 0, safeUntil: 0 };
+  for (const k of s.factions) if (k !== f) k.nextAttack = 1e12;
+  run(s, 0.2, {});
+  const a = s.attacks.find((k) => k.by === f.id);
+  assert.ok(a, 'they set out');
+  assert.ok(a.arrivesAt - s.time >= jumpsBetween(s.planets, f.home, 0) * DAY_LENGTH - 1, 'the whole journey of warning');
+});

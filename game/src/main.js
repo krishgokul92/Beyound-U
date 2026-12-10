@@ -1,7 +1,9 @@
 import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare } from './sim/sim.js';
 import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
 import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder, guardsOf, LAND } from './sim/society.js';
-import { createView } from './render/view.js';
+import { createView, materials } from './render/view.js';
+import { createSpaceUi } from './ui/spaceui.js';
+import { flown, rocketHere } from './sim/travel.js';
 import { createHud } from './ui/hud.js';
 import { createInput } from './ui/input.js';
 import { createSound } from './ui/sound.js';
@@ -19,23 +21,28 @@ const save = () => { try { localStorage.setItem(SAVE_KEY, serialize(state)); } c
 const low = params.get('q') === 'low' || (params.get('q') !== 'high' && /Android|iPhone|iPad/i.test(navigator.userAgent));
 const input = createInput(canvas);
 const sound = createSound();
-/** Fly to another planet. The view is rebuilt for the new world by loading the page afresh. */
-async function fly(id) {
-  if (travelProblem(state, id) || cinematic) return false;
+/**
+ * Fly to another planet: lift off, fly the jumps or the wormhole (the player steers; what happens decides the hull and
+ * the salvage), then land. The view is rebuilt for the new world by loading the page afresh.
+ */
+async function fly(id, kind = 'jump') {
+  if (travelProblem(state, id, kind) || cinematic) return false;
   cinematic = true;
-  hud.closeCraft(); if (colony) toggleColony();
-  const from = planetNow(state), rocket = state.buildings.find((b) => b.type === 'rocket' && Math.hypot(b.x - state.player.x, b.z - state.player.z) < 8);
+  space.closeMap(); hud.closeCraft(); if (colony) toggleColony();
+  const from = planetNow(state), to = state.planets[id], route = travelCost(state, id, kind);
   sound.handle({ type: 'launch' }, state);
-  await view.launch(rocket);
-  const days = travelCost(state, id).days;
-  if (!travel(state, id)) { cinematic = false; return false; }
+  await view.launch(rocketHere(state));
+  flying = true;
+  const flight = await space.fly({ from: from.id, to: id, fromName: from.name, toName: to.name, fromKind: from.kind, toKind: to.kind, fromSeed: from.seed, toSeed: to.seed,
+    kind, jumps: route.jumps, canSkip: flown(state, from.id, id, kind), trip: state.stats.travels || 0 });
+  if (!travel(state, id, kind, flight)) { flying = false; cinematic = false; space.hide(); return false; }
   state.arrival = state.events.splice(0).filter((e) => e.type !== 'landed');      // what happened back there is told after landing
   state.justLanded = true;
   save();
-  await hud.transit(state.planets, from.id, id, days);
   location.replace(location.pathname);
   return true;
 }
+let flying = false;                              // in space: the flight has the screen, and the world below waits
 let lastDanger = '', pickingSpot = null, cinematic = false;     // cinematic: a launch or landing is playing; the player waits               // pickingSpot: waiting for a click on the ground, then calls back with it
 let colony = false;                             // looking down on the colony instead of over the astronaut's shoulder
 let selected = [];                               // guards picked in the colony view (drag a box, or click one)
@@ -76,10 +83,12 @@ function startCraft(id) {
 }
 const hud = createHud(document.getElementById('hud'), state, { use: (key) => input.queueUse(key), craft: startCraft, checkpoint: (i) => chooseCheckpoint(state, i),
   stash: (key, n) => stash(state, key, n), drive: () => toggleDrive(state), trade: (key, n) => trade(state, key, n),
+  starmap: () => space.openMap(state),
   politics: (act, id) => (act === 'travel' ? fly(id) : ({ gift, ally: proposeAlliance, war: declareEnemy, invite: inviteSettler })[act](state, id)),
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
   guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), power: (kind) => { powerNow = kind; }, waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
+const space = createSpaceUi(document.getElementById('hud'), { low, materials, sound: (type) => sound.handle({ type }, state), openFaction: (id) => hud.openFaction(id), onFly: (id, kind) => fly(id, kind) });
 input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn);
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
 
@@ -94,7 +103,8 @@ if (state.justLanded) {
   delete state.justLanded;
   cinematic = true;
   const arrival = state.arrival || []; delete state.arrival;
-  view.landing().then(() => { cinematic = false; state.events.push({ type: 'landed', planet: state.planet }, ...arrival); });
+  const flight = state.lastFlight; delete state.lastFlight;
+  view.landing().then(() => { cinematic = false; state.events.push({ type: 'landed', planet: state.planet, flight }, ...arrival); });
   setTimeout(() => sound.handle({ type: 'launch', landing: true }, state), 300);
 }
 document.getElementById('loading').classList.add('done');
@@ -109,6 +119,11 @@ function react(ev) {
 }
 function frame(dt) {
   if (intro) { input.read(); view.render(); return; }
+  if (flying) { input.read(); return; }
+  if (space.mapOpen) {                             // the star map has the screen; the world waits
+    for (const code of input.read().pressed) if (code === 'Escape' || code === 'KeyJ') space.closeMap();
+    space.update(state, dt); return;
+  }
   const inp = input.read();
   document.body.classList.toggle('cine', cinematic);
   if (cinematic) { inp.x = inp.y = 0; inp.harvest = inp.fire = false; inp.use = []; inp.pressed = []; }
@@ -118,6 +133,7 @@ function frame(dt) {
   for (const code of inp.pressed) {
     if (code === 'KeyC') { placing = null; hud.toggleCraft(); }
     else if (code === 'KeyM') hud.toggleMap();
+    else if (code === 'KeyJ' && !colony) { hud.closeMap(); hud.closeCraft(); space.openMap(state); }
     else if (code === 'KeyH') hud.toggleHelp();
     else if (['Digit5', 'Digit6', 'Digit7', 'Digit8'].includes(code)) powerNow = ['ember', 'frost', 'verdant', 'ash'][Number(code.slice(5)) - 5];   // the powers' abilities
     else if (code === 'KeyB') hud.toggleHome();
@@ -201,6 +217,7 @@ window.__game = {
   drive: () => toggleDrive(state), stash: (k, n) => stash(state, k, n),
   craft: startCraft, get placing() { return placing; },
   get state() { return state; }, view, save, fps: () => fps,
+  space, frame: (dt) => frame(dt), fly: (id, kind) => fly(id, kind),
   step(seconds, inp = {}, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) { tick(state, dt, inp); for (const ev of state.events) react(ev); state.events.length = 0; view.update(state, dt, null); } frame(0.0001); },
   setPhase(p) { state.time = (Math.floor(state.time / 720) + p) * 720; frame(0.0001); },
   teleport(x, z) { state.player.x = x; state.player.z = z; frame(0.0001); },

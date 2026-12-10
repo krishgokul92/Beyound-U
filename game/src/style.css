@@ -394,17 +394,6 @@ body.touch-on #helpbtn { left: calc(50% - 46px); }
 .colonypanel .hungry { font-style: normal; color: var(--red); font-size: 11px; }
 
 /* ---- the journey between planets ---- */
-.transit { position: absolute; inset: 0; background: #05070d; display: grid; place-content: center; justify-items: center; gap: 6px; opacity: 0; transition: opacity .6s; z-index: 20; }
-.transit.on { opacity: 1; }
-.transit .sys { position: relative; width: 480px; height: 220px; }
-.transit .sys > * { position: absolute; left: 50%; top: 50%; }
-.transit .sun { width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: #ffd27a; box-shadow: 0 0 30px 8px rgba(255, 190, 90, .55); }
-.transit .sys b { border: 1px solid rgba(255, 255, 255, .14); border-radius: 50%; transform: translate(-50%, -50%); }
-.transit .sys u { width: 18px; height: 18px; border-radius: 50%; transform: translate(-50%, -50%); }
-.transit .sys u span { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--dim); text-decoration: none; white-space: nowrap; }
-.transit .ship { width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: #3bf3fa; box-shadow: 0 0 12px 3px rgba(59, 243, 250, .8); transition: margin 2.6s ease-in-out; }
-.transit h2 { margin: 18px 0 0; font-size: 22px; color: var(--amber); letter-spacing: 1px; }
-.transit p { margin: 0; color: var(--dim); }
 
 body.cine .guide, body.cine .tcard, body.cine .hotbar, body.cine .round, body.cine .bottomleft, body.cine .toasts { display: none !important; }
 
@@ -617,11 +606,96 @@ body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 @media (max-height: 520px) { .powers { bottom: 58px; } .siegebar { bottom: 64px; } .haspowers .siegebar { bottom: 104px; } }
 
 /* ---- the opening cards ---- */
-.intro { position: fixed; inset: 0; display: none; place-content: center; justify-items: center; background: radial-gradient(ellipse at center, #141a2a 0%, #05060b 70%); z-index: 90; pointer-events: auto; text-align: center; padding: 30px; }
-.intro.open { display: grid; }
-.intro .card { max-width: 620px; opacity: 0; }
-.intro .card.show { animation: introcard 4.2s ease both; }
+.opening { position: fixed; inset: 0; display: none; place-content: center; justify-items: center; background: radial-gradient(ellipse at center, #141a2a 0%, #05060b 70%); z-index: 90; pointer-events: auto; text-align: center; padding: 30px; }
+.opening.open { display: grid; }
+.opening .card { max-width: 620px; opacity: 0; }
+.opening .card.show { animation: introcard 4.2s ease both; }
 @keyframes introcard { 0% { opacity: 0; transform: translateY(8px); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-.intro h2 { margin: 0 0 12px; font-size: 32px; letter-spacing: 4px; color: #ffd8a8; text-transform: uppercase; font-weight: 600; }
-.intro p { margin: 0; font-size: 19px; line-height: 1.55; color: #d9d2c6; font-family: Georgia, serif; }
-.intro em { position: absolute; bottom: 24px; left: 0; right: 0; color: var(--dim); font-style: normal; font-size: 13px; }
+.opening h2 { margin: 0 0 12px; font-size: 32px; letter-spacing: 4px; color: #ffd8a8; text-transform: uppercase; font-weight: 600; }
+.opening p { margin: 0; font-size: 19px; line-height: 1.55; color: #d9d2c6; font-family: Georgia, serif; }
+.opening em { position: absolute; bottom: 24px; left: 0; right: 0; color: var(--dim); font-style: normal; font-size: 13px; }
+
+/* ---- space: the star map and the flight, on their own canvas over the game ---- */
+.space { position: absolute; inset: 0; z-index: 95; display: none; background: #03040a; pointer-events: auto; }
+.space.on { display: block; }
+.space > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.space .smlabels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.space .smveil { position: absolute; inset: 0; background: #03040a; opacity: 0; transition: opacity .25s; pointer-events: none; }
+.space .smveil.on { opacity: 1; transition: none; }
+.space .smui, .space .flightui { display: none; }
+.space.map .smui, .space.fly .flightui { display: block; }
+.space.fly .smlabels, .space.fly .smveil { display: none; }
+.smtag { position: absolute; left: 0; top: 0; margin: -10px 0 0 0; transform-origin: 0 0; font-size: 13px; font-weight: 600; color: #f1e9dc; text-shadow: 0 1px 3px #000, 0 0 8px #000; white-space: nowrap; translate: -50% -100%; text-align: center; line-height: 1.15; }
+.smtag small { display: block; font-size: 11px; font-weight: 500; color: var(--dim); }
+.smtag.home, .smtag.here { color: #3bf3fa; }
+.smtag.sol { color: #ffd27a; }
+.smtag.far { color: rgba(241, 233, 220, .55); font-size: 11px; }
+.smtag.picked { color: #ffb53a; font-size: 15px; }
+.smtag.course { color: rgba(255, 181, 58, .75); font-size: 11px; font-weight: 500; font-style: italic; }
+.smtag.wh { color: #c79bff; font-size: 12px; }
+.smtag.wh.shut { color: rgba(199, 155, 255, .5); }
+.smtag.army { font-size: 11px; }
+.smtag.route { color: #ffd27a; font-size: 12px; }
+.smui .crumbs { position: absolute; top: 14px; left: 16px; display: flex; align-items: center; gap: 4px; background: var(--panel); border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; padding: 4px; }
+.smui .crumbs button { background: none; border: 0; color: var(--dim); font: inherit; font-size: 14px; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
+.smui .crumbs button:hover { color: #f1e9dc; background: rgba(255, 255, 255, .08); }
+.smui .crumbs button.on { color: #f1e9dc; font-weight: 600; }
+.smui .crumbs i { color: var(--dim); font-style: normal; }
+.smui > .x { position: absolute; top: 14px; right: 16px; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .22); background: var(--panel); color: #f1e9dc; font-size: 22px; cursor: pointer; }
+.smui .card { position: absolute; right: 16px; top: 66px; width: 340px; max-height: calc(100% - 110px); overflow-y: auto; background: var(--panel); border: 1px solid rgba(255, 255, 255, .16); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; }
+.smui .card h4 { margin: 0; font-size: 18px; }
+.smui .card h4 span { color: var(--dim); font-weight: 500; }
+.smui .card small { color: var(--dim); line-height: 1.45; }
+.smui .card .need { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.smui .card .need img { width: 22px; height: 22px; }
+.smui .card .need span { flex: 1; }
+.smui .card .need.have b { color: var(--green); }
+.smui .card .need.short b { color: #ff8a7a; }
+.smui .card .route { border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; padding: 10px; display: grid; gap: 6px; }
+.smui .card .route.wormhole { border-color: rgba(199, 155, 255, .45); background: rgba(140, 80, 255, .07); }
+.smui .card .route header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.smui .card .route header em { font-style: normal; color: var(--dim); font-size: 12px; text-align: right; }
+.smui .card .route.wormhole header b { color: #c79bff; }
+.smui .card button.go { background: var(--amber); color: #1a1d24; border: 0; border-radius: 8px; padding: 9px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+.smui .card .route.wormhole button.go { background: #b46bff; color: #fff; }
+.smui .card button.go:disabled { background: rgba(255, 255, 255, .1); color: var(--dim); cursor: default; font-weight: 500; }
+.smui .card .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.smui .card .acts button { flex: 1; background: rgba(255, 255, 255, .08); color: #f1e9dc; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; }
+.smui .card .acts button.assault { border-color: rgba(255, 90, 106, .6); color: #ff8a7a; }
+.smui .card .acts button.assault.armed { background: #ff5a6a; color: #fff; }
+.smui .card .acts .note { color: #3bf3fa; font-size: 13px; }
+.smui .card .worlds { display: grid; gap: 4px; }
+.smui .card .worlds button { display: grid; grid-template-columns: 16px 1fr; column-gap: 9px; align-items: center; text-align: left; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; padding: 7px 10px; color: #f1e9dc; font: inherit; cursor: pointer; }
+.smui .card .worlds button:hover { border-color: #ffb53a; }
+.smui .card .worlds i { width: 14px; height: 14px; border-radius: 50%; grid-row: span 2; }
+.smui .card .worlds em { font-style: normal; font-size: 12px; }
+.smui .smhint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); color: var(--dim); font-size: 12px; background: rgba(0, 0, 0, .35); padding: 4px 12px; border-radius: 8px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .smui .card { left: 10px; right: 10px; width: auto; top: auto; bottom: 10px; max-height: 46%; }
+  .smui .smhint { display: none; }
+}
+/* the flight */
+.flightui { position: absolute; inset: 0; pointer-events: none; }
+.flightui .ftop { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); text-align: center; display: grid; gap: 4px; min-width: 300px; }
+.flightui .ftop b { font-size: 20px; color: #f1e9dc; text-shadow: 0 1px 4px #000; }
+.flightui .ftop b span { color: var(--amber); }
+.flightui .ftop em { font-style: normal; color: #9fe9ff; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; text-shadow: 0 1px 3px #000; }
+.flightui .fbar { height: 4px; background: rgba(255, 255, 255, .15); border-radius: 3px; overflow: hidden; }
+.flightui .fbar i { display: block; height: 100%; width: 0; background: var(--amber); }
+.flightui .fhull { position: absolute; left: 18px; bottom: 20px; display: flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.flightui .fhull div { width: 160px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.flightui .fhull i { display: block; height: 100%; width: 100%; background: var(--green); transition: width .25s; }
+.flightui .fsalv { position: absolute; left: 18px; bottom: 66px; display: flex; align-items: center; gap: 6px; background: var(--panel); border-radius: 10px; padding: 6px 12px; font-size: 14px; }
+.flightui .fsalv img { width: 22px; height: 22px; }
+.flightui .fsalv b { color: #3bf3fa; font-size: 17px; }
+.flightui .fsalv span { color: var(--dim); }
+.flightui .fhint { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); color: var(--dim); font-size: 13px; background: rgba(0, 0, 0, .4); padding: 5px 12px; border-radius: 8px; white-space: nowrap; }
+.flightui .fskip { position: absolute; right: 18px; bottom: 18px; pointer-events: auto; background: var(--panel); color: #f1e9dc; border: 1px solid rgba(255, 255, 255, .25); border-radius: 10px; padding: 9px 14px; font: inherit; cursor: pointer; }
+.flightui .fskip kbd { background: rgba(255, 255, 255, .15); border-radius: 4px; padding: 0 5px; margin-left: 6px; font: inherit; font-size: 12px; }
+.flightui .fnoskip { position: absolute; right: 18px; bottom: 24px; color: var(--dim); font-size: 12px; }
+.flightui .fflash, .flightui .ffade { position: absolute; inset: 0; opacity: 0; }
+.flightui .ffade { background: #000; }
+@media (max-width: 760px) { .flightui .fhint { white-space: normal; text-align: center; width: 80%; } .flightui .fhull div { width: 90px; } }
+
+/* the banner reads over the name tags in the world and the guide */
+.banner { z-index: 30; }

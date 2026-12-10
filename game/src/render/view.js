@@ -26,7 +26,7 @@ const SITE_MODELS = ['wreck_0', 'wreck_1', 'crate', 'ruin_0', 'ruin_1', 'outpost
 // Where the astronaut's feet-origin goes, in the rover's own space, so the seated pose lands on the seat.
 const SEAT = [0, 0.22, -0.20];
 
-function materials(side) {
+export function materials(side) {
   const base = { vertexColors: true, flatShading: true, metalness: 0, side };
   const glow = (hex, k) => new THREE.MeshStandardMaterial({ ...base, roughness: 0.4, emissive: C(hex), emissiveIntensity: k });
   return {

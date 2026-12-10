@@ -112,14 +112,14 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
-    <div class="intro"><div class="card"><h2></h2><p></p></div><em>Click or press any key to skip</em></div>
+    <div class="opening"><div class="card"><h2></h2><p></p></div><em>Click or press any key to skip</em></div>
     <div class="powers"></div>
     <div class="resbar"></div><div class="buildbar"></div>
     <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
     <div class="factionpanel"><header><span class="emb"></span><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
     <div class="selbox"></div><div class="selchip"></div>
     <div class="rotate"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h7a2 2 0 0 1 2 2v6h-2V4H7v16h4v2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm6 12h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zm0 2v4h7v-4zM17 4a5 5 0 0 1 5 5h-2l3 3 3-3h-2a7 7 0 0 0-7-7z"/></svg><b>Turn your phone sideways</b><span>Beyound-U is played in landscape.</span></div>
-    <div class="regionmap"><header><img src="./icons/map.png" alt=""><span class="title"></span><button class="x">×</button></header><div class="rmbody"><div class="rmwrap"><canvas width="720" height="720"></canvas><div class="scale"><i></i><span></span></div><div class="rmhint">Click to set a marker · wheel to zoom · drag to move</div></div><div class="side"><div class="filters"></div><div class="stats"></div><button class="centre">Centre on me</button></div></div></div>
+    <div class="regionmap"><header><img src="./icons/map.png" alt=""><span class="title"></span><button class="x">×</button></header><div class="rmbody"><div class="rmwrap"><canvas width="720" height="720"></canvas><div class="scale"><i></i><span></span></div><div class="rmhint">Click to set a marker · wheel to zoom · drag to move</div></div><div class="side"><div class="filters"></div><div class="stats"></div><button class="centre">Centre on me</button><button class="centre starbtn">Star map (J)</button></div></div></div>
     <div class="touch mini" id="t-fire"><img src="./icons/blaster.png" alt=""><span>Fire</span></div>`;
   const q = (s) => root.querySelector(s);
   const vitals = Object.fromEntries([...root.querySelectorAll('.gauge')].map((el) => [el.dataset.k, el]));
@@ -148,6 +148,7 @@ export function createHud(root, state, on) {
   const toggleMap = () => setMap(!rm.open);
   q('.regionmap .x').addEventListener('pointerdown', () => setMap(false));
   q('.regionmap .centre').addEventListener('pointerdown', () => { rm.cx = state.player.x; rm.cz = state.player.z; });
+  q('.regionmap .starbtn').addEventListener('pointerdown', () => { setMap(false); on.starmap(); });   // on a phone there is no J key
   const rmScale = () => rmCanvas.width / (REGION_HALF * 2) * rm.zoom;                 // canvas pixels per metre
   const rmToWorld = (e) => { const r = rmCanvas.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * rmCanvas.width, py = (e.clientY - r.top) / r.height * rmCanvas.height, k = rmScale(); return { x: rm.cx + (px - rmCanvas.width / 2) / k, z: rm.cz + (py - rmCanvas.height / 2) / k }; };
   rmCanvas.addEventListener('pointerdown', (e) => { rm.drag = { x: e.clientX, y: e.clientY, cx: rm.cx, cz: rm.cz }; rm.moved = false; try { rmCanvas.setPointerCapture(e.pointerId); } catch { /* fine without */ } });
@@ -224,66 +225,32 @@ export function createHud(root, state, on) {
     const usable = options.filter(([k, v, below]) => held(s, k) > 0 && v < below).sort((a, b) => a[1] - b[1]);
     return usable.length ? usable[0][0] : null;
   }
+  /** What a flight did, in a line for the landing banner. */
+  const flightNote = (f) => {
+    if (!f) return '';
+    const got = Object.entries(f.got || {}).map(([k, n]) => `+${n} ${ITEMS[k] ? ITEMS[k].name.toLowerCase() : k}`).join(', ');
+    const hull = f.lost ? ` The ${f.route === 'wormhole' ? 'wormhole' : 'flight'} cost ${f.lost}% of the hull${f.repair ? `: rocket repairs take ${Math.ceil(f.repair / 60)} min` : ''}.` : f.skipped ? '' : ' Not a scratch on the hull.';
+    return `<br>${hull}${got ? ` Salvage: ${got}.` : ''}`;
+  };
   // ---- talking to a colony or the trader
   const talkEl = q('.talk'), talkBody = q('.talk .body'), tagsEl = q('.tags'), purse = q('#purse span');
   let talkOpen = false, talkKey = '';
-  const setTalk = (open) => { talkOpen = open; talkEl.classList.toggle('open', open); talkKey = ''; if (open) setCraft(false); };
+  const setTalk = (open) => { if (open && talkTarget(state)?.kind === 'rocket') { on.starmap(); open = false; }       // the rocket's screen is the star map
+    talkOpen = open; talkEl.classList.toggle('open', open); talkKey = ''; if (open) setCraft(false); };
   q('.talk .x').addEventListener('pointerdown', () => setTalk(false));
   q('#t-talk').addEventListener('pointerdown', () => setTalk(!talkOpen));
   talkBody.addEventListener('pointerdown', (e) => {
     const tf = e.target.closest('[data-talkf]'); if (tf) { openFaction(Number(tf.dataset.talkf)); return; }
-    const planet = e.target.closest('[data-planet]'); if (planet) { starSel = Number(planet.dataset.planet); talkKey = ''; return; }   // pick a destination on the star chart
-    const assault = e.target.closest('[data-assault]');                       // declaring war asks twice
-    if (assault) { const id = Number(assault.dataset.assault); if (assaultArm === id) { declareAssault(state, id); assaultArm = null; } else assaultArm = id; talkKey = ''; return; }
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.trade) on.trade(b.dataset.trade, Number(b.dataset.n)); else if (b.dataset.act) on.politics(b.dataset.act, Number(b.dataset.id));
     talkKey = '';
   });
   const STATUS = { neutral: ['Neutral', '#f1e9dc'], ally: ['Ally', '#3fe08a'], enemy: ['Enemy', '#ff5a6a'], vassal: ['Vassal: answers to you', '#3bf3fa'] };
-  // ---- the star chart at your rocket: the system's worlds on their orbits, a route to the one you pick, and what the trip needs
-  let starSel = null, assaultArm = null;
-  function starChart(s) {
-    const p = s.player, cur = s.planets[s.planet], others = s.planets.filter((pl) => pl.id !== s.planet);
-    if (starSel === null || starSel === s.planet || !s.planets[starSel]) starSel = (others.find((pl) => !s.story.fragments.includes(pl.kind)) || others[0]).id;
-    const sel = s.planets[starSel], CX = 210, CY = 108;
-    const orbitR = (pl) => 44 + pl.orbit * 27, pos = (pl) => { const r = orbitR(pl), a = pl.id * 2.3 + 0.9; return [CX + Math.cos(a) * r * 1.5, CY + Math.sin(a) * r * 0.68]; };
-    const ball = (pl, R) => {                                   // a low-poly world: eight sides, a lit facet and a shadowed one, in that world's own ground colours
-      const P = PALETTES[pl.kind], pt = (i, r = R) => { const a = i * Math.PI / 4 + 0.3; return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`; };
-      return `<polygon points="${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => pt(i)).join(' ')}" fill="${P.ground}"/><polygon points="${pt(4)} ${pt(5)} ${pt(6)} 0,0" fill="${P.groundLt}"/><polygon points="${pt(0)} ${pt(1)} ${pt(2)} 0,0" fill="${P.mtnDk}" opacity=".85"/><polygon points="${pt(6)} ${pt(7)} ${pt(0)} 0,0" fill="${P.groundDk}" opacity=".7"/>`;
-    };
-    const [x0, y0] = pos(cur), [x1, y1] = pos(sel), mx = (x0 + x1) / 2 + (y1 - y0) * 0.25, my = (y0 + y1) / 2 - (x1 - x0) * 0.25;
-    let svg = `<svg class="chart" viewBox="0 0 420 216">`;
-    for (const r of [...new Set(s.planets.map(orbitR))]) svg += `<ellipse cx="${CX}" cy="${CY}" rx="${r * 1.5}" ry="${r * 0.68}" fill="none" stroke="rgba(241,233,220,.14)" stroke-dasharray="2 5"/>`;
-    svg += `<circle cx="${CX}" cy="${CY}" r="16" fill="#ffb53a" opacity=".25"/><polygon points="${[...Array(10)].map((_, i) => { const a = i * Math.PI / 5, r = i % 2 ? 5 : 11; return `${(CX + Math.sin(a) * r).toFixed(1)},${(CY - Math.cos(a) * r).toFixed(1)}`; }).join(' ')}" fill="#ffd166"/>`;
-    svg += `<path class="route" d="M${x0},${y0} Q${mx},${my} ${x1},${y1}" fill="none" stroke="#ffb53a" stroke-width="2.5" stroke-dasharray="4 6"/>`;
-    for (const at of s.attacks.filter((k) => k.state !== 'done')) {                  // attacks on their way, in the attacker's colour
-      const fid = at.by === 'you' ? at.faction : at.by, from = at.by === 'you' ? cur : s.planets[s.factions[fid].home], [ax, ay] = pos(from), [bx, by] = pos(s.planets[at.target]);
-      svg += `<path class="route" d="M${ax},${ay} L${bx},${by}" fill="none" stroke="${at.by === 'you' ? '#3bf3fa' : FACTIONS[fid].color}" stroke-width="2" stroke-dasharray="3 4" opacity=".9"/><text class="eta" x="${(ax + bx) / 2}" y="${(ay + by) / 2 - 4}" text-anchor="middle" fill="${FACTIONS[fid].color}">${clockOf(at.arrivesAt - s.time)}</text>`;
-    }
-    for (const pl of s.planets) {
-      const [x, y] = pos(pl), R = pl.id === s.planet ? 15 : 13, shard = s.story.fragments.includes(pl.kind), here = pl.id === s.planet, picked = pl.id === starSel;
-      const own = ownerOf(s, pl.id), ownColor = own === 'you' ? '#3bf3fa' : typeof own === 'number' ? FACTIONS[own].color : null;
-      svg += `<g data-planet="${pl.id}" class="pl${picked ? ' picked' : ''}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">${ownColor ? `<circle r="${R + 3}" fill="none" stroke="${ownColor}" stroke-width="3" opacity=".9"/>` : ''}${picked || here ? `<circle r="${R + 8}" fill="none" stroke="${here ? '#3bf3fa' : '#ffb53a'}" stroke-width="2"${here ? ' class="pulse"' : ''}/>` : ''}${ball(pl, R)}
-        ${shard ? `<polygon points="${R - 2},${-R - 6} ${R + 3},${-R - 1} ${R - 2},${-R + 4} ${R - 7},${-R - 1}" fill="#3bf3fa"/>` : ''}<text y="${R + 16}" text-anchor="middle">${pl.name}</text>${here ? `<text class="here" y="${-R - 10}" text-anchor="middle">You are here</text>` : ''}</g>`;
-    }
-    svg += '</svg>';
-    const cost = travelCost(s, sel.id), why = travelProblem(s, sel.id), seen = (s.stats.seen || [0]).includes(sel.id), boss = BOSSES[sel.kind], shard = s.story.fragments.includes(sel.kind);
-    const row = (icon, label, have, need) => `<div class="need ${have >= need ? 'have' : 'short'}"><img src="./icons/${icon}.png" alt=""><span>${label}</span><b>${have} / ${need}</b></div>`;
-    return `${svg}<div class="route-card"><h4>${cur.name} <span>→</span> ${sel.name}</h4><small>${KINDS[sel.kind].label}${seen ? ' · visited' : ''}. ${KINDS[sel.kind].text}</small>
-      ${row('fuel', 'Fuel cells', p.inventory.fuel, cost.fuel)}${row('food', 'Food', held(s, 'food'), cost.food)}<div class="need"><img src="./icons/rocket.png" alt=""><span>Journey</span><b>${cost.days} day${cost.days > 1 ? 's' : ''}</b></div>
-      ${(() => { const own = ownerOf(s, sel.id), assault = s.attacks.find((k) => k.by === 'you' && k.target === sel.id && k.state !== 'done');
-        if (own === 'you') return `<div class="need have"><img src="./icons/shield.png" alt=""><span>Held by you</span><b>defence ${planetDefence(s, sel.id)}${planetShielded(s, sel.id) ? ' · shield up' : ''}</b></div>`;
-        if (typeof own === 'number') return `<div class="need short"><img src="./icons/war.png" alt=""><span>Held by ${FACTIONS[own].name}</span><b>strength ${Math.round(s.factions[own].strength)}</b></div><button class="talkf" data-talkf="${own}">Talk to ${FACTIONS[own].name}</button>`
-          + (assault ? `<div class="need"><span>Your assault</span><b>${s.time < assault.arrivesAt ? `opens in ${clockOf(assault.arrivesAt - s.time)}` : 'is open'}</b></div>` : `<button class="assault${assaultArm === sel.id ? ' armed' : ''}" data-assault="${sel.id}">${assaultArm === sel.id ? `Confirm: go to war with ${FACTIONS[own].name}` : 'Declare an assault'}</button>`);
-        return `<div class="need"><img src="./icons/war.png" alt=""><span>${boss.name}</span><b>${shard ? 'shard taken' : 'unclaimed: shard waiting'}</b></div>`; })()}
-      <button class="go" data-act="travel" data-id="${sel.id}" ${why ? 'disabled' : ''}>${why ? why : `Travel to ${sel.name}`}</button></div>`;
-  }
   function drawTalk(s) {
     const t = talkTarget(s), p = s.player;
     if (!t) return setTalk(false);
-    q('.talk').classList.toggle('wide', t.kind === 'rocket');
     const col = t.kind === 'colony' ? s.colonies[t.id] : null;
-    const key = t.kind + (t.id ?? '') + starSel + assaultArm + JSON.stringify(s.control) + s.attacks.map((k) => k.state + Math.floor((k.arrivesAt - s.time) / 10)).join() + s.story.fragments.length + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
+    const key = t.kind + (t.id ?? '') + JSON.stringify(s.control) + s.attacks.map((k) => k.state + Math.floor((k.arrivesAt - s.time) / 10)).join() + s.story.fragments.length + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
     if (key === talkKey) return;
     talkKey = key;
     q('.talk .who').textContent = t.name;
@@ -300,8 +267,7 @@ export function createHud(root, state, on) {
       const ties = s.colonies.filter((k) => k !== col && !k.raider).map((k) => { const v = s.relations[col.id][k.id]; return v <= FEUD ? `<b style="color:#ff5a6a">at war with ${k.name}</b>` : v >= PACT ? `<b style="color:#3fe08a">in a pact with ${k.name}</b>` : `${v < -15 ? 'wary of' : v > 15 ? 'friendly with' : 'indifferent to'} ${k.name}`; });
       html += `<small>They are ${ties.join(', ')}.</small>`;
     }
-    if (t.kind === 'rocket') html += starChart(s) + `<small>Pick a world on the chart. Your rocket and what you carry go with you; what you built stays and waits.</small>`;
-    else if (t.kind === 'settler') html += `<small>${t.name} is looking for a home. A settler lives at your shelter, gathers by day and puts what they find in your storage. Each finished shelter houses two. If you do not take them in, they will join another colony.</small>
+    if (t.kind === 'settler') html += `<small>${t.name} is looking for a home. A settler lives at your shelter, gathers by day and puts what they find in your storage. Each finished shelter houses two. If you do not take them in, they will join another colony.</small>
         <div class="acts"><button data-act="invite" data-id="0" ${roomForSettler(s) ? '' : 'disabled'}>${roomForSettler(s) ? 'Invite to your colony' : 'Needs a finished shelter with room'}</button></div>`;
     else if (col && col.status === 'enemy') html += '<small>They will not trade with an enemy. Gifts can mend it.</small>';
     else html += [...forSale(s), ...Object.keys(ITEMS).filter((k) => tradable(k) && !forSale(s).includes(k) && p.inventory[k] > 0)].map((k) => { const local = forSale(s).includes(k), buy = priceFor(s, t, k, 'buy'), sell = priceFor(s, t, k, 'sell');
@@ -337,7 +303,7 @@ export function createHud(root, state, on) {
     for (const b of s.rover ? [...s.buildings, s.rover] : s.buildings) {            // what is still being built, and how long is left
       if (ready(s, b)) continue;
       const left = buildLeft(s, b), at = view.project(b.x, view.groundAt(b.x, b.z) + (b.type === 'shelter' ? 4.2 : 2.4), b.z);
-      if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:#3bf3fa"><span>Building ${b.type ? BUILDINGS[b.type].name : 'Rover'} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</span></div>`;
+      if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:#3bf3fa"><span>${b.repair ? 'Repairing' : 'Building'} ${b.type ? BUILDINGS[b.type].name : 'Rover'} · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</span></div>`;
     }
     if (html !== tagsEl.innerHTML) tagsEl.innerHTML = html;
   }
@@ -680,7 +646,7 @@ export function createHud(root, state, on) {
     ['The Halcyon', 'Ours found four worlds round one small sun, and on every world an altar older than us.'],
     ['Something went wrong', 'The Halcyon broke apart in orbit. Your pod is going down.'],
   ];
-  const introEl = q('.intro');
+  const introEl = q('.opening');
   function playIntro(done) {
     let i = -1, timer = 0, over = false;
     const finish = () => { if (over) return; over = true; clearTimeout(timer); introEl.classList.remove('open'); removeEventListener('keydown', finish); introEl.removeEventListener('pointerdown', finish); done(); };
@@ -725,7 +691,7 @@ export function createHud(root, state, on) {
     }
     else if (ev.type === 'training') toast(`Guard training started (${GUARD.time / 60} min)`, 'shield');
     else if (ev.type === 'conquered') showBanner('Colony taken<small>It now pays you tribute, and its land and shelters are yours to use.</small>', 6, 'gold');
-    else if (ev.type === 'landed') showBanner(`Landed on ${planetNow(state).name}<small>${KINDS[planetNow(state).kind].label}. ${KINDS[planetNow(state).kind].text}</small>`, 8, 'gold');
+    else if (ev.type === 'landed') showBanner(`Landed on ${planetNow(state).name}<small>${KINDS[planetNow(state).kind].label}. ${KINDS[planetNow(state).kind].text}${flightNote(ev.flight)}</small>`, ev.flight && !ev.flight.skipped ? 10 : 8, 'gold');
     else if (ev.type === 'shield') toast('Shield raised over your colony', 'shield');
     else if (ev.type === 'scan') { lastScan = ev; toast(ev.found.length ? `Scanner: ${ev.found.length} place${ev.found.length > 1 ? 's' : ''} found within ${ev.range} m` : 'Scanner: nothing new nearby', 'scanner'); }
     else if (ev.type === 'found') toast(`Discovered: ${SITE_TYPES[ev.kind].name}`, 'map');
@@ -750,12 +716,12 @@ export function createHud(root, state, on) {
     else if (ev.type === 'ending') showStory(ev.what === 'engine' ? 'engine' : 'choose');
     else if (ev.type === 'ended') showStory(ev.choice);
     else if (ev.type === 'claimed') { const P = POWERS[state.planets[ev.planet].kind]; showBanner(`${state.planets[ev.planet].name} is yours: the power of ${P.name}<small>${P.passive} Press ${P.key}: ${P.ability}. ${P.text} It is yours while you hold this world: protected for an hour of play, then rival factions may come for it.</small>`, 10, 'gold'); }
-    else if (ev.type === 'factionclaim') showBanner(`${ev.name} took ${ev.world}<small>They beat its warden and hold its shard. You can take it from them: declare an assault from your rocket's star chart.</small>`, 8, 'red');
+    else if (ev.type === 'factionclaim') showBanner(`${ev.name} took ${ev.world}<small>They beat its warden and hold its shard. You can take it from them: declare an assault from the star map (J).</small>`, 8, 'red');
     else if (ev.type === 'attackannounced') showBanner(`${ev.name} are coming for ${ev.planet}<small>They land in ${clockOf(ev.arrivesAt - state.time)} with a strength of ${ev.strength}. Prepare the altar: turrets, walls, guards, or your shield.</small>`, 8, 'red');
     else if (ev.type === 'attackwaiting') showBanner(`${ev.name} wait in orbit over ${ev.planet}<small>They arrived while you were away. Nothing is taken while you are gone: they land in ${clockOf(ev.arrivesAt - state.time)}.</small>`, 8, 'red');
     else if (ev.type === 'siegestart') showBanner(`${ev.name} have landed<small>They are marching on the altar. Stand by it: while you or your guards are near, they cannot take it.</small>`, 6, 'red');
     else if (ev.type === 'repelled') showBanner(`${ev.planet} held<small>${ev.how === 'shield' ? 'Your shield turned them away.' : ev.how === 'defence' ? 'Your defences there drove them off.' : ev.how === 'gaveup' ? 'They could not take the altar and gave up.' : `You drove ${ev.name} off.`}</small>`, 6, 'gold');
-    else if (ev.type === 'planetlost') showBanner(`${ev.name} took ${state.planets[ev.planet].name}<small>Its shard is theirs, the power of ${POWERS[state.planets[ev.planet].kind].name} is lost to you, and what you built there has stopped working. Take it back: declare an assault from your rocket's star chart.</small>`, 9, 'red');
+    else if (ev.type === 'planetlost') showBanner(`${ev.name} took ${state.planets[ev.planet].name}<small>Its shard is theirs, the power of ${POWERS[state.planets[ev.planet].kind].name} is lost to you, and what you built there has stopped working. Take it back: declare an assault from the star map (J).</small>`, 9, 'red');
     else if (ev.type === 'assaultdeclared') showBanner(`Assault on ${ev.planet} declared<small>${ev.name} have been warned. The assault opens in ${clockOf(ev.opensAt - state.time)}: be at their altar.</small>`, 7, 'red');
     else if (ev.type === 'assaultopen') showBanner(`The assault on ${ev.planet} is open<small>Clear ${ev.name}'s troops from the altar ring and hold it for a minute.</small>`, 6, 'red');
     else if (ev.type === 'retaken') showBanner(`${ev.planet} is yours again<small>Its shard is back with you, and what you built there works again.</small>`, 8, 'gold');
@@ -1012,19 +978,6 @@ export function createHud(root, state, on) {
     ctx.fillText('N', nx, ny + 1);
   }
   return { update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
-    /** The journey between planets: the system with your ship crossing it. Resolves when it arrives. */
-    transit(planets, from, to, days) {
-      const el = document.createElement('div');
-      el.className = 'transit';
-      const R = [70, 120, 170, 220], spot = (pl, i) => { const a = i * 1.9 + pl.orbit; return [Math.cos(a) * R[pl.orbit], Math.sin(a) * R[pl.orbit] * 0.42]; };
-      const pos = planets.map(spot), [x0, y0] = pos[from], [x1, y1] = pos[to];
-      el.innerHTML = `<div class="sys"><i class="sun"></i>${R.map((r) => `<b style="width:${r * 2}px;height:${r * 0.84}px"></b>`).join('')}
-        ${planets.map((pl, i) => `<u style="margin-left:${pos[i][0]}px;margin-top:${pos[i][1]}px;background:${PALETTES[pl.kind].ground}"><span>${pl.name}</span></u>`).join('')}
-        <em class="ship" style="margin-left:${x0}px;margin-top:${y0}px"></em></div>
-        <h2>${planets[from].name} → ${planets[to].name}</h2><p>${days} day${days === 1 ? '' : 's'} in flight</p>`;
-      root.appendChild(el);
-      requestAnimationFrame(() => { el.classList.add('on'); const ship = el.querySelector('.ship'); setTimeout(() => { ship.style.marginLeft = x1 + 'px'; ship.style.marginTop = y1 + 'px'; }, 300); });
-      return new Promise((resolve) => setTimeout(resolve, 3400));
-    }, toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
+    toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
     toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, playIntro, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

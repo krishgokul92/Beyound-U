@@ -4,6 +4,7 @@
 import { sites, kindOf, POD } from './world.js';
 import { DAY_LENGTH, roll, ready, BUILDINGS } from './sim.js';
 import { FEUD } from './society.js';
+import { jumpsBetween } from './travel.js';
 
 /** The three groups that left Earth with you, each landed on a world of its own. */
 export const FACTIONS = [
@@ -31,7 +32,8 @@ export const youHold = (s, planet = s.planet) => ownerOf(s, planet) === 'you';
 export const factionOf = (s, id) => (typeof id === 'number' ? { ...FACTIONS[id], ...s.factions[id] } : null);
 export const heldBy = (s, owner) => s.planets.filter((p) => ownerOf(s, p.id) === owner).map((p) => p.id);
 /** The days a journey between two planets takes (as travel does): the gap between their orbits, at least one. */
-const daysBetween = (s, a, b) => Math.max(SIEGE.warnDays, Math.abs(s.planets[a].orbit - s.planets[b].orbit));
+// an army flies the jump route (never a wormhole), so the warning is the whole journey, and never less than a day
+const daysBetween = (s, a, b) => Math.max(SIEGE.warnDays, jumpsBetween(s.planets, a, b));
 const altarOf = (seed) => sites(seed).find((k) => k.type === 'altar');
 const worldOf = (s, planet) => (planet === s.planet ? s : s.worlds[planet]);
 

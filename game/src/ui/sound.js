@@ -92,6 +92,13 @@ export function createSound() {
     burrow: (v) => hiss(700, 0.6, 0.35 * v, 0, 0.8),
     weather: (v, ev) => { if (ev.on) for (let i = 0; i < 2; i++) tone(520, 390, 0.5, 0.22, 'triangle', i * 0.5); else chime([523, 659], 0.14); },
     landed: () => chime([392, 494, 587, 784], 0.2, 0.16),
+    // the flight between worlds
+    flaunch: () => { hiss(90, 3, 0.5, 0, 0.5); tone(60, 120, 3, 0.25, 'sawtooth'); },
+    fjump: () => { tone(80, 900, 1.2, 0.3, 'sawtooth'); hiss(2400, 1.4, 0.35, 0.1, 0.7); tone(1200, 60, 3.6, 0.18, 'sine', 1.2); },
+    fexit: () => { hiss(300, 0.9, 0.8, 0, 0.5); tone(160, 40, 0.8, 0.4, 'triangle'); },
+    fworm: () => { tone(55, 70, 6, 0.3, 'sawtooth'); tone(110, 92, 6, 0.18, 'square'); hiss(700, 6, 0.25, 0, 3); },
+    fsalvage: () => chime([784, 1175], 0.18, 0.07, 'sine'),
+    fhit: () => { hiss(180, 0.5, 1.0, 0, 0.6); tone(90, 30, 0.45, 0.5, 'square'); },
     launch: (v, ev) => { hiss(120, ev.landing ? 3.6 : 4, 0.9, 0, 0.6); hiss(60, ev.landing ? 3.6 : 4, 0.8, 0, 0.5); tone(ev.landing ? 140 : 70, ev.landing ? 60 : 160, 4, 0.35, 'sawtooth'); },
     spines: () => { hiss(300, 0.7, 0.5, 0, 2); tone(220, 90, 0.6, 0.25, 'sawtooth', 0.55); },
     power: (v, ev) => ({ ember: () => { tone(120, 60, 0.9, 0.45, 'sawtooth'); hiss(900, 0.8, 0.5, 0, 1.2); }, frost: () => { tone(1800, 600, 0.9, 0.18, 'sine'); hiss(4000, 0.6, 0.25, 0, 4); }, verdant: () => chime([523, 659, 784, 1047], 0.18, 0.08, 'sine'), ash: () => { tone(200, 1200, 0.5, 0.25, 'square'); tone(1200, 1200, 0.4, 0.1, 'sine', 0.5); } })[ev.kind](),

@@ -5,6 +5,8 @@ import { newStory, lateStory, newWorldStory, updateStory, updateFlight, updateIn
 import { newDaily, updateDaily, PERKS } from './events.js';
 import { newFactions, newControl, updateFactions, applyControl, holdWhileAway, youHold, SIEGE } from './factions.js';
 import { hasPower, usePower, updatePowers } from './powers.js';
+import { routesTo, rocketHere, applyFlight, routeKey } from './travel.js';
+import { clockOf } from './guide.js';
 import { sites, SITE_TYPES, altarPillars } from './world.js';
 import { makeSociety, updateSociety, colonyBuildings, hitColonist, stalkerKilledNear, landOwner, colonyShelterNear, hostileToPlayer, addPlayerColony, awayRaids, updateDefence } from './society.js';
 
@@ -147,17 +149,20 @@ export function newGame(seed = 1337, { opening = false } = {}) {
 
 // ---- travel between planets
 export const planetNow = (s) => s.planets[s.planet];
-/** What a journey costs: fuel cells and food to carry, and the days it takes. */
-export function travelCost(s, to) {
-  const d = Math.abs(s.planets[to].orbit - planetNow(s).orbit);
-  return { fuel: 4 + 3 * d, food: 2 + 2 * d, days: d };
+/** What the jump route costs: fuel cells and food to carry, and the days it takes (see travel.js for the wormholes). */
+export function travelCost(s, to, kind = 'jump') {
+  return routesTo(s, to).find((r) => r.kind === kind) || null;
 }
-/** Why the player cannot leave for planet `to` right now, or null if they can. */
-export function travelProblem(s, to) {
-  const p = s.player, cost = s.planets[to] && travelCost(s, to);
-  if (!cost || to === s.planet) return 'You are already here';
+/** Why the player cannot leave for planet `to` by this route right now, or null if they can. */
+export function travelProblem(s, to, kind = 'jump') {
+  const p = s.player, cost = s.planets[to] && to !== s.planet ? travelCost(s, to, kind) : null;
+  if (!s.planets[to] || to === s.planet) return 'You are already here';
+  if (!cost) return 'No wormhole goes there';
   if (p.dead > 0 || p.driving) return 'Not now';
-  if (!nearBuilding(s, 'rocket', 8)) return 'Stand at your finished rocket';
+  const rocket = rocketHere(s);
+  if (!rocket) return 'Stand at your finished rocket';
+  if (!ready(s, rocket)) return rocket.repair ? `Your rocket is under repair: ${clockOf(buildLeft(s, rocket))} left` : 'Your rocket is not finished';
+  if (kind === 'wormhole' && !cost.open) return `The wormhole is closed: it opens in ${clockOf(cost.change)}`;
   if (p.inventory.fuel < cost.fuel) return `Needs ${cost.fuel} fuel cells in your pack`;
   if (held(s, 'food') < cost.food) return `Needs ${cost.food} food in your pack for the trip`;
   return null;
@@ -183,10 +188,13 @@ function catchUp(s, away, real) {
   s.events.push({ type: 'planetaway', days: Math.round(days * 10) / 10, gathered, eaten, raids: report });
 }
 
-/** Fly to another planet. The rocket goes with you; everything you built stays behind, waiting. */
-export function travel(s, to) {
-  if (travelProblem(s, to)) return false;
-  const p = s.player, cost = travelCost(s, to), from = s.planet;
+/**
+ * Fly to another planet by the jump route or a wormhole. The rocket goes with you; everything you built stays behind,
+ * waiting. `flight` is what the flight sequence reports ({ hull, salvage, skipped }); left out, the flight was skipped.
+ */
+export function travel(s, to, kind = 'jump', flight = null) {
+  if (travelProblem(s, to, kind)) return false;
+  const p = s.player, cost = travelCost(s, to, kind), from = s.planet;
   spend(s, { fuel: cost.fuel, food: cost.food });
   s.waypoint = null;
   const rocket = nearBuilding(s, 'rocket', 8);
@@ -200,12 +208,16 @@ export function travel(s, to) {
   delete s.leftAt; delete s.leftClock;
   s.planet = to;
   applyControl(s);                                                    // a world a faction holds has its warden gone and its troops at the altar
-  s.buildings.push({ id: s.buildings.length ? Math.max(...s.buildings.map((b) => b.id)) + 1 : 0, type: 'rocket', x: 0, z: -9, rot: Math.PI });
+  const rocketNow = { id: s.buildings.length ? Math.max(...s.buildings.map((b) => b.id)) + 1 : 0, type: 'rocket', x: 0, z: -9, rot: Math.PI };
+  s.buildings.push(rocketNow);
   Object.assign(p, { x: 0, z: 0, yaw: 0, speed: 0, harvest: null, o2: 100, water: Math.max(p.water, 80), food: Math.max(p.food, 80) });
   s.checkpoints = [{ x: 0, z: 0, time: s.time }];
   s.stats.travels = (s.stats.travels || 0) + 1;
   s.stats.seen = [...new Set([...(s.stats.seen || [0]), to])];
-  s.events.push({ type: 'landed', planet: to, first: !known });
+  if (flight && !flight.skipped) s.stats.routes = [...new Set([...(s.stats.routes || []), routeKey(from, to, kind)])];
+  const result = applyFlight(s, cost, flight, rocketNow, () => rand(s));
+  s.lastFlight = { ...result, from, to };
+  s.events.push({ type: 'landed', planet: to, first: !known, flight: s.lastFlight });
   return true;
 }
 
