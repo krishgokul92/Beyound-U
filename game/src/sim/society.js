@@ -2,7 +2,7 @@
 // They are run by the game for now; the same rules will later apply to real players.
 import { rng } from './noise.js';
 import { heightAt, rocks, predators, nodeDef, kindOf, envOf, standable, lavaAt, PLAY_RADIUS } from './world.js';
-import { roll, turn, alive, targetable, pushOut, hitStalker, hurt, nodeReady, sheltered, isNight, ready, held, spend, canPay, itemsFor, BUILDINGS, BLASTER, ITEMS, DAY_LENGTH, HUNTERS } from './sim.js';
+import { roll, turn, alive, targetable, pushOut, hitStalker, hurt, nodeReady, sheltered, isNight, ready, held, spend, canPay, itemsFor, BUILDINGS, BLASTER, ITEMS, DAY_LENGTH, HUNTERS, UPGRADES } from './sim.js';
 
 export const COLONY_COLORS = ['#4fd8c4', '#b892ff', '#ffd166'];
 const COLONY_NAMES = ['Kestrel Reach', 'Amber Hollow', 'Vanta Ridge', 'Sol Marrow', 'Tessel Point', 'Orrin Deep'];
@@ -294,7 +294,8 @@ export const TURRET = { range: 18, damage: 15, cooldown: 0.8 };
 export function raiseShield(s) {
   const p = s.player;
   if (!s.buildings.some((b) => b.type === 'shieldgen' && ready(s, b)) || !spend(s, { gem: SHIELD_COST }, true)) return false;
-  s.shieldUntil = Math.max(s.shieldUntil, s.clock) + SHIELD_TIME;
+  const gen = s.buildings.filter((b) => b.type === 'shieldgen' && ready(s, b)).reduce((m, b) => Math.max(m, b.level || 1), 1);
+  s.shieldUntil = Math.max(s.shieldUntil, s.clock) + SHIELD_TIME * [1, 1.5, 2][gen - 1];               // an upgraded generator holds the shield longer
   s.stats.shields = (s.stats.shields || 0) + 1;
   s.events.push({ type: 'shield' });
   return true;
@@ -319,19 +320,21 @@ export function updateDefence(s, dt) {
     s.events.push({ type: 'shot', x: t.x, z: t.z, tx: target.x, tz: target.z, hit: true, by: 'turret', high: 1.55 });
     if (isPlayer) hurt(s, 7, t.x, t.z); else if (HUNTERS[target.kind]) hitStalker(s, target, TURRET.damage, false); else hurtPerson(s, target, TURRET.damage, null);
   }
+  const powered = s.buildings.some((b) => b.type === 'solar' && ready(s, b));                     // a solar array makes your turrets fire a third faster
   for (const b of s.buildings) {
     if (b.type !== 'turret' || !ready(s, b)) continue;
     b.cooldown = Math.max(0, (b.cooldown || 0) - dt);
-    let target = null, bd = TURRET.range;
+    const lv = (b.level || 1) - 1;
+    let target = null, bd = UPGRADES.turret.range[lv];
     const consider = (c) => { const d = Math.hypot(c.x - b.x, c.z - b.z); if (d < bd) { bd = d; target = c; } };
     for (const c of s.predators) if (targetable(c)) consider(c);
     for (const c of s.colonists) if (hostileToPlayer(s, c)) consider(c);
     if (!target) continue;
     b.aim = Math.atan2(target.x - b.x, target.z - b.z);
     if (b.cooldown > 0) continue;
-    b.cooldown = TURRET.cooldown;
+    b.cooldown = TURRET.cooldown * (powered ? 0.67 : 1);
     s.events.push({ type: 'shot', x: b.x, z: b.z, tx: target.x, tz: target.z, hit: true, by: 'turret', high: 1.55 });
-    if (HUNTERS[target.kind]) hitStalker(s, target, TURRET.damage, false); else hurtPerson(s, target, TURRET.damage, null);
+    if (HUNTERS[target.kind]) hitStalker(s, target, UPGRADES.turret.damage[lv], false); else hurtPerson(s, target, UPGRADES.turret.damage[lv], null);
   }
 }
 
@@ -455,7 +458,9 @@ function direct(s, dt) {
 const settlersOf = (s, id) => s.colonists.filter((c) => c.colony === id && !c.guard).length;
 export const guardsOf = (s) => { const pc = s.colonies.find((c) => c.player); return s.colonists.filter((c) => c.colony === pc.id && c.guard); };
 const homesOf = (s) => s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).length;
-export const roomForSettler = (s) => { const pc = s.colonies.find((c) => c.player), homes = s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).length; return homes > 0 && settlersOf(s, pc.id) < homes * SETTLERS_PER_SHELTER; };
+/** Room in your shelters: two settlers a shelter, one more for each level it has been upgraded. */
+export const housing = (s) => s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).reduce((n, b) => n + SETTLERS_PER_SHELTER + (b.level || 1) - 1, 0);
+export const roomForSettler = (s) => { const pc = s.colonies.find((c) => c.player); return housing(s) > 0 && settlersOf(s, pc.id) < housing(s); };
 
 /** Someone you saved joins your colony on the spot. */
 export function welcome(s, name, x, z) {
@@ -493,7 +498,7 @@ function feed(s, pc) {
   if (hungry) { news(s, `${hungry} of your people went hungry: put food in your shelter storage`, pc.id); s.events.push({ type: 'hungry', n: hungry }); }
 }
 export const canAfford = (s, cost) => canPay(s, cost, true);
-export const guardRoom = (s) => guardsOf(s).length + (s.training || []).length < homesOf(s) * GUARD.perShelter;
+export const guardRoom = (s) => guardsOf(s).length + (s.training || []).length < s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).reduce((n, b) => n + GUARD.perShelter + (b.level || 1) - 1, 0);
 
 /** Start training a guard. Takes five real minutes; needs a finished shelter with room in its barracks. */
 export function trainGuard(s) {
@@ -582,8 +587,9 @@ function updateSettlers(s, dt) {
     s.director.settler = s.time + DAY_LENGTH * (0.9 + roll(s) * 0.6);
     const used = new Set(s.colonists.map((c) => c.name)), free = PEOPLE.filter((n) => !used.has(n));
     const name = free.length ? free[Math.floor(roll(s) * free.length)] : 'Settler ' + s.colonists.length;
-    s.settler = { name, x: -6 + roll(s) * 4, z: 8 + roll(s) * 4, yaw: 0, state: 'landed', timer: 240, speed: 0, say: '', sayT: 0, greetT: 0 };
-    news(s, `A settler, ${name}, has landed at the landing site`, pc.id);
+    const pad = s.buildings.find((b) => b.type === 'landingpad' && ready(s, b));
+    s.settler = { name, x: pad ? pad.x + 1 : -6 + roll(s) * 4, z: pad ? pad.z + 1 : 8 + roll(s) * 4, yaw: 0, state: 'landed', timer: 240, speed: 0, say: '', sayT: 0, greetT: 0 };
+    news(s, `A settler, ${name}, has landed ${pad ? 'on your landing pad' : 'at the landing site'}`, pc.id);
     return;
   }
   st.sayT = Math.max(0, st.sayT - dt); st.greetT = Math.max(0, st.greetT - dt);

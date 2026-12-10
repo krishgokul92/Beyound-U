@@ -1523,6 +1523,8 @@ test('a marker set on the map leads the guide there and clears itself when reach
 // ---- phase 6: planet control, rival factions, announced attacks and sieges
 import { claim, ownerOf, youHold, declareAssault, planetDefence, SIEGE, FACTIONS, activeAttack } from '../src/sim/factions.js';
 import { WORLD_KEYS } from '../src/sim/sim.js';
+import { upgrade, UPGRADES } from '../src/sim/sim.js';
+import { housing } from '../src/sim/society.js';
 const altarAt = (s) => sites(s.seed).find((k) => k.type === 'altar');
 const holding = (s) => { const altar = altarAt(s); claim(s); s.control[0].safeUntil = 0; s.boss.state = 'dead'; return altar; };
 const noRace = (s) => { for (const f of s.factions) { f.claimAt = 1e12; f.nextAttack = 1e12; } };
@@ -1643,4 +1645,46 @@ test('a version 13 save: shards held become planets held, and the factions start
   assert.equal(ownerOf(back, 0), 'you');
   assert.ok(back.factions.every((f) => f.claimAt > back.time), 'no planet is snatched the moment you load');
   live(back, 30);
+});
+
+test('walls block like a line and can be set end to end; an oxygen generator gives air across your land; a landing pad brings settlers to you', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); finish(s);
+  s.player.inventory.stone = 40;
+  assert.ok(craft(s, 'wall', { x: 0, z: 18, rot: 0 }));
+  assert.equal(placeProblem(s, 'wall', 4, 18), null, 'the next one fits against its end');
+  assert.ok(craft(s, 'wall', { x: 4, z: 18, rot: 0 }));
+  finish(s);
+  s.player.x = 1; s.player.z = 16; run(s, 3, { mx: 0, mz: 1 });
+  assert.ok(s.player.z < 17.8, 'the wall stops you');
+  Object.assign(s.player.inventory, { crystal: 20, oxy: 5 });
+  s.player.x = 4; s.player.z = 0; s.player.yaw = Math.PI / 2;
+  assert.ok(craft(s, 'o2gen', { x: 6, z: -6, rot: 0 })); finish(s);
+  s.player.x = 14; s.player.z = 8; s.player.o2 = 40; run(s, 4, {});
+  assert.ok(s.player.o2 > 45, 'air refills on your land');
+  s.player.x = 60; s.player.o2 = 40; run(s, 4, {});
+  assert.ok(s.player.o2 < 40, 'but not off it');
+  s.player.x = 4; s.player.z = 0;                                          // back at the workbench
+  assert.ok(craft(s, 'landingpad', { x: -10, z: -6, rot: 0 })); finish(s);
+  s.settler = null; s.director.settler = 0; run(s, 0.2, {});
+  assert.ok(Math.hypot(s.settler.x + 10, s.settler.z + 6) < 3, 'the settler lands on the pad');
+});
+
+test('upgrades cost materials and real time, keep the building working, and raise what it does', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); finish(s);
+  const shelter = s.buildings.find((b) => b.type === 'shelter');
+  const room = housing(s);
+  assert.ok(upgrade(s, shelter.id));
+  assert.equal(housing(s), room, 'not yet: it takes time');
+  assert.equal(upgrade(s, shelter.id), false, 'one upgrade at a time');
+  s.clock += UPGRADES.shelter.time[0] + 1; run(s, 0.1, {});
+  assert.equal(shelter.level, 2); assert.equal(housing(s), room + 1);
+  s.storage.crystal = 0; s.player.inventory.crystal = 0; s.player.inventory.stone = 0;
+  assert.equal(upgrade(s, shelter.id), false, 'not without the materials');
+  Object.assign(s.player.inventory, { stone: 60, crystal: 60 });
+  s.buildings.push({ id: 9, type: 'turret', x: 3, z: 12, rot: 0 }, { id: 10, type: 'shieldgen', x: -4, z: 12, rot: 0 });
+  assert.ok(upgrade(s, 9)); assert.ok(upgrade(s, 10));
+  s.clock += 2000; run(s, 0.1, {});
+  assert.equal(s.buildings.find((b) => b.id === 9).level, 2);
+  const before = s.clock; s.storage.crystal = 20; assert.ok(raiseShield(s));
+  assert.equal(s.shieldUntil - before, SHIELD_TIME * 1.5, 'a level 2 generator holds the shield half as long again');
 });

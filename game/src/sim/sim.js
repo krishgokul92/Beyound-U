@@ -54,9 +54,20 @@ export const BUILDINGS = {
   turret: { name: 'Turret', radius: 0.7, clear: 1.2, own: true },          // own: only inside your territory
   shieldgen: { name: 'Shield generator', radius: 0.9, clear: 1.5, own: true },
   rocket: { name: 'Rocket', radius: 2.3, clear: 3.8 },
+  wall: { name: 'Wall', radius: 0, clear: 2.1, own: true, len: 4, depth: 0.6 },      // a 4 m segment along its own x: blocks as a line, not a circle
+  o2gen: { name: 'Oxygen generator', radius: 0.9, clear: 1.5, own: true },
+  solar: { name: 'Solar array', radius: 1.3, clear: 1.8, own: true },
+  landingpad: { name: 'Landing pad', radius: 0, clear: 3.8, own: true },               // flat: you walk over it
 };
+/** What upgrading does, level by level (index 0 is level 1). Each upgrade costs materials (from your pack or storage) and real time; the building keeps working meanwhile. */
+export const UPGRADES = {
+  shelter: { cost: [{ ore: 10, gem: 8 }, { ore: 18, gem: 14 }], time: [900, 1800], text: 'Houses one more settler and one more guard each level, and heals faster.' },
+  turret: { cost: [{ ore: 8, gem: 10 }, { ore: 14, gem: 16 }], time: [600, 1200], text: 'Hits harder and reaches further each level.', damage: [15, 22, 30], range: [18, 21, 24] },
+  shieldgen: { cost: [{ ore: 10, gem: 16 }, { ore: 16, gem: 24 }], time: [900, 1800], text: 'Each raise of the shield lasts longer: 8, 12, then 16 hours.', hours: [8, 12, 16] },
+};
+export const levelOf = (b) => b.level || 1;
 // Real seconds a thing takes to build. The clock keeps running while the game is closed.
-export const BUILD_TIME = { workbench: 120, rover: 900, shelter: 1800, turret: 600, shieldgen: 1200, rocket: 1200 };
+export const BUILD_TIME = { workbench: 120, rover: 900, shelter: 1800, turret: 600, shieldgen: 1200, rocket: 1200, wall: 30, o2gen: 600, solar: 480, landingpad: 600 };
 export const RECIPES = [
   { id: 'pickaxe', kind: 'tool', icon: 'pickaxe', cost: { ore: 3, gem: 2 }, text: 'Mines ore and gems faster, and gets more from each.' },
   { id: 'medkit', kind: 'item', icon: 'medkit', cost: { food: 2, air: 1, water: 1 }, text: 'Restores 45 health.' },
@@ -69,6 +80,10 @@ export const RECIPES = [
   { id: 'rocket', kind: 'build', icon: 'rocket', cost: { ore: 16, gem: 16, part: 3 }, bench: true, text: 'Carries you to the other planets of this system. Rocket parts are found in wrecks and outposts.' },
   { id: 'turret', kind: 'build', icon: 'war', cost: { ore: 8, gem: 10 }, bench: true, text: 'Shoots hunters and raiders near it, also while you are away. Inside your territory only.' },
   { id: 'shieldgen', kind: 'build', icon: 'shield', cost: { ore: 10, gem: 20 }, bench: true, text: 'Lets you raise a shield over your colony: no raid can touch it while it is up.' },
+  { id: 'wall', kind: 'build', icon: 'wall', cost: { ore: 4 }, text: 'A 4 m wall. Hunters and attackers must go round it, and walls by an altar count toward its defence. R turns it while you place it.' },
+  { id: 'o2gen', kind: 'build', icon: 'o2gen', cost: { ore: 6, gem: 6, air: 2 }, bench: true, text: 'Your air refills anywhere on your land, not only at the shelter.' },
+  { id: 'solar', kind: 'build', icon: 'solar', cost: { ore: 6, gem: 4 }, bench: true, text: 'Powers your turrets: they fire a third faster.' },
+  { id: 'landingpad', kind: 'build', icon: 'landingpad', cost: { ore: 10, gem: 6 }, bench: true, text: 'Settlers and the trader\'s caravan land here, at your base, instead of the landing site.' },
   // made only from one planet's own material
   { id: 'stim', kind: 'item', icon: 'resin', cost: { resin: 2, food: 1 }, text: 'Restores 85 health. Needs amber resin from a verdant world.' },
   { id: 'capacitor', kind: 'tool', icon: 'cryo', cost: { cryo: 6, ore: 4 }, bench: true, text: 'Your blaster holds twice the charge and refills twice as fast. Needs cryo crystal from a frost world.' },
@@ -275,7 +290,7 @@ export function placeProblem(s, type, x, z) {
   if (!standable(s.seed, x, z, r)) return 'The ground is too rough here';
   for (const k of rocks(s.seed)) if (k.radius && Math.hypot(k.x - x, k.z - z) < k.radius + def.radius) return 'Something is in the way';
   for (const n of s.nodes) if (nodeReady(s, n) && Math.hypot(n.x - x, n.z - z) < def.radius + 0.4) return 'Something is growing here';
-  for (const b of s.buildings) if (Math.hypot(b.x - x, b.z - z) < BUILDINGS[b.type].clear + r) return 'Too close to another building';
+  for (const b of s.buildings) if (Math.hypot(b.x - x, b.z - z) < (type === 'wall' && b.type === 'wall' ? 1.2 : BUILDINGS[b.type].clear + r)) return 'Too close to another building';   // walls may be set end to end
   if (s.planet === 0 && Math.hypot(POD.x - x, POD.z - z) < POD.radius + r) return 'Too close to your landing pod';
   if (def.own && !inTerritory(s, x, z)) return 'Must be inside your territory';
   const owner = landOwner(s, x, z, r);
@@ -319,6 +334,17 @@ export function craft(s, id, spot) {
 }
 
 // ---- shelter storage: what is stored is not lost on death
+/** What the next level of this building costs, or null if it cannot go higher. */
+export const upgradeCost = (b) => { const u = UPGRADES[b.type]; return u && levelOf(b) <= u.cost.length ? u.cost[levelOf(b) - 1] : null; };
+/** Start upgrading a finished building of yours. Paid from your pack and storage; takes real time; it keeps working meanwhile. */
+export function upgrade(s, id) {
+  const b = s.buildings.find((k) => k.id === id), cost = b && upgradeCost(b);
+  if (!cost || !ready(s, b) || b.upgradeAt || !spend(s, cost, true)) return false;
+  b.upgradeTo = levelOf(b) + 1; b.upgradeAt = s.clock + UPGRADES[b.type].time[levelOf(b) - 1];
+  s.events.push({ type: 'upgrading', id: b.type, level: b.upgradeTo, x: b.x, z: b.z });
+  return true;
+}
+
 /** Move carried things into the shelter (n > 0) or take them out (n < 0). Works only at a shelter. Returns how many moved. */
 export function stash(s, key, n) {
   const p = s.player;
@@ -383,7 +409,11 @@ export function pushOut(s, x, z, radius, creatures) {
   };
   for (const r of rocks(s.seed)) if (r.radius && Math.abs(r.x - x) < r.radius + 2 && Math.abs(r.z - z) < r.radius + 2) solve(r.x, r.z, r.radius);
   for (const n of s.nodes) if (Math.abs(n.x - x) < 3 && Math.abs(n.z - z) < 3 && nodeReady(s, n)) { const r = nodeRadius(s.seed, n); if (r) solve(n.x, n.z, r); }
-  for (const b of s.buildings) if (Math.abs(b.x - x) < 6 && Math.abs(b.z - z) < 6) solve(b.x, b.z, BUILDINGS[b.type].radius);
+  for (const b of s.buildings) {
+    if (Math.abs(b.x - x) > 6 || Math.abs(b.z - z) > 6) continue;
+    if (b.type === 'wall') { const ax = Math.cos(b.rot), az = -Math.sin(b.rot), t = Math.max(-2, Math.min(2, (x - b.x) * ax + (z - b.z) * az)); solve(b.x + ax * t, b.z + az * t, BUILDINGS.wall.depth / 2); }   // the nearest point on the wall's line
+    else if (BUILDINGS[b.type].radius) solve(b.x, b.z, BUILDINGS[b.type].radius);
+  }
   for (const site of sites(s.seed)) {
     if (Math.abs(site.x - x) > 9 || Math.abs(site.z - z) > 9) continue;
     if (site.type === 'altar') { for (const pl of altarPillars(site)) solve(pl.x, pl.z, SITE_TYPES.altar.pillar); }
@@ -427,7 +457,8 @@ function updateVitals(s, dt) {
   const cosy = safe || suit || warmed(s);                    // a woolback herd is as good as a fire
   const cold = temperature(s) < 8 && !cosy ? 1.3 : 1, hot = temperature(s) > 34 && !safe && !suit ? 1.3 : 1;
   const storm = s.weather.storm, blizzard = storm && env.hazard === 'blizzard' && !cosy && !p.driving, spores = storm && env.hazard === 'spores' && !safe;
-  if (safe) p.o2 = Math.min(100, p.o2 + 6 * dt); else p.o2 = Math.max(0, p.o2 - DRAIN.o2 * env.drain.o2 * (spores ? 1.8 : 1) * effort * leakFactor(s) * (p.tools.o2tank ? 0.6 : 1) * dt);
+  const piped = !safe && s.buildings.some((b) => b.type === 'o2gen' && ready(s, b)) && inTerritory(s, p.x, p.z);    // an oxygen generator: air anywhere on your land
+  if (safe) p.o2 = Math.min(100, p.o2 + 6 * dt); else if (piped) p.o2 = Math.min(100, p.o2 + 2.5 * dt); else p.o2 = Math.max(0, p.o2 - DRAIN.o2 * env.drain.o2 * (spores ? 1.8 : 1) * effort * leakFactor(s) * (p.tools.o2tank ? 0.6 : 1) * dt);
   p.water = Math.max(0, p.water - DRAIN.water * env.drain.water * hot * effort * rest * dt);
   p.food = Math.max(0, p.food - DRAIN.food * env.drain.food * cold * (blizzard ? 1.5 : 1) * rest * dt);
   const empty = (p.o2 <= 0) + (p.water <= 0) + (p.food <= 0);
@@ -823,6 +854,7 @@ export function tick(s, dt, input = {}) {
   input = { mx: input.mx || 0, mz: input.mz || 0, walk: !!input.walk, harvest: !!input.harvest, fire: !!input.fire, jump: !!input.jump, scan: !!input.scan, sprint: !!input.sprint, flare: !!input.flare };
   s.time += dt; s.played += dt; s.clock += dt;
   for (const b of s.rover ? [...s.buildings, s.rover] : s.buildings) if (b.doneAt && ready(s, b)) { b.doneAt = 0; s.events.push({ type: 'finished', id: b.type || 'rover', x: b.x, z: b.z }); }
+  for (const b of s.buildings) if (b.upgradeAt && s.clock >= b.upgradeAt) { b.level = b.upgradeTo; delete b.upgradeAt; delete b.upgradeTo; s.events.push({ type: 'upgraded', id: b.type, level: b.level, x: b.x, z: b.z }); }
   const p = s.player;
   if (p.dead > 0) {
     if ((p.dead -= dt) <= 0) { p.dead = 0; respawn(s); }

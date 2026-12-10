@@ -170,9 +170,9 @@ export async function createView(canvas, state, opts = {}) {
   const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
   const missing = [];
   const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
-  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, landerGltf, bannerGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, wallGltf, o2Gltf, solarGltf, padGltf, landerGltf, bannerGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
     [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(cap(BOSSES[kindOf(seed)].kind), 'Stalker'),
-      tryLoad('lander', 'rocket'), tryLoad('banner', 'turret'), tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
+      tryLoad('wall', 'crate'), tryLoad('o2gen', 'turret'), tryLoad('solar', 'workbench'), tryLoad('landingpad', 'crate'), tryLoad('lander', 'rocket'), tryLoad('banner', 'turret'), tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
       ...names.map((n) => tryLoad(n, 'rock_0'))]);
   if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
   const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
@@ -333,7 +333,9 @@ export async function createView(canvas, state, opts = {}) {
   }
 
   // buildings: one copy of the model per building the player has placed
-  const buildingModel = { workbench: benchGltf.scene, shelter: shelterGltf.scene, turret: turretGltf.scene, shieldgen: shieldGltf.scene, rocket: rocketGltf.scene };
+  const buildingModel = { workbench: benchGltf.scene, shelter: shelterGltf.scene, turret: turretGltf.scene, shieldgen: shieldGltf.scene, rocket: rocketGltf.scene, wall: wallGltf.scene, o2gen: o2Gltf.scene, solar: solarGltf.scene, landingpad: padGltf.scene };
+  if (missing.includes('wall')) wallGltf.scene.scale.set(6.5, 3, 1);                     // stand-ins until the models exist
+  if (missing.includes('landingpad')) padGltf.scene.scale.set(9, 0.3, 9);
   for (const m of Object.values(buildingModel)) m.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } });
   const built = new Map();
   const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(TERRITORY, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.42, 1.0), transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false, wireframe: true, fog: false }));

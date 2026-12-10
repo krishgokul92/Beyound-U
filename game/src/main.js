@@ -67,7 +67,7 @@ function commandSelected(at) {
   view.fx.pulse(at.x, view.groundAt(at.x, at.z) + 0.2, at.z, 4, enemy ? '#FF5A6A' : '#3BF3FA');
   hud.toast(enemy ? `Sent to attack ${enemy.name}` : home ? 'Guarding home' : `${selected.length > 1 ? 'They hold' : 'Holding'} that spot`, enemy ? 'war' : 'shield');
 }
-let placing = null;                             // the kind of building the player is choosing a spot for
+let placing = null, placeTurn = 0;               // the kind of building the player is choosing a spot for, and how far R has turned it
 function startCraft(id) {
   const r = RECIPES.find((k) => k.id === id);
   if (!craftCheck(state, id).ok) return;
@@ -117,7 +117,7 @@ function frame(dt) {
     else if (code === 'KeyH') hud.toggleHelp();
     else if (code === 'KeyB') hud.toggleHome();
     else if (code === 'KeyN') hud.toast(sound.toggle() ? 'Sound off' : 'Sound on');
-    else if (code === 'KeyR') toggleDrive(state);
+    else if (code === 'KeyR') { if (placing) placeTurn += Math.PI / 4; else toggleDrive(state); }   // while placing, R turns the piece
     else if (code === 'KeyV') toggleColony();
     else if (code === 'Click' && colony && pickingSpot) { const at = view.pick(inp.pointer.x, inp.pointer.y); if (at) { pickingSpot(at); pickingSpot = null; } }
     else if (code === 'Box' && colony && !placing) {                      // a box dragged over the ground picks the guards inside it
@@ -135,8 +135,9 @@ function frame(dt) {
   if (placing && (state.player.dead > 0 || !craftCheck(state, placing).ok)) placing = null;
   if (placing) {
     const at = colony ? view.pick(inp.pointer.x, inp.pointer.y) : null;
-    const spot = colony ? { x: at ? at.x : 1e6, z: at ? at.z : 1e6, rot: view.cam.yaw } : placementSpot(state, placing), problem = placeProblem(state, placing, spot.x, spot.z);
-    if (confirm && !problem) { craft(state, placing, spot); placing = null; }
+    const spot = colony ? { x: at ? at.x : 1e6, z: at ? at.z : 1e6, rot: view.cam.yaw + placeTurn } : placementSpot(state, placing), problem = placeProblem(state, placing, spot.x, spot.z);
+    if (!colony) spot.rot += placeTurn;
+    if (confirm && !problem) { craft(state, placing, spot); if (placing !== 'wall' || !craftCheck(state, 'wall').ok) placing = null; }   // walls: keep placing, one after another
     else place = { type: placing, spot, problem, name: BUILDINGS[placing].name, byPointer: colony };
     inp.harvest = false;
   }

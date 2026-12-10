@@ -59,7 +59,7 @@ function start(s, kind) {
     s.drops.push({ id, kind: 'stranded', x: c.x, z: c.z, until, name, rot: roll(s) * 6.283 });
     s.events.push({ type: 'daily', kind, x: c.x, z: c.z, until, name });
   } else if (kind === 'caravan') {
-    const home = s.buildings.find((b) => b.type === 'shelter' && ready(s, b)), at = home ? { x: home.x + Math.sin(home.rot) * 9, z: home.z + Math.cos(home.rot) * 9 } : s.planet === 0 ? { x: POD.x + 7, z: POD.z + 5 } : spotFor(s, 20, 40);
+    const pad = s.buildings.find((b) => b.type === 'landingpad' && ready(s, b)), home = s.buildings.find((b) => b.type === 'shelter' && ready(s, b)), at = pad ? { x: pad.x + 2, z: pad.z + 2 } : home ? { x: home.x + Math.sin(home.rot) * 9, z: home.z + Math.cos(home.rot) * 9 } : s.planet === 0 ? { x: POD.x + 7, z: POD.z + 5 } : spotFor(s, 20, 40);
     if (!at) return false;
     Object.assign(s.trader, { x: at.x, z: at.z, state: 'wait', timer: def.last * DAY_LENGTH, caravanUntil: until, speed: 0 });
     Object.assign(s.trader.beast, { x: at.x + 2.5, z: at.z + 1 });
