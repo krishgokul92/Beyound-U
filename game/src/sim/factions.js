@@ -85,7 +85,9 @@ function troopsOf(s, fid) {
 }
 const members = (s, col) => s.colonists.filter((c) => c.colony === col.id && c.state !== 'away');
 const armed = (s, col) => members(s, col).filter((c) => c.state !== 'down');
-export const TROOPER_HP = 90;
+export const TROOPER_HP = 60;                    // three blaster shots
+export const TROOPER = { damage: 5, cooldown: 1.6 };    // what one does to you: many of them hurt, one alone does not
+const squad = (strength) => Math.max(2, Math.min(6, Math.round(strength / 2.5)));
 /** Bring `n` of a faction's people in. `at`: where they land; they walk to their posts round the altar. */
 function deploy(s, col, n, at, state) {
   const altar = altarOf(s.seed);
@@ -96,7 +98,7 @@ function deploy(s, col, n, at, state) {
 const place = (at, i, altar, state) => { const a = i * 2.1, r = 3 + (i % 3); return { x: at.x + Math.sin(a) * 2, z: at.z + Math.cos(a) * 2, tx: altar.x + Math.sin(a) * r, tz: altar.z + Math.cos(a) * r, state, hp: TROOPER_HP }; };
 /** A held world: its holders keep watch over the altar. */
 function garrison(s, fid) {
-  const col = troopsOf(s, fid), want = Math.max(3, Math.min(8, Math.round(s.factions[fid].strength / 2)));
+  const col = troopsOf(s, fid), want = squad(s.factions[fid].strength) + 1;            // a held altar is guarded a little better than an attack party
   const have = armed(s, col).length;
   if (have < want && !s.attacks.some((a) => a.target === s.planet && a.state === 'siege')) { const altar = altarOf(s.seed); deploy(s, col, want - have, { x: altar.x + 3, z: altar.z + 3 }, 'loot'); }
 }
@@ -178,7 +180,7 @@ function updateAttack(s, a, dt) {
     // you are here: they land and march on the altar
     const col = troopsOf(s, a.by), altar = altarOf(s.seed), ang = Math.atan2(s.player.x - altar.x, s.player.z - altar.z) + Math.PI;
     a.landing = { x: altar.x + Math.sin(ang) * 46, z: altar.z + Math.cos(ang) * 46 };
-    deploy(s, col, Math.max(3, Math.min(8, Math.round(a.strength / 1.6))), a.landing, 'raid');
+    deploy(s, col, squad(a.strength), { x: a.landing.x - Math.sin(ang) * 3.6, z: a.landing.z - Math.cos(ang) * 3.6 }, 'raid');   // down the lander's ramp, which faces the altar
     a.state = 'siege'; a.t = 0; a.progress = 0;
     s.events.push({ type: 'siegestart', faction: a.by, name: FACTIONS[a.by].name, x: a.landing.x, z: a.landing.z });
     return;

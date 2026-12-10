@@ -15,6 +15,7 @@ export const PRICES = { gem: { buy: 9, sell: 6 }, ore: { buy: 5, sell: 3 }, air:
 /** What can be bought here: this planet's own five, and medkits. Anything priced can be sold. */
 export const forSale = (s) => [...Object.keys(envOf(s.seed).nodes), 'medkit', 'flare', ...(caravanHere(s) ? caravanStock(s) : [])];
 import { caravanHere, caravanStock } from './events.js';
+import { TROOPER } from './factions.js';
 export const tradable = (key) => !!ITEMS[key] && !!PRICES[ITEMS[key].cls];
 export const COLONIST = { hp: 60, walk: 1.5, run: 3.3, see: 13, range: 17, damage: 8 };
 export const RAIDER_HP = 120, SETTLERS_PER_SHELTER = 2, COLONY_CAP = 5;
@@ -88,7 +89,7 @@ const LINES = {
 const line = (s, kind) => LINES[kind][Math.floor(roll(s) * LINES[kind].length)];
 
 function shoot(s, c, target, damage, atPlayer, atPerson) {
-  c.fireCooldown = atPlayer ? 1.1 : 0.7;
+  c.fireCooldown = atPlayer ? (s.colonies[c.colony].faction !== undefined ? TROOPER.cooldown : 1.1) : 0.7;
   c.yaw = Math.atan2(target.x - c.x, target.z - c.z);
   c.fireT = 0.4;
   s.events.push({ type: 'shot', x: c.x, z: c.z, tx: target.x, tz: target.z, hit: true, by: c.id });
@@ -209,7 +210,7 @@ function updateColonist(s, c, dt) {
     c.speed = 0; c.node = -1; if (!busy) c.state = 'fight';
     c.yaw = turn(c.yaw, Math.atan2(p.x - c.x, p.z - c.z), dt * 8);
     if (c.greetT <= 0) { say(c, line(s, col.raider ? 'raid' : 'enemy')); c.greetT = 8; }
-    if (c.fireCooldown <= 0 && col.level >= 2) shoot(s, c, p, COLONIST.damage, true);
+    if (c.fireCooldown <= 0 && col.level >= 2) shoot(s, c, p, col.faction !== undefined ? TROOPER.damage : COLONIST.damage, true);
     return;
   }
   if (c.state === 'fight' || c.state === 'flee') { c.state = 'idle'; c.timer = 2; }

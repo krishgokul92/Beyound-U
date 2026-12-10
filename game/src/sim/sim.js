@@ -56,7 +56,7 @@ export const BUILDINGS = {
   rocket: { name: 'Rocket', radius: 2.3, clear: 3.8 },
   wall: { name: 'Wall', radius: 0, clear: 2.1, own: true, len: 4, depth: 0.6 },      // a 4 m segment along its own x: blocks as a line, not a circle
   o2gen: { name: 'Oxygen generator', radius: 0.9, clear: 1.5, own: true },
-  solar: { name: 'Solar array', radius: 1.3, clear: 1.8, own: true },
+  solar: { name: 'Solar array', radius: 1.2, clear: 1.9, own: true },                   // the post and box; the panel overhangs further
   landingpad: { name: 'Landing pad', radius: 0, clear: 3.8, own: true },               // flat: you walk over it
 };
 /** What upgrading does, level by level (index 0 is level 1). Each upgrade costs materials (from your pack or storage) and real time; the building keeps working meanwhile. */
