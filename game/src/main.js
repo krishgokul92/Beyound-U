@@ -54,7 +54,9 @@ function commandSelected(at) {
   selected = selected.filter((id) => guards.some((g) => g.id === id));
   if (!selected.length) {
     const g = guards.filter((k) => Math.hypot(k.x - at.x, k.z - at.z) < 2.5).sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
-    if (g) { selected = [g.id]; hud.toast(`${g.name} selected`, 'shield'); }
+    if (g) { selected = [g.id]; hud.toast(`${g.name} selected`, 'shield'); return; }
+    const b = state.buildings.filter((k) => k.type !== 'rocket' && Math.hypot(k.x - at.x, k.z - at.z) < (BUILDINGS[k.type].radius || 2) + 1.6).sort((x, y) => Math.hypot(x.x - at.x, x.z - at.z) - Math.hypot(y.x - at.x, y.z - at.z))[0];
+    hud.selectBuilding(b ? b.id : null);                                // a building clicked: show it and its upgrade
     return;
   }
   const enemy = state.colonies.find((c) => c.status === 'enemy' && !c.raider && Math.hypot(c.x - at.x, c.z - at.z) < LAND);
@@ -129,7 +131,7 @@ function frame(dt) {
     else if (code === 'Click' && colony) confirm = true;
     else if (code === 'KeyT') { const was = hud.talking; hud.toggleTalk(); if (!was && hud.talking) view.onEvent({ type: 'wave' }, state); }   // a wave as you greet someone
     else if (code === 'Escape' && colony && selected.length && !placing) selected = [];
-    else if (code === 'Escape') { if (!placing && !hud.closeMap() && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
+    else if (code === 'Escape') { if (!placing && !hud.closeFaction() && !hud.closeMap() && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
     else if ((code === 'KeyE' || code === 'Space' || code === 'Enter') && !colony) confirm = true;
   }
   if (placing && (state.player.dead > 0 || !craftCheck(state, placing).ok)) placing = null;

@@ -162,6 +162,7 @@ export function updateFactions(s, dt) {
       else f.nextAttack = s.time + DAY_LENGTH * 0.25;
     }
   }
+  driftStanding(s, dt);
   for (const a of s.attacks) if (a.state !== 'done') (a.by === 'you' ? updateAssault : updateAttack)(s, a, dt);
   for (let i = s.attacks.length - 1; i >= 0; i--) if (s.attacks[i].state === 'done' && s.time - s.attacks[i].arrivesAt > DAY_LENGTH * 3) s.attacks.splice(i, 1);
   if (typeof ownerOf(s) === 'number' && s.player.dead <= 0) garrison(s, ownerOf(s));
@@ -241,3 +242,69 @@ export function holdWhileAway(s) {
   for (const a of s.attacks || []) if (a.state === 'enroute' && a.by !== 'you' && a.arrivesAt <= s.time) { a.arrivesAt = s.time + SIEGE.warnDays * DAY_LENGTH; s.events.push({ type: 'attackwaiting', faction: a.by, name: FACTIONS[a.by].name, planet: s.planets[a.target].name, arrivesAt: a.arrivesAt }); }
 }
 export { FEUD, POD, BUILDINGS, kindOf, roll };
+
+// ---------------------------------------------------------------- dealing with a faction
+// Standing runs from -100 (war to the end) to 100. A pact (at 50 or more) stops their attacks while it lasts; it wears thin
+// over time, and ends if standing falls below 20. A war you declare (or an assault) makes them come sooner; a truce ends it.
+import { ITEMS, NATURAL_OF, PRICES_OF } from './factions_trade.js';
+export const DEAL = { gift: 50, giftStanding: 12, pactAt: 50, pactHolds: 20, truceAt: 0, drift: 2 };
+const clampStanding = (v) => Math.max(-100, Math.min(100, Math.round(v)));
+export function giftFaction(s, fid) {
+  const f = s.factions[fid];
+  if (!f || s.credits < DEAL.gift) return false;
+  s.credits -= DEAL.gift; f.standing = clampStanding(f.standing + DEAL.giftStanding);
+  s.events.push({ type: 'factiondeal', faction: fid, what: 'gift', standing: f.standing });
+  return true;
+}
+export function proposePact(s, fid) {
+  const f = s.factions[fid];
+  if (!f || f.status !== 'rival' || f.standing < DEAL.pactAt) return false;
+  f.status = 'pact';
+  for (const a of s.attacks) if (a.by === fid && a.state === 'enroute') { a.state = 'done'; s.events.push({ type: 'repelled', faction: fid, name: FACTIONS[fid].name, planet: s.planets[a.target].name, how: 'pact' }); }
+  s.events.push({ type: 'factiondeal', faction: fid, what: 'pact', standing: f.standing });
+  return true;
+}
+export function declareWar(s, fid) {
+  const f = s.factions[fid];
+  if (!f || f.status === 'war') return false;
+  f.status = 'war'; f.standing = clampStanding(Math.min(f.standing, -60)); f.nextAttack = Math.min(f.nextAttack, s.time + 1.2 * DAY_LENGTH);
+  s.events.push({ type: 'factiondeal', faction: fid, what: 'war', standing: f.standing });
+  return true;
+}
+export function offerTruce(s, fid) {
+  const f = s.factions[fid];
+  if (!f || f.status !== 'war' || f.standing < DEAL.truceAt || s.attacks.some((a) => a.by === 'you' && a.faction === fid && a.state !== 'done')) return false;
+  f.status = 'rival';
+  s.events.push({ type: 'factiondeal', faction: fid, what: 'truce', standing: f.standing });
+  return true;
+}
+/** What a faction trades: its own world's gem and ore, flares and rocket parts. */
+export const factionStock = (s, fid) => [...NATURAL_OF(s.planets[s.factions[fid].home].kind), 'flare', 'part'];
+/** The value of goods in credits: what they would pay you for yours (give) and charge you for theirs (take). Better standing, better rate. */
+export function barterValue(s, fid, give, take) {
+  const f = s.factions[fid], rate = 1 + f.standing / 200;
+  const worth = (k, side) => { const p = PRICES_OF(k); if (!p) return 0; const foreign = ITEMS[k].kind && ITEMS[k].kind !== s.planets[f.home].kind && (ITEMS[k].cls === 'gem' || ITEMS[k].cls === 'ore'); return p[side] * (foreign && side === 'sell' ? 2 : 1); };
+  const offer = Object.entries(give).reduce((n, [k, c]) => n + worth(k, 'sell') * c, 0) * rate, ask = Object.entries(take).reduce((n, [k, c]) => n + worth(k, 'buy') * c, 0);
+  return { offer: Math.round(offer), ask: Math.round(ask), ok: ask > 0 && offer >= ask };
+}
+/** Swap goods with a faction. They take it if what you offer is worth what you ask for. Not while at war. */
+export function barter(s, fid, give, take) {
+  const f = s.factions[fid], p = s.player;
+  if (!f || f.status === 'war') return false;
+  if (Object.entries(give).some(([k, n]) => (p.inventory[k] || 0) < n) || Object.keys(take).some((k) => !factionStock(s, fid).includes(k))) return false;
+  if (!barterValue(s, fid, give, take).ok) return false;
+  for (const [k, n] of Object.entries(give)) p.inventory[k] -= n;
+  for (const [k, n] of Object.entries(take)) p.inventory[k] = (p.inventory[k] || 0) + n;
+  f.standing = clampStanding(f.standing + 2);
+  s.stats.trades = (s.stats.trades || 0) + 1;
+  s.events.push({ type: 'factiondeal', faction: fid, what: 'barter', standing: f.standing });
+  return true;
+}
+/** Each day standing drifts: a pact wears thin, rivals cool back to rivalry. */
+export function driftStanding(s, dt) {
+  for (const f of s.factions) {
+    const k = DEAL.drift * dt / DAY_LENGTH;
+    if (f.status === 'pact') { f.standing -= k; if (f.standing < DEAL.pactHolds) { f.status = 'rival'; s.events.push({ type: 'factiondeal', faction: f.id, what: 'pactend', standing: Math.round(f.standing) }); } }
+    else if (f.status === 'rival' && f.standing > -20) f.standing -= k;
+  }
+}

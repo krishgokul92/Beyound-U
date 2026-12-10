@@ -6,6 +6,9 @@ import { advise, homeTarget, CONTROLS } from '../sim/guide.js';
 import { BOSSES } from '../sim/story.js';
 import { FACTIONS, SIEGE, ownerOf, activeAttack, planetDefence, planetShielded, declareAssault } from '../sim/factions.js';
 import { clockOf } from '../sim/guide.js';
+import { giftFaction, proposePact, declareWar, offerTruce, barter, barterValue, factionStock, heldBy, DEAL } from '../sim/factions.js';
+import { UPGRADES, upgradeCost, upgrade, levelOf } from '../sim/sim.js';
+import { housing } from '../sim/society.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
 import { CODEX, PERKS, DAILY, todays } from '../sim/events.js';
@@ -108,6 +111,9 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
+    <div class="resbar"></div><div class="buildbar"></div>
+    <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
+    <div class="factionpanel"><header><span class="emb"></span><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
     <div class="selbox"></div><div class="selchip"></div>
     <div class="rotate"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h7a2 2 0 0 1 2 2v6h-2V4H7v16h4v2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm6 12h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zm0 2v4h7v-4zM17 4a5 5 0 0 1 5 5h-2l3 3 3-3h-2a7 7 0 0 0-7-7z"/></svg><b>Turn your phone sideways</b><span>Beyound-U is played in landscape.</span></div>
     <div class="regionmap"><header><img src="./icons/map.png" alt=""><span class="title"></span><button class="x">×</button></header><div class="rmbody"><div class="rmwrap"><canvas width="720" height="720"></canvas><div class="scale"><i></i><span></span></div><div class="rmhint">Click to set a marker · wheel to zoom · drag to move</div></div><div class="side"><div class="filters"></div><div class="stats"></div><button class="centre">Centre on me</button></div></div></div>
@@ -222,6 +228,7 @@ export function createHud(root, state, on) {
   q('.talk .x').addEventListener('pointerdown', () => setTalk(false));
   q('#t-talk').addEventListener('pointerdown', () => setTalk(!talkOpen));
   talkBody.addEventListener('pointerdown', (e) => {
+    const tf = e.target.closest('[data-talkf]'); if (tf) { openFaction(Number(tf.dataset.talkf)); return; }
     const planet = e.target.closest('[data-planet]'); if (planet) { starSel = Number(planet.dataset.planet); talkKey = ''; return; }   // pick a destination on the star chart
     const assault = e.target.closest('[data-assault]');                       // declaring war asks twice
     if (assault) { const id = Number(assault.dataset.assault); if (assaultArm === id) { declareAssault(state, id); assaultArm = null; } else assaultArm = id; talkKey = ''; return; }
@@ -263,7 +270,7 @@ export function createHud(root, state, on) {
       ${row('fuel', 'Fuel cells', p.inventory.fuel, cost.fuel)}${row('food', 'Food', held(s, 'food'), cost.food)}<div class="need"><img src="./icons/rocket.png" alt=""><span>Journey</span><b>${cost.days} day${cost.days > 1 ? 's' : ''}</b></div>
       ${(() => { const own = ownerOf(s, sel.id), assault = s.attacks.find((k) => k.by === 'you' && k.target === sel.id && k.state !== 'done');
         if (own === 'you') return `<div class="need have"><img src="./icons/shield.png" alt=""><span>Held by you</span><b>defence ${planetDefence(s, sel.id)}${planetShielded(s, sel.id) ? ' · shield up' : ''}</b></div>`;
-        if (typeof own === 'number') return `<div class="need short"><img src="./icons/war.png" alt=""><span>Held by ${FACTIONS[own].name}</span><b>strength ${Math.round(s.factions[own].strength)}</b></div>`
+        if (typeof own === 'number') return `<div class="need short"><img src="./icons/war.png" alt=""><span>Held by ${FACTIONS[own].name}</span><b>strength ${Math.round(s.factions[own].strength)}</b></div><button class="talkf" data-talkf="${own}">Talk to ${FACTIONS[own].name}</button>`
           + (assault ? `<div class="need"><span>Your assault</span><b>${s.time < assault.arrivesAt ? `opens in ${clockOf(assault.arrivesAt - s.time)}` : 'is open'}</b></div>` : `<button class="assault${assaultArm === sel.id ? ' armed' : ''}" data-assault="${sel.id}">${assaultArm === sel.id ? `Confirm: go to war with ${FACTIONS[own].name}` : 'Declare an assault'}</button>`);
         return `<div class="need"><img src="./icons/war.png" alt=""><span>${boss.name}</span><b>${shard ? 'shard taken' : 'unclaimed: shard waiting'}</b></div>`; })()}
       <button class="go" data-act="travel" data-id="${sel.id}" ${why ? 'disabled' : ''}>${why ? why : `Travel to ${sel.name}`}</button></div>`;
@@ -344,16 +351,110 @@ export function createHud(root, state, on) {
     else on.guardOrder(Number(sel.dataset.guard), kind, arg === undefined ? undefined : Number(arg));
     colKey = '';
   });
-  colBody.addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.id) on.craft(b.dataset.id); else if (b.dataset.act === 'shield') on.shield(); else if (b.dataset.act === 'train') on.train(); else if (b.dataset.order) on.orders(b.dataset.order, Number(b.dataset.col)); colKey = ''; });
+  colBody.addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.talkf !== undefined) openFaction(Number(b.dataset.talkf)); else if (b.dataset.id) on.craft(b.dataset.id); else if (b.dataset.act === 'shield') on.shield(); else if (b.dataset.act === 'train') on.train(); else if (b.dataset.order) on.orders(b.dataset.order, Number(b.dataset.col)); colKey = ''; });
   const hours = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.floor(sec % 3600 / 60)} min` : `${Math.ceil(sec / 60)} min`);
   const JOB = { hold: 'Holding a spot', defend: 'Defending home', patrol: 'On watch', follow: 'With you', march: 'Marching', idle: 'Resting', stroll: 'Resting', out: 'Walking out', harvest: 'Gathering', home: 'Carrying home', fight: 'Fighting', flee: 'Running home', down: 'Down' };
+  const STATUS_TEXT = { rival: 'Rival', pact: 'In a pact', war: 'At war' };
+  // ---- the colony view's bars: what you have and how it changes, and what you can build
+  const resEl = q('.resbar'), buildEl = q('.buildbar'), bpanel = q('.bpanel'), bbody = q('.bpanel .body');
+  let resKey = '', buildKey = '', bSel = null, bKey = '';
+  function drawColonyBars(s) {
+    const pc = s.colonies.find((c) => c.player), people = s.colonists.filter((c) => c.colony === pc.id), workers = people.filter((c) => !c.guard).length, daysPerHour = 3600 / DAY_LENGTH;
+    const res = [['gem', 'Crystals', held(s, 'gem', true), workers * 3 * daysPerHour], ['ore', 'Ore', held(s, 'ore', true), workers * 3 * daysPerHour], ['food', 'Food', held(s, 'food', true), -people.length * daysPerHour],
+      ['fuel', 'Fuel', s.player.inventory.fuel + s.storage.fuel, 0], ['credits', 'Credits', s.credits, 0], ['people', 'People', `${workers} + ${people.length - workers} guards`, 0]];
+    const key = res.map((r) => r[2] + ':' + r[3]).join('|') + housing(s);
+    if (key !== resKey) { resKey = key; resEl.innerHTML = res.map(([k, label, n, rate]) => `<div title="${label}"><img src="./icons/${k === 'people' ? 'trade' : k === 'credits' ? 'credits' : ICON[k]}.png" alt=""><b>${n}</b>${rate ? `<i class="${rate > 0 ? 'up' : 'down'}">${rate > 0 ? '+' : ''}${Math.round(rate)}/h</i>` : ''}</div>`).join(''); }
+    const builds = RECIPES.filter((r) => r.kind === 'build' && r.id !== 'rocket' || r.id === 'rocket');
+    const bkey = builds.map((r) => { const c = craftCheck(s, r.id); return r.id + c.ok + c.bench + Object.keys(r.cost).map((k) => held(s, k) >= r.cost[k]).join(); }).join('|');
+    if (bkey !== buildKey) {
+      buildKey = bkey;
+      buildEl.innerHTML = builds.map((r) => { const c = craftCheck(s, r.id);
+        return `<button class="card${c.ok ? '' : ' no'}" data-build="${r.id}" title="${r.text}${c.bench ? ' Needs your workbench near you.' : ''}"><img src="./icons/${r.icon}.png" alt=""><b>${recipeName(r)}</b><span>${Object.entries(r.cost).map(([k, n]) => `<u class="${held(s, k) >= n ? '' : 'short'}">${n} ${costName(k)}</u>`).join(' ')}</span><em>${BUILD_TIME[r.id] >= 60 ? Math.round(BUILD_TIME[r.id] / 60) + ' min' : BUILD_TIME[r.id] + ' s'}</em></button>`; }).join('');
+    }
+    if (bSel !== null) drawBuilding(s);
+  }
+  buildEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-build]'); if (b) { if (craftCheck(state, b.dataset.build).ok) on.craft(b.dataset.build); else toast(b.title, 'craft'); } });
+  /** The building you clicked in the colony view: what it does now, what the next level does, and the upgrade. */
+  function drawBuilding(s) {
+    const b = s.buildings.find((k) => k.id === bSel);
+    if (!b) { bSel = null; bpanel.classList.remove('open'); return; }
+    const cost = upgradeCost(b), u = UPGRADES[b.type], lv = levelOf(b), r = RECIPES.find((k) => k.id === b.type);
+    const key = [b.id, lv, b.upgradeAt && Math.ceil((b.upgradeAt - s.clock) / 5), b.seized, ready(s, b), cost && Object.keys(cost).map((k) => held(s, k, true)).join()].join('|');
+    if (key === bKey) return;
+    bKey = key;
+    bpanel.querySelector('img').src = `./icons/${r ? r.icon : 'build'}.png`;
+    bpanel.querySelector('.t').textContent = `${BUILDINGS[b.type].name}${u ? ` · level ${lv}` : ''}`;
+    const facts = b.type === 'shelter' ? [['Settlers housed', 2 + lv - 1, 2 + lv], ['Guards', GUARD.perShelter + lv - 1, GUARD.perShelter + lv]]
+      : b.type === 'turret' ? [['Damage', u.damage[lv - 1], u.damage[lv]], ['Range', u.range[lv - 1] + ' m', u.range[lv] ? u.range[lv] + ' m' : null]]
+      : b.type === 'shieldgen' ? [['Shield lasts', u.hours[lv - 1] + ' h', u.hours[lv] ? u.hours[lv] + ' h' : null]] : [];
+    bbody.innerHTML = `<small>${r ? r.text : ''}</small>${b.seized ? '<p class="bad">Stopped: a faction holds this world. Take it back to use it again.</p>' : !ready(s, b) ? `<p>Being built: ${hours(buildLeft(s, b))} left</p>` : ''}
+      ${facts.length ? `<div class="facts">${facts.map(([name, now, next]) => `<div><span>${name}</span><b>${now}</b>${next !== undefined && next !== null && cost ? `<i>→ ${next}</i>` : ''}</div>`).join('')}</div>` : ''}
+      ${!u ? '' : b.upgradeAt ? `<p class="good">Upgrading to level ${b.upgradeTo}: ${hours(b.upgradeAt - s.clock)} left. It keeps working meanwhile.</p>`
+        : cost ? `<h5>Upgrade to level ${lv + 1}</h5>${Object.entries(cost).map(([k, n]) => `<div class="need ${held(s, k, true) >= n ? 'have' : 'short'}"><img src="./icons/${ICON[k]}.png" alt=""><span>${costName(k)}</span><b>${held(s, k, true)} / ${n}</b></div>`).join('')}
+          <button class="upgo" data-upgrade="${b.id}" ${ready(s, b) && Object.entries(cost).every(([k, n]) => held(s, k, true) >= n) ? '' : 'disabled'}><span>Upgrade</span><em>${hours(u.time[lv - 1])}</em></button>` : '<p class="good">Fully upgraded.</p>'}`;
+  }
+  bbody.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-upgrade]'); if (b && !b.disabled) { upgrade(state, Number(b.dataset.upgrade)); bKey = ''; } });
+  q('.bpanel .x').addEventListener('pointerdown', () => { bSel = null; bpanel.classList.remove('open'); });
+  function selectBuilding(id) { bSel = id; bKey = ''; bpanel.classList.toggle('open', id !== null); }
+
+  // ---- a faction: who they are, how they see you, trade by swapping goods, and pact, truce or war
+  const fpanel = q('.factionpanel'), fbody = q('.factionpanel .body');
+  let fSel = null, fKey = '', warArm = false;
+  const deal = { give: {}, take: {} };
+  const EMBLEM = {
+    flame: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-5 0-9z"/>',
+    ring: '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/><circle cx="12" cy="12" r="2"/>',
+    leaf: '<path d="M4 20C4 9 11 4 20 4c0 9-5 16-16 16zm2-2c4-4 7-7 10-11-4 2-7 6-10 11z"/>',
+  };
+  const emblem = (fid, size = 28) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${FACTIONS[fid].color}">${EMBLEM[FACTIONS[fid].emblem]}</svg>`;
+  const portrait = (fid) => `<svg class="portrait" viewBox="0 0 120 120"><rect width="120" height="120" rx="12" fill="#151a26"/><path d="M14 120c4-28 22-38 46-38s42 10 46 38z" fill="${FACTIONS[fid].color}"/><path d="M30 120c3-18 14-26 30-26s27 8 30 26z" fill="#e9e3d6" opacity=".9"/>
+    <circle cx="60" cy="52" r="30" fill="#e9e3d6"/><path d="M38 50a22 18 0 0 1 44 0v6a22 16 0 0 1-44 0z" fill="#1b2638"/><path d="M44 47a16 10 0 0 1 20-6" stroke="${FACTIONS[fid].color}" stroke-width="4" fill="none" opacity=".8"/><circle cx="60" cy="22" r="5" fill="${FACTIONS[fid].color}"/></svg>`;
+  function openFaction(fid) { fSel = fid; fKey = ''; warArm = false; deal.give = {}; deal.take = {}; fpanel.classList.add('open'); }
+  q('.factionpanel .x').addEventListener('pointerdown', () => { fSel = null; fpanel.classList.remove('open'); });
+  function drawFaction(s) {
+    if (fSel === null) return;
+    const f = s.factions[fSel], F = FACTIONS[fSel], p = s.player;
+    const mine = Object.keys(ITEMS).filter((k) => p.inventory[k] > 0 && PRICES[ITEMS[k].cls]), theirs = factionStock(s, fSel), v = barterValue(s, fSel, deal.give, deal.take);
+    const key = [fSel, f.status, Math.round(f.standing), s.credits, warArm, JSON.stringify(deal), mine.map((k) => p.inventory[k]).join(), heldBy(s, fSel).join(), s.attacks.filter((a) => a.state !== 'done').length].join('|');
+    if (key === fKey) return;
+    fKey = key;
+    q('.factionpanel .emb').innerHTML = emblem(fSel);
+    q('.factionpanel .t').textContent = F.name;
+    const step = (side, k, n, max) => `<div class="tr"><img src="./icons/${ICON[k]}.png" alt=""><span>${ITEMS[k].name}</span><button data-deal="${side}:${k}:-1" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button data-deal="${side}:${k}:1" ${n < max ? '' : 'disabled'}>+</button></div>`;
+    const attacking = s.attacks.find((a) => a.by === fSel && a.state !== 'done');
+    fbody.innerHTML = `<div class="who">${portrait(fSel)}<div><b>${F.leader}</b><small>"${F.motto}"</small>
+        <div class="meter"><i style="left:${(f.standing + 100) / 2}%"></i></div><div class="scale"><span>Enemy</span><span>Rival</span><span>Pact</span></div>
+        <p>${STATUS_TEXT[f.status]} · standing ${f.standing > 0 ? '+' : ''}${Math.round(f.standing)} · strength ${Math.round(f.strength)}</p>
+        <p>Holds ${heldBy(s, fSel).map((id) => s.planets[id].name).join(', ') || 'no world yet'}.${attacking ? ` <b class="bad">On their way to ${s.planets[attacking.target].name}: ${clockOf(attacking.arrivesAt - s.time)}.</b>` : ''}</p></div></div>
+      ${f.status === 'war' ? '<p class="bad">At war: they will not trade. A truce needs their standing back to 0.</p>' : `<div class="barter"><div><h5>Your offer</h5>${mine.map((k) => step('give', k, deal.give[k] || 0, p.inventory[k])).join('') || '<small>Nothing to offer.</small>'}</div>
+        <div><h5>Their goods</h5>${theirs.map((k) => step('take', k, deal.take[k] || 0, 99)).join('')}</div></div>
+        <div class="value ${v.ok ? 'good' : 'bad'}">Your offer is worth ${v.offer} to them; you ask for ${v.ask}. ${v.ask ? (v.ok ? 'They accept.' : 'Not enough.') : ''}</div>
+        <button class="tradego" data-fact="barter" ${v.ok ? '' : 'disabled'}>Trade</button>`}
+      <div class="acts"><button class="gift" data-fact="gift" ${s.credits >= DEAL.gift ? '' : 'disabled'}>Gift ${DEAL.gift} credits</button>
+        ${f.status === 'war' ? `<button class="pact" data-fact="truce" ${f.standing >= DEAL.truceAt ? '' : 'disabled'}>Offer a truce</button>`
+          : `<button class="pact" data-fact="pact" ${f.status === 'rival' && f.standing >= DEAL.pactAt ? '' : 'disabled'}>${f.status === 'pact' ? 'In a pact' : `Propose a pact (needs +${DEAL.pactAt})`}</button>
+             <button class="war${warArm ? ' armed' : ''}" data-fact="war">${warArm ? 'Confirm: declare war' : 'Declare war'}</button>`}</div>
+      <small>${f.status === 'pact' ? 'While the pact holds they will not attack you. It wears thin over time: gifts and trade keep it.' : 'Rivals race you to the wardens and come for your weakest planet. A pact stops that while it lasts.'}</small>`;
+  }
+  fbody.addEventListener('pointerdown', (e) => {
+    const d = e.target.closest('[data-deal]');
+    if (d && !d.disabled) { const [side, k, n] = d.dataset.deal.split(':'); deal[side][k] = Math.max(0, (deal[side][k] || 0) + Number(n)); if (!deal[side][k]) delete deal[side][k]; return; }
+    const b = e.target.closest('[data-fact]'); if (!b || b.disabled) return;
+    const act = b.dataset.fact;
+    if (act === 'war' && !warArm) { warArm = true; return; }
+    if (act === 'gift') giftFaction(state, fSel); else if (act === 'pact') proposePact(state, fSel); else if (act === 'truce') offerTruce(state, fSel);
+    else if (act === 'war') { declareWar(state, fSel); warArm = false; }
+    else if (act === 'barter' && barter(state, fSel, deal.give, deal.take)) { deal.give = {}; deal.take = {}; toast('Trade done', 'trade'); }
+    fKey = '';
+  });
+
   function drawColony(s) {
     const p = s.player, pc = s.colonies.find((c) => c.player), all = s.colonists.filter((c) => c.colony === pc.id), mine = all.filter((c) => !c.guard), guards = guardsOf(s);
     const order = s.orders || { kind: 'guard' }, enemies = s.colonies.filter((c) => c.status === 'enemy' && !c.raider), training = s.training || [];
     const homes = s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).length, gen = s.buildings.some((b) => b.type === 'shieldgen' && ready(s, b));
     const up = shielded(s), crystals = p.inventory.crystal + s.storage.crystal, strength = defenceStrength(s);
     const key = [homes, gen, up && Math.floor((s.shieldUntil - s.clock) / 60), Math.floor(Math.max(0, PROTECTION - s.clock) / 60), crystals, strength, all.map((c) => c.state + (c.hunger || '') + JSON.stringify(c.order || '')).join(), s.buildings.length, order.kind + (order.colony ?? ''), enemies.length, training.map((j) => Math.ceil((j.doneAt - s.clock) / 10)).join(), canAfford(s, GUARD.cost), guardRoom(s),
-      Object.values(s.storage).join(), RECIPES.map((r) => craftCheck(s, r.id).ok).join()].join('|');
+      Object.values(s.storage).join(), RECIPES.map((r) => craftCheck(s, r.id).ok).join(), s.factions.map((f) => f.status + Math.round(f.standing)).join(), housing(s)].join('|');
     if (key === colKey) return;
     colKey = key;
     const safe = s.clock < PROTECTION ? `<b class="good">New-colony protection: ${hours(PROTECTION - s.clock)} left</b>` : up ? `<b class="good">Shield up: ${hours(s.shieldUntil - s.clock)} left</b>` : '<b class="bad">No protection: raiders may come</b>';
@@ -361,8 +462,8 @@ export function createHud(root, state, on) {
     colBody.innerHTML = !homes ? '<small>Finish a shelter to found your colony. Its land reaches 22 m around it.</small>' : `
       <div class="line">${safe}</div>
       <div class="line">Defence <b class="${strength >= RAID_STRENGTH ? 'good' : 'bad'}">${strength} / ${RAID_STRENGTH}</b><small>needed to hold off a raid while you are away. A turret counts 2, an armed settler 1.</small></div>
-      <div class="line"><button data-act="shield" ${gen && crystals >= SHIELD_COST ? '' : 'disabled'}>${gen ? `${up ? 'Extend' : 'Raise'} shield · ${SHIELD_TIME / 3600} h · ${SHIELD_COST} crystal` : 'Shield needs a generator'}</button></div>
-      <h4>People (${mine.length} / ${homes * 2})</h4>${mine.map((c) => `<div class="row"><span>${c.name}</span><em>${JOB[c.state] || 'Busy'}</em></div>`).join('') || '<small>Nobody yet. Settlers land at the landing site about once a day.</small>'}
+      <div class="line"><button data-act="shield" ${gen && crystals >= SHIELD_COST ? '' : 'disabled'}>${gen ? `${up ? 'Extend' : 'Raise'} shield · ${UPGRADES.shieldgen.hours[s.buildings.filter((b) => b.type === 'shieldgen' && ready(s, b)).reduce((m, b) => Math.max(m, b.level || 1), 1) - 1]} h · ${SHIELD_COST} crystal` : 'Shield needs a generator'}</button></div>
+      <h4>People (${mine.length} / ${housing(s)})</h4>${mine.map((c) => `<div class="row"><span>${c.name}</span><em>${JOB[c.state] || 'Busy'}</em></div>`).join('') || '<small>Nobody yet. Settlers land at the landing site about once a day.</small>'}
       <h4>Defence force (${guards.length} / ${homes * GUARD.perShelter})</h4>
       ${guards.map((c) => { const o = c.order ? (c.order.kind === 'attack' ? 'attack:' + c.order.colony : c.order.kind) : 'squad';
         return `<div class="row guardrow"><span>${c.name}${c.hunger ? ' <i class="hungry">hungry</i>' : ''}</span><select data-guard="${c.id}">
@@ -372,8 +473,8 @@ export function createHud(root, state, on) {
       <div class="line"><button data-act="train" ${guardRoom(s) && canAfford(s, GUARD.cost) ? '' : 'disabled'}>${guardRoom(s) ? `Train a guard · ${GUARD.time / 60} min · ${Object.entries(GUARD.cost).map(([k, n]) => `${n} ${costName(k)}`).join(', ')}` : 'Barracks full: build another shelter'}</button></div>
       ${guards.length ? `<div class="orders"><button data-order="guard" class="${order.kind === 'guard' ? 'on' : ''}">Guard home</button><button data-order="follow" class="${order.kind === 'follow' ? 'on' : ''}">Follow me</button>${enemies.map((c) => `<button data-order="attack" data-col="${c.id}" class="war ${order.kind === 'attack' && order.colony === c.id ? 'on' : ''}">Attack ${c.name}</button>`).join('')}</div>${enemies.length ? '' : '<small>Declare a colony your enemy (talk to it) to be able to attack it.</small>'}` : ''}
       <h4>Stored</h4><div class="stored">${stored}</div>
-      <h4>Build <small>then click the ground</small></h4><div class="acts">${RECIPES.filter((r) => r.kind === 'build').map((r) => { const c = craftCheck(s, r.id);
-        return `<button data-id="${r.id}" ${c.ok ? '' : 'disabled'} title="${r.text}"><img src="./icons/${r.icon}.png" alt="">${recipeName(r)}<i>${Object.entries(r.cost).map(([k, n]) => `${n} ${costName(k)}`).join(', ')}${c.bench ? ' · needs workbench near you' : ''}</i></button>`; }).join('')}</div>`;
+      <h4>Factions</h4>${s.factions.map((f) => `<div class="row"><span style="color:${FACTIONS[f.id].color}">${FACTIONS[f.id].name}</span><em>${STATUS_TEXT[f.status]} · ${f.standing > 0 ? '+' : ''}${Math.round(f.standing)}</em><button data-talkf="${f.id}">Talk</button></div>`).join('')}
+      <small>Click one of your buildings to see it and upgrade it. Build from the bar along the bottom.</small>`;
   }
 
   // ---- the guide: one line at the top saying what matters most right now, and which way to go
@@ -644,7 +745,8 @@ export function createHud(root, state, on) {
 
   function update(s, target, view, dt, placing, colony) {
     root.classList.toggle('incolony', !!colony);
-    if (colony) drawColony(s);
+    if (colony) { drawColony(s); drawColonyBars(s); } else if (bSel !== null) selectBuilding(null);
+    drawFaction(s);
     const p = s.player;
     for (const [k] of VITALS) {
       const el = vitals[k], v = Math.round(p[k]);
@@ -870,5 +972,5 @@ export function createHud(root, state, on) {
       requestAnimationFrame(() => { el.classList.add('on'); const ship = el.querySelector('.ship'); setTimeout(() => { ship.style.marginLeft = x1 + 'px'; ship.style.marginTop = y1 + 'px'; }, 300); });
       return new Promise((resolve) => setTimeout(resolve, 3400));
     }, toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
-    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
+    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

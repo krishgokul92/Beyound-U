@@ -1522,6 +1522,7 @@ test('a marker set on the map leads the guide there and clears itself when reach
 
 // ---- phase 6: planet control, rival factions, announced attacks and sieges
 import { claim, ownerOf, youHold, declareAssault, planetDefence, SIEGE, FACTIONS, activeAttack } from '../src/sim/factions.js';
+import { giftFaction, proposePact, declareWar, offerTruce, barter, factionStock, DEAL } from '../src/sim/factions.js';
 import { WORLD_KEYS } from '../src/sim/sim.js';
 import { upgrade, UPGRADES } from '../src/sim/sim.js';
 import { housing } from '../src/sim/society.js';
@@ -1687,4 +1688,30 @@ test('upgrades cost materials and real time, keep the building working, and rais
   assert.equal(s.buildings.find((b) => b.id === 9).level, 2);
   const before = s.clock; s.storage.crystal = 20; assert.ok(raiseShield(s));
   assert.equal(s.shieldUntil - before, SHIELD_TIME * 1.5, 'a level 2 generator holds the shield half as long again');
+});
+
+test('dealing with a faction: gifts raise standing, a pact stops their attacks until it wears thin, war brings them sooner, barter swaps goods', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s); holding(s);
+  s.control[1] = { owner: 0, since: 0, safeUntil: 0 }; s.factions[0].home = 1; s.factions[0].nextAttack = 0;
+  run(s, 0.2, {});
+  assert.ok(s.attacks.some((a) => a.by === 0 && a.state === 'enroute'));
+  s.credits = 400;
+  for (let i = 0; i < 6; i++) giftFaction(s, 0);
+  assert.ok(s.factions[0].standing >= DEAL.pactAt);
+  assert.ok(proposePact(s, 0));
+  assert.ok(s.attacks.filter((a) => a.by === 0).every((a) => a.state === 'done'), 'the attack on its way is called off');
+  s.factions[0].nextAttack = 0; run(s, 0.2, {});
+  assert.ok(!s.attacks.some((a) => a.by === 0 && a.state === 'enroute'), 'no attacks in a pact');
+  s.factions[0].standing = DEAL.pactHolds + 1; s.factions[0].nextAttack = 1e12;
+  for (let t = 0; t < DAY_LENGTH; t += 60) { s.player.o2 = s.player.food = s.player.water = s.player.health = 100; run(s, 60, {}, 2); }
+  assert.equal(s.factions[0].status, 'rival', 'a pact wears thin');
+  // barter: their own world's goods for yours
+  const theirs = factionStock(s, 0)[0];
+  s.player.inventory.crystal = 30;
+  assert.equal(barter(s, 0, { crystal: 1 }, { [theirs]: 5 }), false, 'a poor offer is refused');
+  assert.ok(barter(s, 0, { crystal: 20 }, { [theirs]: 2 }));
+  assert.equal(s.player.inventory[theirs], 2);
+  assert.ok(declareWar(s, 0)); assert.equal(s.factions[0].status, 'war');
+  assert.equal(barter(s, 0, { crystal: 5 }, { [theirs]: 1 }), false, 'no trade in war');
+  s.factions[0].standing = 5; assert.ok(offerTruce(s, 0)); assert.equal(s.factions[0].status, 'rival');
 });
