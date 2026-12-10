@@ -165,6 +165,6 @@ export function advise(s, opts = {}) {
 export const CONTROLS = [
   ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building'],
   ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
-  ['R', 'Get in or out of the rover'], ['V', 'Colony view'], ['M', 'Big map'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
+  ['R', 'Get in or out of the rover'], ['V', 'Colony view · drag a box to pick guards, click to send them, right-drag to turn'], ['M', 'Map · click it to set a marker the guide leads you to'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
 ];
 export { isNight };
