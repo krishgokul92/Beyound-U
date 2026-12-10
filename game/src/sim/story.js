@@ -2,13 +2,16 @@
 // gear that changes how you move, the guardian of each planet, and the ending. Game rules only: no drawing.
 import { rng } from './noise.js';
 import { heightAt, lavaAt, envOf, kindOf, sites, altarPillars, SITE_TYPES, REGION_HALF, PLAY_RADIUS, POD } from './world.js';
-import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, itemsFor, nodeReady, sheltered, roll } from './sim.js';
+import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, itemsFor, nodeReady, sheltered, roll, pickUpPack, nearBuilding, BUILDINGS } from './sim.js';
+import { dropTargets, catalogue, checkLogs, PERKS } from './events.js';
 
 // ---------------------------------------------------------------- the story
 /** Steps of the opening and the main quest, in order. */
 export const STEPS = ['crash', 'leak', 'beacon', 'prepare', 'signal', 'assemble', 'done'];
 export const atLeast = (s, step) => STEPS.indexOf(s.story.step) >= STEPS.indexOf(step);
-export const newStory = () => ({ step: 'crash', fragments: [], lore: [], night1: 'waiting', ending: null, t: 0, opening: true });
+export const newStory = () => ({ step: 'crash', fragments: [], lore: [], night1: 'waiting', ending: null, t: 0, opening: true, light: 1, n1t: 0 });
+/** The pod's floodlight on the first night: it dims over `drain` seconds; a crank (hold E for `time`) puts back `crank`. */
+export const LIGHT = { drain: 45, crank: 0.4, time: 1.6, low: 0.65 };
 /** A save from before the story: it joins the main quest without replaying the crash. */
 export const lateStory = () => ({ ...newStory(), step: 'prepare', night1: 'done', opening: false });
 
@@ -88,8 +91,9 @@ export const siteOpen = (s, site) => { const at = s.opened[site.id]; if (at === 
 export function scan(s) {
   const p = s.player, deep = p.tools.deepscanner;
   if ((p.scanCd || 0) > 0 || p.dead > 0) return false;
-  p.scanCd = deep ? SCAN.deepCooldown : SCAN.cooldown;
+  p.scanCd = (deep ? SCAN.deepCooldown : SCAN.cooldown) * (s.perks && s.perks.xeno ? PERKS.xeno.scan : 1);
   const range = deep ? SCAN.deep : SCAN.range;
+  catalogue(s, range);
   const found = sites(s.seed).filter((site) => siteOpen(s, site) && Math.hypot(site.x - p.x, site.z - p.z) < range).map((site) => site.id);
   for (const id of found) if (!s.known.includes(id)) s.known.push(id);
   const buried = deep ? s.predators.filter((c) => c.state === 'buried' && Math.hypot(c.x - p.x, c.z - p.z) < range).map((c) => c.id) : [];
@@ -112,6 +116,9 @@ function loot(s, site) {
     if (r() < 0.4) { rarity = 'epic'; add(pick(foreign), 4); } }
   else if (site.type === 'ruin') { add(itemsFor(s, 'gem')[0], 4 + Math.floor(r() * 4)); rarity = 'epic'; lore = 'carving'; credits = r() < 0.3 ? 100 : 0; if (credits) rarity = 'legendary'; }
   else if (site.type === 'geyser') { add(itemsFor(s, 'gem')[0], 6 + Math.floor(r() * 5)); rarity = 'rare'; if (r() < 0.25) { add(pick(foreign), 3); rarity = 'epic'; } }
+  if (site.type === 'wreck' || site.type === 'outpost') {                 // the rocket is built from salvage
+    if (!s.buildings.some((b) => b.type === 'rocket') && !s.stats.travels) add('part', 1); else credits += 30;
+  }
   return { got, credits, rarity, lore };
 }
 
@@ -129,6 +136,7 @@ function openSite(s, site) {
   }
   if (site.type === 'ruin') reveal(s, site.x, site.z, 120);           // the carvings are a map of the land around
   s.events.push({ type: 'loot', site: site.id, kind: site.type, x: site.x, z: site.z, got, credits, rarity, log });
+  checkLogs(s);
 }
 
 // ---------------------------------------------------------------- holding E on something other than a plant
@@ -144,6 +152,12 @@ export function interactTarget(s) {
     const d = Math.hypot(site.x - p.x, site.z - p.z) - SITE_TYPES[site.type].solid;
     if (d < REACH && siteOpen(s, site)) offer({ key: 'site' + site.id, label: `${SITE_TYPES[site.type].verb} the ${SITE_TYPES[site.type].name.toLowerCase()}`, time: site.type === 'crate' ? 0.8 : 1.6, x: site.x, z: site.z, run: () => openSite(s, site) }, d);
   }
+  for (const pack of s.packs) { const d = Math.hypot(pack.x - p.x, pack.z - p.z) - 0.3; if (d < REACH) offer({ key: 'pack' + pack.id, label: 'Pick up your backpack', time: 0.8, x: pack.x, z: pack.z, run: () => pickUpPack(s, pack) }, d); }
+  dropTargets(s, offer, REACH);
+  if (canRest(s)) {                                                   // a night in a shelter (or the pod) can be slept through
+    const shelter = nearBuilding(s, 'shelter', BUILDINGS.shelter.safe);
+    if (shelter) offer({ key: 'rest', label: 'Rest until dawn', time: 1.2, x: shelter.x, z: shelter.z, run: () => startRest(s) }, Math.max(0, Math.hypot(shelter.x - p.x, shelter.z - p.z) - BUILDINGS.shelter.radius - 1));
+  }
   const altar = sites(s.seed).find((k) => k.type === 'altar'), b = s.boss;
   if (altar && b && b.state === 'dead' && !s.story.fragments.includes(kindOf(s.seed)) && Math.hypot(altar.x - p.x, altar.z - p.z) < 3)
     offer({ key: 'shard', label: 'Take the signal shard', time: 1.2, x: altar.x, z: altar.z, run: () => takeShard(s) }, 0);
@@ -153,6 +167,8 @@ export function interactTarget(s) {
       if (st === 'leak') offer({ key: 'patch', label: 'Patch your suit with the pod\'s repair kit', time: 2.5, x: POD.x, z: POD.z, run: () => advance(s, 'beacon') }, d);
       else if (st === 'beacon' && held(s, 'ore') >= 2 && held(s, 'gem') >= 1) offer({ key: 'radio', label: 'Repair the pod\'s radio (2 ore, 1 gem)', time: 3, x: POD.x, z: POD.z, run: () => { spend(s, { ore: 2, gem: 1 }); advance(s, 'prepare'); } }, d);
       else if (st === 'assemble') offer({ key: 'assemble', label: 'Join the four shards into the beacon', time: 3, x: POD.x, z: POD.z, run: () => { s.story.ending = 'choose'; s.events.push({ type: 'ending' }); } }, d);
+      else if (s.story.night1 === 'active' && s.story.light < LIGHT.low) offer({ key: 'crank', label: 'Crank the floodlight', time: LIGHT.time, x: POD.x, z: POD.z, run: () => crank(s) }, d);
+      else if (canRest(s)) offer({ key: 'rest', label: 'Rest in the pod until dawn', time: 1.2, x: POD.x, z: POD.z, run: () => startRest(s) }, d);
     }
   }
   return best;
@@ -160,14 +176,17 @@ export function interactTarget(s) {
 
 /** Hold E on the current target. Returns true while working on something (so plants are left alone). */
 export function updateInteract(s, dt, input) {
-  const p = s.player, t = input.harvest && p.speed === 0 ? interactTarget(s) : null;
+  const p = s.player;
+  if (!input.harvest) p.spent = false;
+  if (p.spent) return true;                                                // let go of E before the next thing: one hold, one action
+  const t = input.harvest && p.speed === 0 ? interactTarget(s) : null;
   if (!t) { p.work = null; return false; }
   const node = nearestPlant(s);
   if (node && Math.hypot(node.x - p.x, node.z - p.z) < Math.hypot(t.x - p.x, t.z - p.z) - 1.5) { p.work = null; return false; }
   if (!p.work || p.work.key !== t.key) p.work = { key: t.key, progress: 0, label: t.label };
   p.work.progress += dt / t.time;
   p.yaw += ((((Math.atan2(t.x - p.x, t.z - p.z) - p.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI)) * Math.min(1, dt * 10);
-  if (p.work.progress >= 1) { p.work = null; t.run(); }
+  if (p.work.progress >= 1) { p.work = null; p.spent = true; t.run(); }
   return true;
 }
 const nearestPlant = (s) => s.nodes.find((n) => nodeReady(s, n) && Math.hypot(n.x - s.player.x, n.z - s.player.z) < 2.4) || null;
@@ -185,13 +204,26 @@ function updateOpening(s, dt) {
   // the first night: stalkers come to look at the pod, but cannot reach you beside it
   if (s.planet === 0 && st.night1 !== 'done') {
     const phase = dayPhase(s);
-    if (st.night1 === 'waiting' && phase > 0.74 && s.time < DAY_LENGTH * 1.2) { st.night1 = 'active'; s.events.push({ type: 'firstnight' }); }
+    if (st.night1 === 'waiting' && phase > 0.74 && s.time < DAY_LENGTH * 1.2) { st.night1 = 'active'; st.light = 1; st.n1t = 0; st.testT = 6; s.events.push({ type: 'firstnight' }); }
     if (st.night1 === 'active') {
+      st.n1t = (st.n1t || 0) + dt;
+      const was = st.light ?? 1;
+      if (!p.resting) st.light = Math.max(0, was - dt / LIGHT.drain);
+      if (was > 0 && st.light <= 0) s.events.push({ type: 'lightout' });
+      // the stalkers keep to the edge of the light; as it dims they come closer, and in the dark they come in
+      const ring = st.light > 0.3 ? 13 : 9;
       const near = s.predators.filter((c) => c.kind === 'stalker' && c.state !== 'dead' && c.state !== 'gone').sort((a, b) => Math.hypot(a.x - POD.x, a.z - POD.z) - Math.hypot(b.x - POD.x, b.z - POD.z)).slice(0, 2);
-      for (const [i, c] of near.entries()) if (c.state === 'idle' || c.state === 'prowl' || c.state === 'return') {
-        const a = s.time * 0.25 + i * Math.PI; Object.assign(c, { state: 'prowl', timer: 10, tx: POD.x + Math.sin(a) * 13, tz: POD.z + Math.cos(a) * 13, lairX: POD.x, lairZ: POD.z });
+      for (const [i, c] of near.entries()) if ((c.state === 'idle' || c.state === 'prowl' || c.state === 'return') && st.light > 0 && !(c.testing > s.time)) {
+        if (!c.lair0) c.lair0 = [c.lairX, c.lairZ];                         // remember the real lair: they go back there at dawn
+        const a = Math.atan2(c.x - POD.x, c.z - POD.z) + (i ? -0.35 : 0.35);   // walk round the ring from where it stands, never across it
+        Object.assign(c, { state: 'prowl', timer: 10, tx: POD.x + Math.sin(a) * ring, tz: POD.z + Math.cos(a) * ring, lairX: POD.x, lairZ: POD.z });
       }
-      if (phase > 0.24 && phase < 0.5) { st.night1 = 'done'; p.inventory.medkit++; s.events.push({ type: 'dawn1' }); for (const c of near) c.state = 'return'; }
+      if (st.light > 0 && (st.testT = (st.testT ?? 6) - dt) <= 0) {      // now and then one tests the edge of the light, then thinks better of it
+        st.testT = 7 + roll(s) * 5;
+        const c = near[Math.floor(roll(s) * near.length)];
+        if (c && c.state === 'prowl') { const a = Math.atan2(c.x - POD.x, c.z - POD.z); Object.assign(c, { tx: POD.x + Math.sin(a) * 6.5, tz: POD.z + Math.cos(a) * 6.5, timer: 4, testing: s.time + 4 }); s.events.push({ type: 'lighttest', id: c.id, x: c.x, z: c.z }); }
+      }
+      if (phase > 0.24 && phase < 0.5) { st.night1 = 'done'; st.light = 1; p.inventory.medkit++; s.events.push({ type: 'dawn1' }); for (const c of s.predators) if (c.lair0) { Object.assign(c, { state: 'return', timer: 30, lairX: c.lair0[0], lairZ: c.lair0[1] }); delete c.lair0; } }
     }
   }
   if (st.step === 'prepare' && p.tools.blaster) advance(s, 'signal');
@@ -200,7 +232,34 @@ function updateOpening(s, dt) {
 /** While the suit leaks, air runs out four times as fast. */
 export const leakFactor = (s) => (s.story.step === 'leak' ? 4 : 1);
 /** Your crashed pod shelters you until you have a real shelter: air refills beside it, and nothing can reach you there. */
-export const podShelters = (s) => s.planet === 0 && Math.hypot(POD.x - s.player.x, POD.z - s.player.z) < 3.6 && s.story.step !== 'leak';
+export const podShelters = (s) => s.planet === 0 && Math.hypot(POD.x - s.player.x, POD.z - s.player.z) < 3.6 && s.story.step !== 'leak' && !(s.story.night1 === 'active' && s.story.light <= 0);
+
+function crank(s) {
+  const st = s.story, was = st.light;
+  st.light = Math.min(1, st.light + LIGHT.crank);
+  s.events.push({ type: 'crank', light: st.light, relit: was <= 0 });
+}
+
+// ---------------------------------------------------------------- resting through the night
+/** You can sleep through a night in a shelter or the pod, if nothing is after you (and on the first night, once the light is up). */
+export function canRest(s) {
+  const p = s.player, phase = dayPhase(s);
+  if (p.resting || p.dead > 0 || !(phase > 0.72 || phase < 0.2) || !sheltered(s)) return false;
+  if (s.predators.some((c) => (c.state === 'chase' || c.state === 'attack') && Math.hypot(c.x - p.x, c.z - p.z) < 30)) return false;
+  if (s.story.night1 === 'active' && (s.story.light < LIGHT.low || (s.story.n1t || 0) < 25)) return false;
+  return true;
+}
+function startRest(s) { s.player.resting = true; s.player.work = null; s.events.push({ type: 'rest' }); }
+/** Resting goes on until dawn, and only while you stay sheltered. */
+export const isResting = (s) => { const phase = dayPhase(s); return sheltered(s) && !(phase > 0.25 && phase < 0.7); };
+
+/** Inside a warden's reach, while it lives: no place to wake up or save. */
+export function inArena(s, x, z) {
+  const b = s.boss;
+  if (!b || b.state === 'dead') return false;
+  const altar = sites(s.seed).find((k) => k.type === 'altar');
+  return !!altar && Math.hypot(altar.x - x, altar.z - z) < LEASH + 5;
+}
 
 // ---------------------------------------------------------------- the wardens
 export const BOSSES = {
@@ -250,7 +309,7 @@ function updateBoss(s, dt) {
   const p = s.player, def = bossDef(s), altar = sites(s.seed).find((k) => k.type === 'altar');
   const dp = Math.hypot(p.x - b.x, p.z - b.z), fromAltar = Math.hypot(p.x - altar.x, p.z - altar.z);
   if (b.state === 'dormant') {
-    b.hp = Math.min(def.hp, b.hp + def.hp * 0.05 * dt);
+    b.hp = Math.min(def.hp, b.hp + def.hp * 0.01 * dt);                    // it heals, but slowly: each try wears it down a little more
     if (p.dead <= 0 && fromAltar < WAKE) { b.state = 'roar'; b.t = 0; b.yaw = Math.atan2(p.x - b.x, p.z - b.z); s.events.push({ type: 'bosswake', name: def.name }); }
     return;
   }

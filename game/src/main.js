@@ -1,4 +1,4 @@
-import { ready, travel, travelProblem, travelCost, planetNow, useClass } from './sim/sim.js';
+import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare } from './sim/sim.js';
 import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
 import { chooseEnding } from './sim/story.js';
 import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder } from './sim/society.js';
@@ -58,7 +58,7 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   ending: (choice) => chooseEnding(state, choice),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
   guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
-input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn);
+input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn);
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
 
 document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
@@ -81,7 +81,7 @@ function frame(dt) {
   document.body.classList.toggle('cine', cinematic);
   if (cinematic) { inp.x = inp.y = 0; inp.harvest = inp.fire = false; inp.use = []; inp.pressed = []; }
   view.orbit(inp.camDX, inp.camDY, inp.zoom);
-  for (const key of inp.use) useClass(state, key);
+  for (const key of inp.use) { if (key === 'flare') throwFlare(state); else useClass(state, key); }
   let place = null, confirm = false;
   for (const code of inp.pressed) {
     if (code === 'KeyC') { placing = null; hud.toggleCraft(); }
@@ -110,7 +110,16 @@ function frame(dt) {
   const mx = Math.cos(yaw) * inp.x - Math.sin(yaw) * inp.y, mz = -Math.sin(yaw) * inp.x - Math.cos(yaw) * inp.y;
   if (colony && (state.player.dead > 0 || state.player.driving)) toggleColony();
   if (colony) { view.pan(inp.x, inp.y, dt); tick(state, dt, {}); }
-  else tick(state, dt, { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire, jump: inp.jump, scan: inp.pressed.includes('KeyQ') });
+  else {
+    // asleep, the night runs by: many steps of the world for each frame, until you wake
+    const steps = state.player.resting ? 40 : 1, frameInput = { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire, jump: inp.jump, sprint: inp.sprint, scan: inp.pressed.includes('KeyQ'), flare: inp.pressed.includes('KeyG') };
+    for (let i = 0; i < steps; i++) {
+      tick(state, dt, i ? { mx, mz } : frameInput);
+      for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); }
+      state.events.length = 0;
+      if (!state.player.resting) break;
+    }
+  }
   for (const ev of state.events) { hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state); }
   state.events.length = 0;
   const target = state.player.dead > 0 || place || colony ? null : nearestNode(state);

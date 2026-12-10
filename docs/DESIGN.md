@@ -90,6 +90,26 @@ cryo crystal and amber resin, so it rewards travelling.
 - **Places to discover.** Wrecks, supply crates, ruins, outposts and geysers, opened once for loot with a rarity (common, rare, epic, legendary). Ruins carry logs from the colony ship Halcyon and map the land around them. The scanner (Q) finds places within 130 m. The map stays dark until you see it, and shows how much you have explored.
 - **Gear that changes play.** Jetpack (Space, flies over ridges), heat boots (walk on lava), deep scanner (260 m, sees buried burrowers), drill (mines twice as fast, more yield) and a big O2 tank. Each needs materials from more than one planet.
 
+## What keeps it fair, and what keeps it moving
+
+Added 2026-12-10 after a play-test in which a guide-following player died 22 times in 90 minutes and took an hour to make a blaster.
+The same play-test afterwards, on two seeds: no deaths in 90 minutes, a blaster in 4 minutes, the first warden down within 15 minutes.
+
+- **Fair deaths.** Tools stay with you. What you carried drops in a backpack where you fell (marked on the map; hold E to take it back).
+  You never wake inside a warden's arena or beside a hunters' lair, and nothing can hurt you for 6 seconds after waking.
+  On the first night you wake in the pod, with its floodlight relit. A warden you flee heals slowly (100 seconds), so every try wears it down.
+- **A chance without a blaster.** Shift sprints faster than any hunter for 10 seconds of stamina. F with no blaster swings the pickaxe (or a fist);
+  a swing that lands while a hunter lunges, before the bite, breaks the attack. Flares (G; one gem and one air plant, or found) keep hunters out of their light for 20 seconds.
+- **A guide that says what is missing.** Build and craft goals list exactly what is still needed and point to the nearest source. While you arm yourself
+  the goals are pickaxe, workbench, blaster; after a shard the rocket comes first. Hunted with no shelter, it points to the pod.
+- **The first night is an event.** The pod's floodlight dims over 45 seconds; hold E at the pod to crank it. Stalkers circle at its edge and test it,
+  and when it dies they come in. Once it is bright you can rest until dawn. A night in any shelter can be slept through (time runs fast; moving wakes you).
+- **Exploring builds the rocket.** It needs 16 ore, 16 gems and 3 rocket parts, found in wrecks and outposts.
+- **Something new each day** (from day 2, each morning): a meteor shower (break the meteorites before they crumble), a ship coming down in flames
+  (a rich wreck with a rocket part and a log), a stranded settler (save them in time and they join you, or pay you back), or the trader's caravan with off-world minerals, flares and rocket parts.
+- **Collecting.** Scanning a creature kind for the first time adds it to the codex (+25 credits, a warden +100). All twelve: +500 and a scanner that recharges twice as fast.
+  All twelve Halcyon logs: the captain's last message, +400 credits, and a blaster that hits a quarter harder.
+
 ## Release plan
 
 Decided 2026-12-09: the single-player game is released on Steam first. Multiplayer is a later version, decided after seeing how the first release does.
@@ -99,8 +119,8 @@ Phase 6 is therefore "Steam release (single-player)"; multiplayer becomes phase 
 
 None blocking phase 1. To settle before the phase that needs them:
 
-1. ~~What a checkpoint saves and what triggers one.~~ Built in phase 2 with these defaults; say if any should change:
-   a checkpoint saves the place only (carried items and tools are lost on death, buildings stay); one is saved every
+1. ~~What a checkpoint saves and what triggers one.~~ Built in phase 2, changed 2026-12-10 (see "What keeps it fair"):
+   a checkpoint saves the place only (tools stay with you; carried items drop in a backpack you can recover; buildings stay); one is saved every
    2 minutes while the player is healthy and not being hunted, and at once on reaching a shelter; the 3 most recent
    are kept; on death the player has 8 seconds to pick one, otherwise the latest is used.
 2. What in-app purchases may sell, and whether they may affect combat. Needed before phase 6.

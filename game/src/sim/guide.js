@@ -4,14 +4,39 @@ import { envOf, lavaAt, POD } from './world.js';
 import { ITEMS, HUNTERS, held, itemsFor, localName, nearestOf, openObjectives, goalText, sheltered, warmed, isNight, dayPhase, chargeMax } from './sim.js';
 import { talkTarget, CAPTURE_TIME } from './society.js';
 import { interactTarget, bossDef, atLeast } from './story.js';
-import { sites, kindOf } from './world.js';
+import { sites, kindOf, SITE_TYPES } from './world.js';
+import { craftCheck, isClass, CLASS_NAME } from './sim.js';
+import { siteOpen } from './story.js';
+import { todays, DAILY } from './events.js';
 
 const an = (name) => (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
 const KEY = { air: '1', food: '2', water: '3', heal: '4' };
 const VITAL = [['o2', 'air', 'Oxygen'], ['water', 'water', 'Water'], ['food', 'food', 'Food']];
 const carried = (s, cls) => itemsFor(s, cls).find((k) => s.player.inventory[k] > 0 && ITEMS[k].restores);
 const home = (s) => s.buildings.find((b) => b.type === 'shelter' && (b.doneAt || 0) <= s.clock);
-const toHome = (s) => { const h = home(s); return h ? { x: h.x, z: h.z, label: 'Your shelter' } : null; };
+/** Somewhere nothing can reach you: your shelter, or on the first world your pod until you have one. */
+const toHome = (s) => { const h = home(s); return h ? { x: h.x, z: h.z, label: 'Your shelter' } : s.planet === 0 ? { x: POD.x, z: POD.z, label: 'Landing pod' } : null; };
+/** What a recipe still needs, and where to get the first missing thing. null when nothing is missing. */
+export function needFor(s, id) {
+  const c = craftCheck(s, id);
+  if (c.owned || !Object.keys(c.missing).length) return null;
+  const parts = Object.entries(c.missing).map(([k, n]) => `${n} ${n > 1 ? plural(nameOf(k)) : nameOf(k)}`);
+  const [key] = Object.keys(c.missing), p = s.player;
+  let how, target = null;
+  if (key === 'part') {
+    const spots = sites(s.seed).filter((k) => (k.type === 'wreck' || k.type === 'outpost') && s.known.includes(k.id) && siteOpen(s, k)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+    how = spots.length ? 'Rocket parts are in wrecks and outposts: search the one on your map (hold E).' : 'Rocket parts are in wrecks and outposts. Press Q to scan for them.';
+    if (spots.length) target = { x: spots[0].x, z: spots[0].z, label: SITE_TYPES[spots[0].type].name };
+  } else if (isClass(key) || (ITEMS[key] && ITEMS[key].kind === kindOf(s.seed))) {
+    const cls = isClass(key) ? key : ITEMS[key].cls;
+    target = nearestOf(s, cls);
+    how = `${cls === 'ore' || cls === 'gem' ? 'Mine' : 'Collect'} ${localName(s, cls).toLowerCase()}: stand beside it and hold E.`;
+  } else how = `${ITEMS[key].name} comes from another world: travel there, break open meteorites, or buy it from a trader's caravan.`;
+  return { text: `Still needed: ${parts.join(', ')}. ${how}`, target };
+}
+const nameOf = (k) => (isClass(k) ? CLASS_NAME[k] : ITEMS[k].name.toLowerCase());
+const plural = (n) => (/s$|ore$|ice$/.test(n) ? n : n.replace(/y$/, 'ie') + 's');
+const RECIPE_FOR = { pickaxe: 'pickaxe', workbench: 'workbench', blaster: 'blaster', shelter: 'shelter', rover: 'rover', turret: 'turret', shield: 'shieldgen', rocket: 'rocket', jetpack: 'jetpack' };
 
 /**
  * What to tell the player now. level: 'danger' (act now), 'warn' (soon), 'tip' (a better way), 'goal' (what to do next), 'intro'.
@@ -23,6 +48,7 @@ export const homeTarget = (s) => toHome(s) || (s.planet === 0 ? { x: POD.x, z: P
 export function advise(s, opts = {}) {
   const p = s.player, env = envOf(s.seed);
   if (p.dead > 0) return null;
+  if (p.resting) return { level: 'tip', id: 'rest', title: 'Resting until dawn', text: 'Time runs fast while you sleep. Move to get up.', target: null };
 
   // ---- danger: something will kill you soon
   const st = s.story;
@@ -31,13 +57,15 @@ export function advise(s, opts = {}) {
   const b = s.boss;
   if (b && (b.state === 'fight' || b.state === 'attack' || b.state === 'roar')) {
     const def = bossDef(s), pct = Math.round(b.hp / def.hp * 100);
-    return { level: 'danger', id: 'boss', title: `${def.name}${b.enraged ? ' (enraged)' : ''}: ${pct}%`, text: p.tools.blaster ? 'Step out of the red zones before they flash, then keep firing (F). Run far away to escape.' : 'You have no blaster: run! It will not follow you far from the altar.', target: null };
+    return { level: 'danger', id: 'boss', title: `${def.name}${b.enraged ? ' (enraged)' : ''}: ${pct}%`, text: p.tools.blaster ? 'Step out of the red zones before they flash, then keep firing (F). Run far away to escape.' : 'You have no blaster: run! Sprint (Shift). It will not follow you far from the altar.', target: p.tools.blaster ? null : toHome(s) };
   }
   if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
   const hunter = s.predators.find((c) => c.state === 'chase' || c.state === 'attack' || c.state === 'spit' || c.state === 'emerge');
   if (hunter && Math.hypot(hunter.x - p.x, hunter.z - p.z) < 30) {
     const name = HUNTERS[hunter.kind].name, armed = p.tools.blaster && p.charge >= 1;
-    const how = hunter.kind === 'spitter' ? 'Watch for the red ring and step out of it before the fire lands.' : armed ? 'Press F to fire your blaster; keep moving between shots.' : 'Run, or get to a shelter: it will not follow you in.';
+    const refuge = toHome(s), flare = p.inventory.flare > 0 ? 'Throw a flare (G): it will not come into the light. ' : '';
+    const how = hunter.kind === 'spitter' ? 'Watch for the red ring and step out of it before the fire lands.' : armed ? 'Press F to fire your blaster; keep moving between shots.'
+      : `${flare}Sprint away (hold Shift), or swing at it (F) just as it lunges.${refuge ? ` Your ${refuge.label === 'Landing pod' ? 'pod' : 'shelter'} keeps you safe.` : ''}`;
     return { level: 'danger', id: 'hunter', title: `A ${name.toLowerCase()} is attacking you`, text: armed && hunter.kind === 'spitter' ? how + ' Press F to shoot back.' : how, target: armed ? null : toHome(s) };
   }
   for (const [stat, cls, label] of VITAL) {
@@ -82,12 +110,26 @@ export function advise(s, opts = {}) {
   // ---- the opening and the Silent Signal
   const work = interactTarget(s);
   if (work) return { level: 'tip', id: 'work-' + work.key, title: work.label, text: 'Hold E.', target: null };
+  // ---- your backpack, and today's event: both wait for you only so long
+  const pack = s.packs.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+  if (pack && st.step !== 'leak' && st.night1 !== 'active') return { level: 'goal', id: 'pack', title: `Your backpack (${Object.values(pack.items).reduce((a, b) => a + b, 0)} things)`, text: 'Everything you carried is in it, where you fell. Hold E beside it to take it all back.', target: { x: pack.x, z: pack.z, label: 'Backpack' } };
+  const today = todays(s);
+  if (today && st.night1 !== 'active' && Math.hypot(today.x - p.x, today.z - p.z) < 320 && !(today.kind === 'caravan' && s.daily.traded)) {
+    const left = Math.max(0, today.until - s.time), mins = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, D = DAILY[today.kind];
+    const text = today.kind === 'meteor' ? 'Break them open (hold E) for ore, gems and rare minerals before they cool and crumble.' : today.kind === 'wreck' ? 'Search it (hold E) before the fire takes the rest: fuel, salvage, and maybe a log.'
+      : today.kind === 'stranded' ? `${today.name}'s air is running out. Reach them and hold E to help.` : 'Halden brought goods from the other worlds. Stand by him and press T.';
+    return { level: 'goal', id: 'daily-' + today.kind, title: `${today.kind === 'stranded' ? `Distress call: ${today.name}` : D.name} · ${mins} left`, text, target: { x: today.x, z: today.z, label: today.kind === 'stranded' ? today.name : D.name } };
+  }
   if (st.step === 'beacon') {
     const ore = held(s, 'ore'), gem = held(s, 'gem'), ready = ore >= 2 && gem >= 1;
     return { level: 'goal', id: 'beacon', title: `Repair the pod's radio (ore ${Math.min(ore, 2)}/2, gem ${Math.min(gem, 1)}/1)`,
       text: ready ? 'Take them to the pod and hold E at the hatch.' : `Mine ${ore < 2 ? 'ore' : 'a gem'}: stand beside it and hold E.`, target: ready ? { x: POD.x, z: POD.z, label: 'Pod' } : nearestOf(s, ore < 2 ? 'ore' : 'gem') };
   }
-  if (st.night1 === 'active' && !home(s)) return { level: 'warn', id: 'night1', title: 'First night: stay by your pod', text: 'Stalkers are circling. Beside the pod they cannot reach you, and your air refills.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
+  if (st.night1 === 'active' && !home(s)) {
+    const pct = Math.round(st.light * 100);
+    return st.light > 0 ? { level: st.light < 0.3 ? 'danger' : 'warn', id: 'night1', title: `First night: keep the floodlight on (${pct}%)`, text: 'Stalkers will not cross the light. Hold E at the pod to crank it when it dims. Once it is bright you can rest in the pod until dawn.', target: { x: POD.x, z: POD.z, label: 'Pod' } }
+      : { level: 'danger', id: 'night1', title: 'The floodlight is out!', text: 'The stalkers are coming in. Hold E at the pod to crank the light back on, or throw a flare (G).', target: { x: POD.x, z: POD.z, label: 'Pod' } };
+  }
   if (st.step === 'signal' || (st.step === 'prepare' && p.tools.blaster)) {
     const altar = sites(s.seed).find((k) => k.type === 'altar'), here = kindOf(s.seed), have = st.fragments.includes(here);
     if (!have && b && b.state === 'dead') return { level: 'goal', id: 'shard', title: 'Take the signal shard', text: 'The warden is down. Walk into the altar ring and hold E.', target: { x: altar.x, z: altar.z, label: 'Altar' } };
@@ -111,15 +153,15 @@ export function advise(s, opts = {}) {
   if (who && who.kind === 'settler') return { level: 'tip', id: 'settler', title: `${who.name} wants a home`, text: 'Press T to talk, and invite them if you have a shelter with room.', target: null };
   const goal = openObjectives(s)[0];
   if (!goal) return { level: 'goal', id: 'free', title: 'Your planet, your rules', text: 'Explore, grow your colony, trade or fight. H shows all controls.', target: null };
-  const value = Math.min(goal.goal, goal.value(s));
+  const value = Math.min(goal.goal, goal.value(s)), need = RECIPE_FOR[goal.id] && needFor(s, RECIPE_FOR[goal.id]);
   return { level: 'goal', id: 'goal-' + goal.id, title: goalText(s, goal) + (goal.goal > 1 ? ` (${value.toLocaleString()} / ${goal.goal.toLocaleString()})` : ''),
-    text: goal.hint ? goal.hint(s) : '', target: goal.where ? goal.where(s) : null };
+    text: need ? need.text : goal.hint ? goal.hint(s) : '', target: need ? need.target : goal.where ? goal.where(s) : null };
 }
 
 /** Every control, for the help screen. */
 export const CONTROLS = [
-  ['W A S D', 'Move (hold Shift to walk)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building'],
-  ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster'], ['T', 'Talk, trade, star map at your rocket'],
+  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building'],
+  ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
   ['R', 'Get in or out of the rover'], ['V', 'Colony view'], ['M', 'Big map'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
 ];
 export { isNight };

@@ -169,8 +169,9 @@ export async function createView(canvas, state, opts = {}) {
   const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
   const missing = [];
   const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
-  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, ...siteAndProps] = await Promise.all(
-    [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(cap(BOSSES[kindOf(seed)].kind), 'Stalker'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
+    [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(cap(BOSSES[kindOf(seed)].kind), 'Stalker'),
+      tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
       ...names.map((n) => tryLoad(n, 'rock_0'))]);
   if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
   const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
@@ -399,6 +400,64 @@ export async function createView(canvas, state, opts = {}) {
     }
   }
 
+  // ---- flares, backpacks, the day's event, and the pod's floodlight on the first night
+  const prep = (gltf, fallbackScale = 1, name) => { const m = gltf.scene.clone(); m.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; } }); if (missing.includes(name)) m.scale.setScalar(fallbackScale); return m; };
+  const pool = (make) => { const list = []; return (i) => list[i] || (list[i] = make()); };
+  const flareMesh = pool(() => { const m = prep(flareGltf, 0.5, 'flare'); scene.add(m); return m; });
+  const packMesh = pool(() => { const m = prep(packGltf, 0.4, 'backpack'); scene.add(m); return m; });
+  const meteorMesh = pool(() => { const m = new THREE.Group(); m.add(prep(meteorGltf0, 0.6, 'meteor_0'), prep(meteorGltf1, 0.6, 'meteor_1')); scene.add(m); return m; });
+  const wreckDrop = prep(siteGltf.wreck_1, 1.6, 'wreck_1'); wreckDrop.visible = false; scene.add(wreckDrop);
+  const beaconMesh = prep(beaconGltf, 0.6, 'beacon'); beaconMesh.visible = false; scene.add(beaconMesh);
+  const stranded = actor(astroGltf, cloneSkinned(astroGltf.scene), tinted('#ff8a3a', 0.35)); stranded.root.visible = false;
+  const light = (color) => { const l = new THREE.PointLight(C(color), 0, 14, 1.6); scene.add(l); return l; };
+  const flareLights = [light('#ff3a2a'), light('#ff3a2a')], podLight = light('#ffe2a8'), beaconLight = light('#ff2a2a');
+  podLight.distance = 26;
+  const lightRing = new THREE.Mesh(new THREE.RingGeometry(11.4, 12.2, 64), new THREE.MeshBasicMaterial({ color: C('#ffe2a8'), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  lightRing.rotation.x = -Math.PI / 2; lightRing.position.set(POD.x, heightAt(seed, POD.x, POD.z) + 0.2, POD.z); scene.add(lightRing);
+  let extraT = 0;
+  function syncExtras(s, dt, p) {
+    extraT += dt;
+    const live = s.flares.filter((f) => s.time < f.until);
+    for (let i = 0; i < Math.max(live.length, 4); i++) {
+      const m = flareMesh(i), f = live[i];
+      m.visible = !!f;
+      if (f) { m.position.set(f.x, heightAt(seed, f.x, f.z), f.z); if (Math.random() < dt * 14) fx.puff(f.x, m.position.y + 0.3, f.z, '#FF6A4A', 0.12); }
+    }
+    flareLights.forEach((l, i) => { const f = live[i]; l.intensity = f ? 30 * (0.8 + 0.2 * Math.sin(extraT * 23 + i)) * Math.min(1, (f.until - s.time) / 3) : 0; if (f) l.position.set(f.x, heightAt(seed, f.x, f.z) + 1, f.z); });
+    for (let i = 0; i < Math.max(s.packs.length, 2); i++) {
+      const m = packMesh(i), pk = s.packs[i];
+      m.visible = !!pk;
+      if (pk) { m.position.set(pk.x, heightAt(seed, pk.x, pk.z), pk.z); m.rotation.y = pk.id * 1.7; }
+    }
+    const meteors = s.drops.filter((d) => d.kind === 'meteor');
+    for (let i = 0; i < Math.max(meteors.length, 4); i++) {
+      const g = meteorMesh(i), d = meteors[i];
+      g.visible = !!d;
+      if (d) { g.position.set(d.x, heightAt(seed, d.x, d.z), d.z); g.children[0].visible = d.variant === 0; g.children[1].visible = d.variant !== 0; g.rotation.y = d.id;
+        if (Math.random() < dt * 2) fx.puff(d.x, g.position.y + 0.8, d.z, '#3A3438', 0.3); }
+    }
+    const wreck = s.drops.find((d) => d.kind === 'wreck');
+    wreckDrop.visible = !!wreck;
+    if (wreck) { wreckDrop.position.set(wreck.x, heightAt(seed, wreck.x, wreck.z), wreck.z); wreckDrop.rotation.y = wreck.rot; if (Math.random() < dt * 8) fx.puff(wreck.x + (Math.random() - 0.5) * 3, wreckDrop.position.y + 1.5, wreck.z + (Math.random() - 0.5) * 2, Math.random() < 0.4 ? '#FF6A2A' : '#2E2A2E', 0.5); }
+    const lost = s.drops.find((d) => d.kind === 'stranded');
+    beaconMesh.visible = stranded.root.visible = !!lost;
+    beaconLight.intensity = 0;
+    if (lost) {
+      const y = heightAt(seed, lost.x, lost.z);
+      beaconMesh.position.set(lost.x + 1.4, y, lost.z); beaconMesh.rotation.y = lost.rot;
+      stranded.root.position.set(lost.x, y, lost.z); stranded.root.rotation.y = lost.rot; stranded.play('Use', 0.5); stranded.mixer.update(dt);
+      beaconLight.position.set(lost.x + 1.4, y + 1.5, lost.z); beaconLight.intensity = Math.sin(extraT * 5) > 0 ? 25 : 2;
+      if ((lost.beamT = (lost.beamT || 0) - dt) <= 0) { lost.beamT = 3; fx.beam({ x: lost.x, y, z: lost.z }, '#FF5A6A'); }
+    }
+    // the floodlight: bright while it is cranked, flickering as it fails, dark when it is out
+    const st = s.story, first = s.planet === 0 && st.night1 === 'active', lv = first ? st.light : 0;
+    const flicker = lv > 0 && lv < 0.3 ? (Math.sin(extraT * 31) > -0.2 ? 1 : 0.15) : 1;
+    podLight.intensity = first ? 90 * lv * flicker : 0;
+    podLight.position.set(POD.x, heightAt(seed, POD.x, POD.z) + 4, POD.z);
+    lightRing.material.opacity = first ? 0.35 * lv * flicker : 0;
+    lightRing.scale.setScalar(lv > 0.3 ? 1 : 0.75);
+  }
+
   // ---- the warden of this planet
   const bossDefV = BOSSES[kindOf(seed)], bossActor = actor(bossGltf, cloneSkinned(bossGltf.scene));
   const bossScale = missing.includes(cap(bossDefV.kind)) ? 3.2 : 1;
@@ -614,6 +673,13 @@ export async function createView(canvas, state, opts = {}) {
       if (ev.shape === 'circle') { fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, ev.kind === 'lava' || ev.kind === 'pound' ? '#FF8A2A' : ev.kind === 'bloom' ? '#C86BFF' : '#F2B890'); for (let i = 0; i < 8; i++) { const a = i * 0.785; fx.puff(ev.x + Math.sin(a) * (ev.r || 3) * 0.7, y + 0.2, ev.z + Math.cos(a) * (ev.r || 3) * 0.7, look.dust, 0.5); } }
       else for (let i = 0; i < 10; i++) fx.puff(ev.x + Math.sin(ev.yaw) * ev.len * i / 10, y + 0.3, ev.z + Math.cos(ev.yaw) * ev.len * i / 10, ev.kind === 'breath' ? '#FF7A2A' : look.dust, 0.6);
       shakeAt(ev.x, ev.z, 0.6); return; }
+    if (ev.type === 'daily' && ev.kind === 'meteor') { ev.falls.forEach(([x, z], i) => setTimeout(() => { const y = gy(x, z); fx.lob(x + 40, y + 90, z - 25, x, y + 0.5, z, 1.1, '#FFB53A', 0); setTimeout(() => { fx.burst(x, y + 1, z, '#FF8A2A', 24, 6); fx.shockwave({ position: new THREE.Vector3(x, y, z) }, '#FF8A2A'); for (let k = 0; k < 6; k++) fx.puff(x, y + 0.5, z, '#3A3438', 0.6); shakeAt(x, z, 0.5); }, 1100); }, i * 450)); return; }
+    if (ev.type === 'daily' && ev.kind === 'wreck') { const y = gy(ev.x, ev.z); fx.lob(ev.x - 60, y + 110, ev.z + 30, ev.x, y + 1, ev.z, 1.6, '#FF5A1A', 0); setTimeout(() => { fx.burst(ev.x, y + 1.5, ev.z, '#FF5A1A', 30, 7); fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, '#FF8A2A'); shakeAt(ev.x, ev.z, 0.8); }, 1600); return; }
+    if (ev.type === 'flare') { fx.burst(ev.x, gy(ev.x, ev.z) + 0.4, ev.z, '#FF3A3A', 14, 3); return; }
+    if (ev.type === 'swing' && ev.hit) { const p = s.player; fx.burst(p.x + Math.sin(p.yaw) * 1.4, gy(p.x, p.z) + 1, p.z + Math.cos(p.yaw) * 1.4, ev.parried ? '#FFFFFF' : '#FF5A6A', ev.parried ? 14 : 7, ev.parried ? 4 : 2.4); if (ev.parried) shakeAt(p.x, p.z, 0.2); return; }
+    if (ev.type === 'pack' || ev.type === 'rescued') { const p = s.player; fx.beam({ x: p.x, y: gy(p.x, p.z), z: p.z }, ev.type === 'pack' ? '#FFFFFF' : '#3FE08A'); fx.shockwave(astro.root, '#3FE08A'); return; }
+    if (ev.type === 'crank') { fx.pulse(POD.x, gy(POD.x, POD.z) + 0.3, POD.z, 13, '#FFE9B0'); return; }
+    if (ev.type === 'scared') { fx.puff(ev.x, gy(ev.x, ev.z) + 0.3, ev.z, look.dust, 0.4); return; }
     if (ev.type === 'bossattack') { bossActor.again(BOSS_CLIP[ev.kind], 1); return; }
     if (ev.type === 'bosswake') { bossActor.again('Roar', 1); shakeAt(s.boss.x, s.boss.z, 0.8); return; }
     if (ev.type === 'bossdown') { const y = gy(ev.x, ev.z); fx.burst(ev.x, y + 2, ev.z, '#3BF3FA', 30, 6); fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, '#3BF3FA'); shakeAt(ev.x, ev.z, 1); return; }
@@ -664,17 +730,20 @@ export async function createView(canvas, state, opts = {}) {
       astro.root.rotation.copy(rover.rotation);
     } else astro.root.position.set(p.x, py + (p.y || 0), p.z);
     astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur) || (cine.kind === 'crash' && cine.t < cine.dur + 0.6)));     // you are inside the rocket
-    const mining = !!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined;
+    const swinging = p.swingTimer > 0, mining = (!!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined) || (swinging && (p.tools.pickaxe || p.tools.drill));
     held.pickaxe.visible = mining && p.dead <= 0;
     held.blaster.visible = p.fireTimer > 0 && p.speed === 0 && p.dead <= 0;
     if (p.dead > 0) astro.play('Death', 1.25, true);
     else if (p.driving) astro.play(astro.has('Drive') ? 'Drive' : 'Idle');
+    else if (swinging && astro.has('Mine')) astro.play('Mine', 1.8);
     else if (p.harvest && mining && astro.has('Mine')) astro.play('Mine', 1.0);
     else if (p.harvest) astro.play('Harvest', 1.4);
     else if (p.speed === 0 && p.fireTimer > 0 && astro.has('Shoot')) astro.play('Shoot', 1.0);
     else if (p.speed === 0 && p.useTimer > 0) astro.play('Use', 1.1, true);
+    else if (p.resting) astro.play('Idle', 0.4);
     else if (p.speed === 0) astro.play('Idle'); else if (p.speed <= WALK_SPEED + 0.1) astro.play('Walk', p.speed / 0.94); else astro.play('Run', p.speed / 3.0);
-    if (p.speed > WALK_SPEED + 0.1 && (stepT -= dt) <= 0) { stepT = 0.24; fx.puff(p.x, py + 0.08, p.z, '#F2B890', 0.17); }
+    astro.root.visible = astro.root.visible && !(p.resting && s.planet === 0 && Math.hypot(p.x - POD.x, p.z - POD.z) < 4);   // asleep inside the pod
+    if (p.speed > WALK_SPEED + 0.1 && (stepT -= dt) <= 0) { stepT = p.sprinting ? 0.14 : 0.24; fx.puff(p.x, py + 0.08, p.z, '#F2B890', 0.17); }
     astro.mixer.update(dt);
     s.creatures.forEach((c, i) => {
       const a = herd[i], H = HERD[c.kind];
@@ -726,6 +795,7 @@ export async function createView(canvas, state, opts = {}) {
     for (const c of s.colonists) person(folkFor(c), c, dt, p.x, p.z);
     settler.root.visible = !!s.settler;
     if (s.settler) person(settler, s.settler, dt, p.x, p.z);
+    syncExtras(s, dt, p);
     person(trader, s.trader, dt, p.x, p.z);
     const b = s.trader.beast;
     beast.root.visible = trader.root.visible;

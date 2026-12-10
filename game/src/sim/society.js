@@ -6,14 +6,15 @@ import { roll, turn, alive, targetable, pushOut, hitStalker, hurt, nodeReady, sh
 
 export const COLONY_COLORS = ['#4fd8c4', '#b892ff', '#ffd166'];
 const COLONY_NAMES = ['Kestrel Reach', 'Amber Hollow', 'Vanta Ridge', 'Sol Marrow', 'Tessel Point', 'Orrin Deep'];
-const PEOPLE = ['Ivo', 'Maren', 'Tash', 'Odile', 'Bram', 'Suri', 'Kael', 'Neve', 'Dov', 'Lira', 'Oskar', 'Pim', 'Rhea', 'Jun', 'Mika', 'Anouk', 'Teo', 'Vesna'];
+export const PEOPLE = ['Ivo', 'Maren', 'Tash', 'Odile', 'Bram', 'Suri', 'Kael', 'Neve', 'Dov', 'Lira', 'Oskar', 'Pim', 'Rhea', 'Jun', 'Mika', 'Anouk', 'Teo', 'Vesna'];
 export const LEVELS = [0, 10, 30, 70];                    // stock needed for colony level 2, 3, 4
 export const LAND = 22;                                   // nobody else may build this close to a colony's shelter
 // What the player pays to buy one, and gets for selling one. Allies give a better price.
 // Priced by what a thing is. Gems and ore from another planet are rare here and sell for double.
-export const PRICES = { gem: { buy: 9, sell: 6 }, ore: { buy: 5, sell: 3 }, air: { buy: 8, sell: 4 }, food: { buy: 8, sell: 4 }, water: { buy: 8, sell: 4 }, heal: { buy: 30, sell: 15 } };
+export const PRICES = { gem: { buy: 9, sell: 6 }, ore: { buy: 5, sell: 3 }, air: { buy: 8, sell: 4 }, food: { buy: 8, sell: 4 }, water: { buy: 8, sell: 4 }, heal: { buy: 30, sell: 15 }, flare: { buy: 12, sell: 5 }, part: { buy: 160, sell: 40 } };
 /** What can be bought here: this planet's own five, and medkits. Anything priced can be sold. */
-export const forSale = (s) => [...Object.keys(envOf(s.seed).nodes), 'medkit'];
+export const forSale = (s) => [...Object.keys(envOf(s.seed).nodes), 'medkit', 'flare', ...(caravanHere(s) ? caravanStock(s) : [])];
+import { caravanHere, caravanStock } from './events.js';
 export const tradable = (key) => !!ITEMS[key] && !!PRICES[ITEMS[key].cls];
 export const COLONIST = { hp: 60, walk: 1.5, run: 3.3, see: 13, range: 17, damage: 8 };
 export const RAIDER_HP = 120, SETTLERS_PER_SHELTER = 2, COLONY_CAP = 5;
@@ -456,6 +457,17 @@ export const guardsOf = (s) => { const pc = s.colonies.find((c) => c.player); re
 const homesOf = (s) => s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).length;
 export const roomForSettler = (s) => { const pc = s.colonies.find((c) => c.player), homes = s.buildings.filter((b) => b.type === 'shelter' && ready(s, b)).length; return homes > 0 && settlersOf(s, pc.id) < homes * SETTLERS_PER_SHELTER; };
 
+/** Someone you saved joins your colony on the spot. */
+export function welcome(s, name, x, z) {
+  const waiting = s.settler, pc = s.colonies.find((c) => c.player);
+  s.settler = { name, x, z, yaw: 0, state: 'landed', timer: 1, speed: 0, say: '', sayT: 0, greetT: 0 };
+  news(s, `${name} has joined your colony`, pc.id);
+  join(s, pc.id);
+  s.stats.settlers = (s.stats.settlers || 0) + 1;
+  s.events.push({ type: 'settled' });
+  s.settler = waiting;
+}
+
 function join(s, colonyId) {
   const st = s.settler, col = s.colonies[colonyId];
   s.colonists.push({ id: s.colonists.length, colony: colonyId, name: st.name, x: st.x, z: st.z, yaw: st.yaw, state: 'home', timer: 0, tx: col.x + 2, tz: col.z + 5, node: -1, carry: 0, speed: 0,
@@ -595,7 +607,8 @@ function updateTrader(s, dt) {
   t.sayT = Math.max(0, t.sayT - dt); t.greetT = Math.max(0, t.greetT - dt);
   if (Math.hypot(p.x - t.x, p.z - t.z) < 6 && t.greetT <= 0 && p.dead <= 0) { t.greetT = 40; say(t, line(s, 'trader')); }
   const talking = Math.hypot(p.x - t.x, p.z - t.z) < 4;                         // he waits while you are at his side
-  if (t.state === 'wait') {
+  if (caravanHere(s)) t.speed = 0;                                                // his caravan stays put until it moves on
+  else if (t.state === 'wait') {
     t.speed = 0;
     if (!talking && (t.timer -= dt) <= 0) { const stops = traderStops(s); t.stop = (t.stop + 1) % stops.length; t.state = 'walk'; }
   } else {
@@ -631,7 +644,8 @@ export function talkTarget(s) {
 }
 
 const priceFor = (s, target, key, side) => {
-  const exotic = side === 'sell' && ITEMS[key].kind && ITEMS[key].kind !== kindOf(s.seed) && (ITEMS[key].cls === 'gem' || ITEMS[key].cls === 'ore') ? 2 : 1;
+  const foreign = ITEMS[key].kind && ITEMS[key].kind !== kindOf(s.seed) && (ITEMS[key].cls === 'gem' || ITEMS[key].cls === 'ore');
+  const exotic = foreign ? (side === 'sell' ? 2 : 2.5) : 1;                       // off-world goods: worth more, and dear to buy
   const base = PRICES[ITEMS[key].cls][side] * exotic, ally = target.kind === 'colony' && friendly(s.colonies[target.id]);
   return ally ? Math.round(base * (side === 'buy' ? 0.8 : 1.2)) : base;
 };
@@ -647,6 +661,7 @@ export function trade(s, key, n) {
   if (moved) {
     s.stats.trades = (s.stats.trades || 0) + 1;
     if (target.kind === 'colony') { const col = s.colonies[target.id]; col.standing = Math.min(100, col.standing + 1); if (n < 0) col.stock += moved; }
+    if (target.kind === 'trader' && caravanHere(s)) s.daily.traded = true;
     s.events.push({ type: 'trade', key, n: n > 0 ? moved : -moved });
   }
   return moved;

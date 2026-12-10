@@ -10,10 +10,10 @@ Exoplanet survival and colony game. Planning and decisions: `docs/DESIGN.md`. Ar
 
 Add `?new` to the address to start a fresh game, `?q=low` for the low-quality mode.
 
-Controls: WASD or arrows to move (Shift to walk), drag to turn the camera, wheel to zoom,
+Controls: WASD or arrows to move (hold Shift to sprint, which uses stamina), Space to jump (or fly, with a jetpack), drag to turn the camera, wheel to zoom,
 hold E to harvest or mine, 1 / 2 / 3 / 4 to use whatever you carry for air, food, water and healing (each planet has its own plants), C to craft, E to place a
-building (Esc cancels), F to fire the blaster, R to get in or out of the rover, T to talk to a colonist or the trader (or, at your rocket, to open the star map), V for the colony view (move pans it, click the ground to place a building), M for the big map, N to turn sound off or on, H for help (controls and what to do next), B to be guided back to your shelter or landing pod. Storage is in the craft panel while you stand at your shelter. On a phone: left stick, a large Harvest
-button with Use, Craft, Map and (once you own a blaster) Fire around it.
+building (Esc cancels), F to fire the blaster (or, without one, swing your pickaxe: timed as a hunter lunges, it breaks the bite), G to throw a flare, Q to scan for places and new creatures, R to get in or out of the rover, T to talk to a colonist or the trader (or, at your rocket, to open the star map), V for the colony view (move pans it, click the ground to place a building), M for the big map, N to turn sound off or on, H for help (controls and what to do next), B to be guided back to your shelter or landing pod. Storage is in the craft panel while you stand at your shelter. On a phone: left stick, a large Harvest
+button with Use, Craft, Map, Jump, Scan, Sprint, Flare and Fire around it. Add `?skipintro` to start a new game without the crash landing.
 
 ## Check it
 

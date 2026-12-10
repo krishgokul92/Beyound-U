@@ -5,6 +5,8 @@ import { PALETTES } from '../render/palette.js';
 import { advise, homeTarget, CONTROLS } from '../sim/guide.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
+import { CODEX, PERKS, DAILY, todays } from '../sim/events.js';
+import { SPRINT } from '../sim/sim.js';
 import { POD } from '../sim/world.js';
 import { travelCost, travelProblem, planetNow } from '../sim/sim.js';
 import { talkTarget, priceFor, PRICES, ALLY_AT, GIFT, FEUD, PACT, forSale, tradable, roomForSettler, shielded, protectedFromRaids, defenceStrength, PROTECTION, RAID_STRENGTH, SHIELD_COST, SHIELD_TIME, GUARD, guardsOf, guardRoom, canAfford } from '../sim/society.js';
@@ -21,7 +23,7 @@ const SYMBOL = {
 const VITALS = [['o2', 'Oxygen', '#3bf3fa'], ['food', 'Food', '#3fe08a'], ['water', 'Water', '#4aa8ff'], ['health', 'Health', '#ff5a6a']];
 // hotbar: things you use (keys 1-4), then what you carry, then your tools
 // hotbar: what keeps you alive (keys 1-4, whichever of that kind you carry), then gems and ore, then your tools
-const SLOTS = [['air', '1'], ['food', '2'], ['water', '3'], ['heal', '4'], ['gem', ''], ['ore', ''], ['pickaxe', ''], ['blaster', 'F']];
+const SLOTS = [['air', '1'], ['food', '2'], ['water', '3'], ['heal', '4'], ['flare', 'G'], ['gem', ''], ['ore', ''], ['pickaxe', ''], ['blaster', 'F']];
 // Icon file for an item, tool or class. Most items have a picture named after them; a class shows this planet's own item of that class.
 const ICON_FILE = { stone: 'ore', stim: 'medkit', heal: 'medkit', capacitor: 'energy', plating: 'shield', thermal: 'temperature' };
 const classIcon = {};
@@ -95,14 +97,17 @@ export function createHud(root, state, on) {
     <div class="touch mini" id="t-talk"><img src="./icons/trade.png" alt=""><span>Talk</span></div>
     <div class="touch mini" id="t-jump"><img src="./icons/jetpack.png" alt=""><span>Jump</span></div>
     <div class="touch mini" id="t-scan"><img src="./icons/scanner.png" alt=""><span>Scan</span></div>
-    <div class="bossbar"><b></b><div><i></i></div></div><div class="jetbar"><i></i></div>
+    <div class="touch mini" id="t-sprint"><img src="./icons/sprint.png" alt=""><span>Sprint</span></div>
+    <div class="touch mini" id="t-flare"><img src="./icons/flare.png" alt=""><span>Flare</span></div>
+    <div class="bossbar"><b></b><div><i></i></div></div><div class="jetbar"><i></i></div><div class="stambar" title="Stamina: hold Shift to sprint"><i></i></div>
+    <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="touch mini" id="t-fire"><img src="./icons/blaster.png" alt=""><span>Fire</span></div>`;
   const q = (s) => root.querySelector(s);
   const vitals = Object.fromEntries([...root.querySelectorAll('.gauge')].map((el) => [el.dataset.k, el]));
   const needle = q('.thermo .scale i'), tval = q('.thermo b');
   const slots = Object.fromEntries([...root.querySelectorAll('.slot')].map((el) => [el.dataset.k, el]));
-  for (const [k, el] of Object.entries(slots)) el.addEventListener('pointerdown', () => { if (['air', 'food', 'water', 'heal'].includes(k)) onUse(k); });
+  for (const [k, el] of Object.entries(slots)) el.addEventListener('pointerdown', () => { if (['air', 'food', 'water', 'heal', 'flare'].includes(k)) onUse(k); });
   const reticle = { style: {} }, card = q('.tcard'), toasts = q('.toasts'), banner = q('.banner'), clock = q('#clock');
   const roleEl = q('.rolename'), objEl = q('.olist'), vignette = q('.vignette');
   const map = q('#minimap'), ctx = map.getContext('2d'), terrain = terrainTexture(state.seed);
@@ -273,6 +278,8 @@ export function createHud(root, state, on) {
       <h4>Your next goals</h4>${goals.map((o, i) => `<p class="${i ? '' : 'now'}"><b>${goalText(s, o)}</b><br>${o.hint ? keys(o.hint(s)) : ''}</p>`).join('')}
       <h4>Staying alive</h4><p>Oxygen, water and food run down all the time. Each planet has its own plants for them: look for the glowing ones, hold <kbd>E</kbd> to collect, then press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to use. If one reaches zero you start to lose health. A shelter refills your air and heals you.</p>
       <h4>Progress</h4><p>Signal shards: <b>${s.story.fragments.length} / 4</b> · This planet explored: <b>${Math.round(explored(s) * 100)}%</b> · Logs found: <b>${s.story.lore.length} / ${LORE.length}</b></p>
+      <h4>Codex · ${s.codex.length} / ${Object.keys(CODEX).length}</h4><p>Scan (Q) near a creature to add it.${s.codex.length < Object.keys(CODEX).length ? ` ${Object.keys(CODEX).length - s.codex.length} still unknown.` : ''}</p>${s.codex.map((k) => `<p><b>${CODEX[k][0]}</b><br>${CODEX[k][1]}</p>`).join('')}
+      ${Object.keys(s.perks || {}).length ? `<h4>Earned</h4>${Object.keys(s.perks).map((k) => `<p><b>${PERKS[k].name}</b><br>${PERKS[k].text}</p>`).join('')}` : ''}
       ${s.story.lore.length ? `<h4>Logs</h4>${s.story.lore.map((i) => `<p><b>${LORE[i][0]}</b><br>${LORE[i][1]}</p>`).join('')}` : ''}
       <h4>Sound</h4><div class="volumes">${[['music', 'Music'], ['ambience', 'Surroundings'], ['effects', 'Effects']].map(([k, label]) => `<label>${label}<input type="range" min="0" max="100" data-vol="${k}" value="${Math.round((on.volume?.()[k] ?? 0.7) * 100)}"></label>`).join('')}</div>
       <h4>Controls</h4><div class="keys">${CONTROLS.map(([k, what]) => `<kbd>${k}</kbd><span>${what}</span>`).join('')}</div>`;
@@ -353,7 +360,7 @@ export function createHud(root, state, on) {
       <div class="acts"><button data-end="continue">Keep playing</button></div>`;
   }
   storyEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-end]'); if (!b) return; if (b.dataset.end === 'continue') storyEl.className = 'story'; else on.ending(b.dataset.end); });
-  const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip');
+  const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
   function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
 
@@ -379,7 +386,8 @@ export function createHud(root, state, on) {
     else if (ev.type === 'role') showBanner(`${ev.name} · Level ${ev.level}<small>Role earned from what you do</small>`, 3.5, 'gold');
     else if (ev.type === 'death') {
       const cps = state.checkpoints.map((cp, i) => `<button data-cp="${i}">${i === state.checkpoints.length - 1 ? 'Latest' : 'Earlier'} · ${Math.max(0, Math.round((state.time - cp.time) / 60))} min ago</button>`).reverse().join('');
-      showBanner(`You did not make it<small>Carried items and tools are lost. What you built stays.</small><div class="cps"><span>Wake at</span>${cps}</div>`, 9, 'red');
+      const had = state.packs.length && state.time - state.packs[state.packs.length - 1].time < 1;
+      showBanner(`You did not make it<small>Your tools are safe.${had ? ' What you carried is in your backpack, where you fell.' : ''}</small><div class="cps"><span>Wake at</span>${cps}</div>`, 9, 'red');
     }
     else if (ev.type === 'training') toast(`Guard training started (${GUARD.time / 60} min)`, 'shield');
     else if (ev.type === 'conquered') showBanner('Colony taken<small>It now pays you tribute, and its land and shelters are yours to use.</small>', 6, 'gold');
@@ -398,7 +406,7 @@ export function createHud(root, state, on) {
         signal: ['You are armed', 'Follow the signal to the altar. Its warden wakes when you come close.', 'gold'], assemble: ['All four shards', 'Take them home to your pod and join them into the beacon.', 'gold'] }[ev.step];
       if (S) showBanner(`${S[0]}<small>${S[1]}</small>`, 8, S[2]);
     }
-    else if (ev.type === 'firstnight') showBanner('Night is falling<small>Stalkers hunt in the dark. Stay beside your pod: nothing can reach you there.</small>', 7, 'red');
+    else if (ev.type === 'firstnight') showBanner('Night is falling<small>Stalkers hunt in the dark, but they will not cross the floodlight on your pod. Stay by the pod and hold E to crank the light whenever it dims.</small>', 8, 'red');
     else if (ev.type === 'dawn1') { showBanner('You survived your first night<small>A medkit was in the pod\'s locker. It is yours.</small>', 7, 'gold'); }
     else if (ev.type === 'bosswake') showBanner(`${ev.name} awakens<small>Warden of the shard. Watch the ground: red means move.</small>`, 5, 'red');
     else if (ev.type === 'enraged') toast(`${ev.name} is enraged: it attacks faster`, 'war');
@@ -407,6 +415,18 @@ export function createHud(root, state, on) {
     else if (ev.type === 'shard') showBanner(`Signal shard ${ev.count} of 4<small>${ev.count < 4 ? 'The others lie on the other worlds of this system.' : 'All four. Take them home.'}</small>`, 7, 'gold');
     else if (ev.type === 'ending') showStory('choose');
     else if (ev.type === 'ended') showStory(ev.choice);
+    else if (ev.type === 'respawn') { if (ev.pack) toast('Your backpack waits where you fell', 'backpack'); }
+    else if (ev.type === 'pack') toast(`Backpack recovered: ${Object.entries(ev.items).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(', ')}`, 'backpack');
+    else if (ev.type === 'swing' && ev.parried) toast('Parried! It is knocked off its stride', 'pickaxe');
+    else if (ev.type === 'flare') toast('Flare lit: hunters keep out of its light', 'flare');
+    else if (ev.type === 'lightout') showBanner('The floodlight is out<small>They are coming in. Hold E at the pod to crank it back on, or throw a flare (G).</small>', 5, 'red');
+    else if (ev.type === 'crank') toast(ev.relit ? 'The light is back: they fall back to the edge' : `Floodlight ${Math.round(ev.light * 100)}%`, 'energy');
+    else if (ev.type === 'rested' && !ev.early) showBanner('Dawn<small>You slept through the night.</small>', 3.5, 'gold');
+    else if (ev.type === 'daily') { const D = DAILY[ev.kind]; showBanner(`${ev.kind === 'stranded' ? `Distress call: ${ev.name}` : D.title}<small>${D.text} It is marked on your map.</small>`, 7, ev.kind === 'stranded' ? 'red' : 'gold'); }
+    else if (ev.type === 'dailygone') toast(ev.kind === 'stranded' ? `${ev.name}'s signal has gone quiet` : ev.kind === 'meteor' ? 'The meteorites have cooled and crumbled' : 'The wreck has burned out', 'war');
+    else if (ev.type === 'rescued') showBanner(ev.joined ? `${ev.name} is safe<small>They join your colony on the spot.</small>` : `${ev.name} is safe<small>No room in your shelter, so they paid you back: ${ev.credits} credits, 2 medkits and 2 flares.</small>`, 6, 'gold');
+    else if (ev.type === 'codex') toast(`Codex: ${ev.name} (${ev.count} / ${Object.keys(CODEX).length}) +${ev.credits} credits`, 'codex');
+    else if (ev.type === 'collection') showBanner(ev.kind === 'codex' ? `Codex complete<small>${PERKS.xeno.name}: ${PERKS.xeno.text} +${ev.credits} credits.</small>` : `Every Halcyon log found<small>Captain Varn's last message: "If you found all of this, you know what the beacon can do. Choose better than we did." Her cache: +${ev.credits} credits. ${PERKS.halcyon.text}</small>`, 10, ev.kind === 'codex' ? 'gold' : 'lore');
     else if (ev.type === 'hungry') toast(`${ev.n} of your people went hungry: store food in your shelter`, 'food');
     else if (ev.type === 'planetaway') {
       const parts = [`${ev.days} days passed`];
@@ -499,6 +519,11 @@ export function createHud(root, state, on) {
     const b = s.boss, fighting = b && ['roar', 'fight', 'attack'].includes(b.state);
     bossbar.style.display = fighting ? 'grid' : 'none';
     if (fighting) { const def = bossDef(s); bossbar.querySelector('b').textContent = def.name + (b.enraged ? ' · enraged' : ''); bossbar.querySelector('i').style.width = Math.max(0, b.hp / def.hp * 100) + '%'; }
+    // stamina: shown only while it is not full; red while you are winded
+    stambar.style.display = p.stamina < 99.5 && !p.dead ? 'block' : 'none';
+    stambar.querySelector('i').style.width = p.stamina + '%'; stambar.classList.toggle('winded', !!p.winded);
+    document.body.classList.toggle('resting', !!p.resting);
+    if (p.resting) restveil.querySelector('span').textContent = q('#clock').textContent.split(' · ').slice(0, 2).join(' · ');
     // jetpack fuel and the scanner
     jetbar.style.display = p.tools.jetpack ? 'block' : 'none';
     if (p.tools.jetpack) jetbar.querySelector('i').style.width = (p.jet ?? 1) * 100 + '%';
@@ -543,6 +568,7 @@ export function createHud(root, state, on) {
     person() { ctx.beginPath(); ctx.arc(0, -4, 3.2, 0, 6.3); ctx.fill(); ctx.fillRect(-3.5, 0, 7, 7); },
     altar() { ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4 : 10, a = i * Math.PI / 5; ctx.lineTo(Math.sin(a) * r, -Math.cos(a) * r); } ctx.closePath(); ctx.fill(); },
     box() { ctx.fillRect(-5, -4, 10, 8); },
+    pack() { ctx.fillRect(-5, -6, 10, 12); ctx.fillStyle = '#ff8a3a'; ctx.fillRect(-5, -1, 10, 3); },
     wreck() { ctx.beginPath(); ctx.moveTo(-8, 4); ctx.lineTo(-2, -6); ctx.lineTo(8, -2); ctx.lineTo(4, 6); ctx.closePath(); ctx.fill(); },
     ruin() { ctx.fillRect(-7, -8, 4, 16); ctx.fillRect(3, -8, 4, 16); ctx.fillRect(-7, -8, 14, 4); },
     bench() { ctx.fillRect(-7, -4, 14, 5); ctx.fillRect(-6, 1, 3, 6); ctx.fillRect(3, 1, 3, 6); },
@@ -610,6 +636,10 @@ export function createHud(root, state, on) {
     if (altar && (s.known.includes(altar.id) || ['signal', 'prepare', 'assemble'].includes(s.story.step))) pin(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? '#7fe7ff' : '#3bf3fa', 'Signal', 'altar');
     const shelter = s.buildings.find((b) => b.type === 'shelter');
     if (shelter) pin(shelter.x, shelter.z, '#3bf3fa', 'Home', 'home');
+    for (const pk of s.packs) pin(pk.x, pk.z, '#ffffff', 'Backpack', 'pack');
+    for (const d of s.drops) if (d.kind === 'meteor') mark(d.x, d.z, '#ffb53a', 'crystal');
+    const today = todays(s);
+    if (today) pin(today.x, today.z, today.kind === 'stranded' ? '#ff5a6a' : '#ffb53a', today.kind === 'stranded' ? today.name : DAILY[today.kind].name, today.kind === 'meteor' ? 'crystal' : today.kind === 'wreck' ? 'wreck' : 'person');
     const gt = advice && advice.target;
     if (gt) {                                            // where the guide is sending you: an amber ring, or an arrow on the rim if it is off the map
       const dx = gt.x - p.x, dz = gt.z - p.z, sx = (dx * cs - dz * sn) * k, sy = (dx * sn + dz * cs) * k, d = Math.hypot(sx, sy), edge = W / 2 - 16;
@@ -628,7 +658,7 @@ export function createHud(root, state, on) {
     ctx.fillStyle = '#f1e9dc'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('N', nx, ny + 1);
   }
-  return { update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
+  return { update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
     /** The journey between planets: the system with your ship crossing it. Resolves when it arrives. */
     transit(planets, from, to, days) {
       const el = document.createElement('div');

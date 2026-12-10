@@ -211,16 +211,41 @@ test('the blaster needs charge, hits the nearest stalker and three shots drop it
   assert.notEqual(c.state, 'gone', 'the lair is refilled later');
 });
 
-test('death takes tools too, and the player may pick an older checkpoint', () => {
+test('death keeps your tools; what you carried waits in a backpack; you may pick an older checkpoint', () => {
   const s = newGame(7);
+  quiet(s); still(s);
   s.checkpoints = [{ x: 5, z: 5, time: 0 }, { x: 30, z: 0, time: 1 }, { x: 60, z: 0, time: 2 }];
-  s.player.tools.pickaxe = true; s.player.health = 1; s.player.o2 = 0;
+  s.player.tools.pickaxe = true; s.player.inventory.crystal = 7; s.player.health = 1; s.player.o2 = 0; s.player.x = 60;
   run(s, 0.5, {});
   assert.ok(s.player.dead > 0);
+  assert.equal(s.player.inventory.crystal, 0);
+  assert.equal(s.packs.length, 1); assert.equal(s.packs[0].items.crystal, 7);
   assert.ok(chooseCheckpoint(s, 0));
   run(s, 1, {});
   assert.equal(s.player.x, 5);
-  assert.equal(s.player.tools.pickaxe, false);
+  assert.equal(s.player.tools.pickaxe, true, 'tools stay with you');
+  assert.equal(advise(s).id, 'pack', 'the guide leads you back to it');
+  s.player.x = s.packs[0].x + 0.8; s.player.z = s.packs[0].z;
+  run(s, 1, { harvest: true });
+  assert.equal(s.player.inventory.crystal, 7); assert.equal(s.packs.length, 0);
+});
+
+test('you wake safe: never in a warden\'s arena or by a lair, and nothing can hurt you for a few seconds', () => {
+  const s = newGame(7);
+  quiet(s); still(s);
+  const altar = sites(s.seed).find((k) => k.type === 'altar');
+  s.checkpoints = [{ x: 3, z: 3, time: 0 }, { x: altar.x + 20, z: altar.z, time: 1 }];
+  s.player.x = altar.x + 20; s.player.z = altar.z; s.player.health = 1; s.player.o2 = 0;
+  run(s, 9, {});
+  assert.ok(Math.hypot(s.player.x - altar.x, s.player.z - altar.z) > LEASH, 'not woken inside the arena');
+  assert.ok(s.player.safe > 0);
+  hurt(s, 50, s.player.x, s.player.z);
+  assert.ok(s.player.health >= 70, 'untouchable just after waking');
+  run(s, 7, {}); hurt(s, 10, s.player.x, s.player.z);
+  assert.ok(s.player.health < 80);
+  const t = newGame(7); quiet(t); still(t);
+  t.player.x = altar.x + 15; t.player.z = altar.z; t.nextCheckpoint = 0; const before = t.checkpoints.length;
+  run(t, 1, {}); s.boss && assert.equal(t.checkpoints.length, before, 'no checkpoint is saved beside a living warden');
 });
 
 test('a version 2 save is brought forward, not thrown away', () => {
@@ -974,6 +999,8 @@ test('travel needs a finished rocket, fuel and food; it takes days and lands you
   const to = s.planets.find((p) => p.kind === 'frost').id, cost = travelCost(s, to);
   assert.equal(cost.days, 2); assert.ok(cost.fuel > travelCost(s, s.planets.find((p) => p.kind === 'verdant').id).fuel, 'further costs more');
   assert.match(travelProblem(s, to), /rocket/);
+  assert.equal(craft(s, 'rocket', { x: 12, z: -6, rot: 0 }), false, 'a rocket needs parts from wrecks');
+  s.player.inventory.part = 3;
   assert.ok(craft(s, 'rocket', { x: 12, z: -6, rot: 0 }));
   assert.match(travelProblem(s, to), /rocket/, 'not finished yet');
   finish(s);
@@ -1033,12 +1060,18 @@ test('the guide: welcome, then the first goal with where to go, using this plane
   s.stats.distance = 10;
   let a = advise(s);
   assert.equal(a.level, 'goal');
-  assert.match(a.title, /Harvest 3 Oxy blooms/);
+  assert.match(a.title, /Craft a Pickaxe/, 'the story comes first: arm yourself');
+  assert.match(a.text, /Still needed: 3 ore, 2 gems/);
   assert.match(a.text, /hold E/);
   const n = s.nodes.find((k) => k.x === a.target.x && k.z === a.target.z);
-  assert.equal(n.type, 'oxy', 'it points at the nearest air plant');
+  assert.equal(n.type, 'stone', 'it points at the nearest ore');
+  assert.deepEqual(openObjectives(s).slice(0, 3).map((o) => o.id), ['pickaxe', 'workbench', 'blaster']);
   const f = onPlanet('frost'); f.stats.distance = 10; f.played = 500;
-  assert.match(advise(f).title, /Frost lichens/);
+  assert.match(advise(f).text, /iron-ice/i);
+  s.story.step = 'beacon'; s.objectivesDone.push('pickaxe', 'workbench', 'blaster');
+  assert.match(advise(s).title, /radio/);
+  s.story.step = 'done';
+  assert.match(advise(s).title, /Harvest 3 Oxy blooms/, 'outside the story, the first steps come in order');
 });
 
 test('the guide warns about the most urgent thing, and says how to fix it', () => {
@@ -1147,7 +1180,7 @@ test('a planet you return to has carried on: colonies grew and your settlers gat
 // ---- the Silent Signal: opening, discovery, gear, wardens, ending
 import { STEPS, interactTarget, scan, explored, siteOpen, bossDef, chooseEnding, JET, LORE } from '../src/sim/story.js';
 import { sites as siteList, altarPillars } from '../src/sim/world.js';
-const holdE = (s, seconds) => run(s, seconds, { harvest: true });
+const holdE = (s, seconds) => { tick(s, 0.01, {}); run(s, seconds, { harvest: true }); };
 
 test('the opening: crash, a leaking suit fixed at the pod, the radio repaired, then the signal', () => {
   const s = newGame(1337, { opening: true });
@@ -1171,15 +1204,46 @@ test('the opening: crash, a leaking suit fixed at the pod, the radio repaired, t
   assert.equal(s.story.step, 'signal');
 });
 
-test('the first night: stalkers circle the pod but cannot reach you there; dawn brings a medkit', () => {
-  const s = newGame(1337, { opening: true });
-  still(s); s.story.step = 'prepare'; s.story.night1 = 'waiting';
-  s.time = DAY_LENGTH * 0.745; s.player.x = POD.x + 2.5; s.player.z = POD.z;
-  const kits = s.player.inventory.medkit;
-  for (let t = 0; t < DAY_LENGTH * 0.5; t += 30) { s.player.food = s.player.water = 100; run(s, 30, {}, 0.1); }
+test('the first night: keep the floodlight cranked and the stalkers stay out; let it die and they come in; dawn brings a medkit', () => {
+  const night = () => { const s = newGame(1337, { opening: true }); still(s); s.story.step = 'prepare'; s.story.night1 = 'waiting'; s.time = DAY_LENGTH * 0.745; s.player.x = POD.x + 2.5; s.player.z = POD.z; return s; };
+  const s = night(), kits = s.player.inventory.medkit;
+  let cranks = 0, nearest = Infinity;
+  for (let t = 0; t < DAY_LENGTH * 0.5; t += 0.1) {
+    s.player.food = s.player.water = 100;
+    const work = interactTarget(s);
+    tick(s, 0.1, { harvest: !!work && work.key === 'crank' });
+    if (s.events.some((e) => e.type === 'crank')) cranks++;
+    if (s.story.night1 === 'active') for (const c of s.predators) if (c.kind === 'stalker' && c.state !== 'gone') nearest = Math.min(nearest, Math.hypot(c.x - POD.x, c.z - POD.z));
+    s.events.length = 0;
+  }
   assert.equal(s.story.night1, 'done');
-  assert.equal(s.player.health, 100, 'untouched beside the pod');
+  assert.ok(cranks > 3, 'the light needs cranking through the night');
+  assert.equal(s.player.health, 100, 'untouched while the light is on');
+  assert.ok(nearest > 4.5, 'they test the edge of the light but do not cross it');
   assert.equal(s.player.inventory.medkit, kits + 1);
+  assert.ok(s.predators.every((c) => !c.lair0), 'at dawn they go back to their own lairs');
+  const d = night();
+  run(d, 60, {}, 0.1);
+  assert.equal(d.story.light, 0);
+  assert.equal(sheltered(d), false, 'in the dark the pod is no refuge');
+});
+
+test('resting in the pod or a shelter passes the night quickly; moving or a threat wakes you', () => {
+  const s = newGame(1337, { opening: true });
+  still(s); quiet(s); s.story.step = 'prepare'; s.story.night1 = 'done';
+  s.time = DAY_LENGTH * 1.8; s.player.x = POD.x + 2.5; s.player.z = POD.z;
+  assert.equal(interactTarget(s).key, 'rest');
+  run(s, 1.3, { harvest: true });
+  assert.ok(s.player.resting);
+  assert.equal(advise(s).id, 'rest');
+  const food = s.player.food;
+  for (let i = 0; i < 4000 && s.player.resting; i++) tick(s, 0.5, {});
+  assert.equal(s.player.resting, false);
+  assert.ok(dayPhase(s) > 0.24 && dayPhase(s) < 0.3, 'woken at dawn');
+  assert.ok(food - s.player.food < 15, 'asleep you hardly get hungry');
+  s.time = DAY_LENGTH * 2.8; run(s, 1.3, { harvest: true }); assert.ok(s.player.resting);
+  run(s, 0.2, { mx: 1 });
+  assert.equal(s.player.resting, false, 'moving wakes you');
 });
 
 test('places to discover: each opens once for loot, ruins tell the story and map the land, geysers refill', () => {
@@ -1273,7 +1337,7 @@ test('a warden you run from goes back to sleep and heals; four shards take you h
   s.player.x = altar.x + 90; run(s, 0.5, {});
   assert.equal(b.state, 'dormant');
   run(s, 30, {});
-  assert.ok(b.hp > 400, 'it heals while asleep');
+  assert.ok(b.hp > 250 && b.hp < 400, 'it heals while asleep, but slowly');
   s.story.step = 'signal'; s.story.fragments = ['ember', 'frost', 'verdant', 'ash'];
   run(s, 0.2, {});
   assert.equal(s.story.step, 'assemble');
@@ -1293,5 +1357,139 @@ test('a version 11 save joins the story without the crash', () => {
   const back = deserialize(JSON.stringify(old), 1000);
   assert.equal(back.version, VERSION);
   assert.equal(back.story.step, 'prepare'); assert.ok(back.boss); assert.equal(back.explored.length, 64 * 64);
+  live(back, 30);
+});
+
+// ---- making it fair and giving the player more to do: sprint, swing, flares, rocket parts, daily events, the codex
+import { dayPhase, SPRINT, MELEE, FLARE, throwFlare, pickUpPack } from '../src/sim/sim.js';
+import { LEASH, LIGHT } from '../src/sim/story.js';
+import { DAILY, CODEX, catalogue, caravanStock, todays } from '../src/sim/events.js';
+import { forSale } from '../src/sim/society.js';
+const sites = siteList;
+const lone = (s) => { const c = s.predators.find((k) => k.kind === 'stalker'); for (const k of s.predators) if (k !== c) { k.state = 'gone'; k.respawnAt = 1e9; } return c; };
+
+test('sprinting outruns a stalker for a while, then you are winded', () => {
+  const s = newGame(7); still(s);
+  const c = lone(s);
+  s.player.x = c.lairX + 4; s.player.z = c.lairZ; s.time = DAY_LENGTH * 0.5;
+  Object.assign(c, { x: c.lairX, z: c.lairZ, state: 'chase', chase: 0 });
+  let hurtAt = null;
+  for (let t = 0; t < 10.2; t += 0.05) { tick(s, 0.05, { mx: 1, mz: 0, sprint: true }); if (s.events.some((e) => e.type === 'hurt')) hurtAt = t; s.events.length = 0; }
+  assert.equal(hurtAt, null, 'never caught while sprinting');
+  assert.ok(Math.hypot(s.player.x - c.x, s.player.z - c.z) > 8, 'the gap opens');
+  assert.ok(s.player.stamina < 5 && s.player.winded, 'out of breath');
+  run(s, 0.5, { mx: 1, sprint: true });
+  assert.ok(s.player.speed <= 3.5, 'winded: no sprint until you get your breath back');
+  run(s, 3, {});
+  assert.equal(s.player.winded, false);
+});
+
+test('a pickaxe swing hurts a stalker; timed in its lunge it breaks the bite', () => {
+  const s = newGame(7); still(s);
+  const c = lone(s);
+  s.player.x = c.x + 2; s.player.z = c.z; s.player.tools.pickaxe = true;
+  Object.assign(c, { state: 'attack', timer: 0.62, bit: false, cooldown: 0 });
+  tick(s, 0.05, { fire: true });
+  assert.equal(c.hp, HUNTERS.stalker.hp - MELEE.pickaxe);
+  assert.notEqual(c.state, 'attack', 'parried');
+  assert.ok(s.events.some((e) => e.type === 'swing' && e.parried));
+  run(s, 1, {});
+  assert.equal(s.player.health, 100, 'the bite never landed');
+  const t = newGame(7); still(t); const k = lone(t);
+  t.player.x = k.x + 2; t.player.z = k.z; t.player.tools.blaster = true; t.player.charge = 0;
+  tick(t, 0.05, { fire: true });
+  assert.equal(k.hp, HUNTERS.stalker.hp - MELEE.fists, 'an empty blaster: you punch');
+});
+
+test('a flare keeps hunters out of its light; you can make more', () => {
+  const s = newGame(7); still(s);
+  const c = lone(s);
+  s.time = DAY_LENGTH * 0.9; s.player.x = c.lairX + 10; s.player.z = c.lairZ; s.player.yaw = -Math.PI / 2;
+  Object.assign(c, { x: c.lairX, z: c.lairZ, state: 'chase', chase: 0 });
+  s.player.inventory.flare = 1;
+  assert.ok(throwFlare(s));
+  assert.equal(s.player.inventory.flare, 0);
+  run(s, 6, {});
+  assert.ok(Math.hypot(c.x - s.flares[0].x, c.z - s.flares[0].z) > FLARE.radius - 1, 'driven out of the light');
+  assert.equal(s.player.health, 100);
+  run(s, FLARE.time, {});
+  assert.equal(s.flares.length, 0, 'it burns out');
+  Object.assign(s.player.inventory, { crystal: 1, oxy: 1 });
+  assert.ok(craft(s, 'flare')); assert.equal(s.player.inventory.flare, 1);
+  assert.ok(forSale(s).includes('flare'));
+});
+
+test('rocket parts come from wrecks and outposts, and the guide sends you to them', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); s.stats.distance = 10;
+  s.objectivesDone.push(...openObjectives(s).map((o) => o.id).filter((id) => id !== 'rocket'));
+  const a = advise(s);
+  assert.match(a.text, /3 rocket parts/); assert.match(a.text, /Q to scan/);
+  const wreck = sites(s.seed).find((k) => k.type === 'wreck');
+  s.known.push(wreck.id);
+  assert.equal(advise(s).target.label, 'Wreck');
+  s.player.x = wreck.x + 2.8; s.player.z = wreck.z;
+  run(s, 2, { harvest: true });
+  assert.equal(s.player.inventory.part, 1);
+});
+
+test('something happens each day: meteors to break, a burning wreck, a settler to save, a caravan with off-world goods', () => {
+  const s = newGame(7); quiet(s); still(s);
+  const seen = new Set();
+  for (let day = 1; day < 9; day++) {
+    s.time = DAY_LENGTH * (day + 0.32); s.drops = []; s.trader.caravanUntil = 0;
+    tick(s, 0.1, {});
+    const ev = s.events.find((e) => e.type === 'daily'); s.events.length = 0;
+    assert.ok(ev, 'an event on day ' + (day + 1));
+    seen.add(ev.kind);
+    assert.ok(Math.hypot(ev.x - s.player.x, ev.z - s.player.z) < 160);
+    const todo = todays(s);
+    assert.ok(todo);
+    if (ev.kind === 'caravan') { assert.ok(caravanStock(s).every((k) => forSale(s).includes(k))); assert.match(advise(s).title, /caravan/i); continue; }
+    s.player.x = todo.x + 1.2; s.player.z = todo.z; s.player.tools.pickaxe = true;
+    const credits = s.credits, stuff = Object.values(s.player.inventory).reduce((a, b) => a + b, 0);
+    run(s, 3, { harvest: true });
+    assert.ok(s.credits > credits || Object.values(s.player.inventory).reduce((a, b) => a + b, 0) > stuff || s.stats.settlers, ev.kind + ' gave something');
+  }
+  assert.equal(seen.size, 4, 'all four kinds turn up');
+  const m = newGame(7); quiet(m); still(m); m.time = DAY_LENGTH * 1.32; m.daily.last = 'caravan'; m.rngState = 3;
+  for (let i = 0; i < 20 && !m.drops.some((d) => d.kind === 'meteor'); i++) { m.daily.day = 0; m.drops = []; m.rngState += 17; tick(m, 0.1, {}); }
+  const n = m.drops.filter((d) => d.kind === 'meteor').length;
+  m.time += DAY_LENGTH * DAILY.meteor.last + 1; tick(m, 0.1, {});
+  assert.ok(n > 0 && m.drops.length === 0, 'meteorites crumble if you wait too long');
+});
+
+test('scanning fills the codex with each new creature, and a full codex or a full set of logs pays off', () => {
+  const s = newGame(7); quiet(s); still(s);
+  for (const c of s.predators) c.state = 'idle';
+  const c = s.creatures[0]; s.player.x = c.x + 3; s.player.z = c.z;
+  const credits = s.credits;
+  scan(s);
+  assert.ok(s.codex.includes('grazer')); assert.ok(s.credits > credits);
+  const n = s.codex.length; s.player.scanCd = 0; scan(s);
+  assert.equal(s.codex.length, n, 'nothing new the second time');
+  s.codex = Object.keys(CODEX).filter((k) => k !== 'stalker'); s.player.scanCd = 0;
+  const k = s.predators[0]; s.player.x = k.x + 5; s.player.z = k.z; scan(s);
+  assert.ok(s.perks.xeno); assert.ok(s.events.some((e) => e.type === 'collection' && e.kind === 'codex'));
+  s.player.scanCd = 0; scan(s); assert.equal(s.player.scanCd, 9, 'the perk halves the recharge');
+  s.story.lore = LORE.map((l, i) => i).slice(1);
+  const wreck = sites(s.seed).find((w) => w.type === 'wreck'); s.player.x = wreck.x + 2.8; s.player.z = wreck.z;
+  run(s, 2, { harvest: true });
+  assert.ok(s.perks.halcyon, 'the last log unlocks the captain codes');
+});
+
+test('a version 12 save gets the new things, and wrecks already searched count as rocket parts', () => {
+  const s = newGame(7);
+  const wrecks = sites(s.seed).filter((k) => k.type === 'wreck').slice(0, 2);
+  for (const w of wrecks) s.opened[w.id] = 10;
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 12; for (const k of ['packs', 'flares', 'drops', 'daily', 'codex', 'perks']) delete old[k];
+  for (const k of ['flare', 'part']) delete old.player.inventory[k];
+  delete old.player.stamina; delete old.story.light;
+  old.predators[0].lairX = POD.x; old.predators[0].lairZ = POD.z;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.player.inventory.part, 2);
+  assert.notEqual(back.predators[0].lairX, POD.x, 'stalkers left at the pod by the old first night go home');
+  assert.equal(back.player.stamina, 100); assert.deepEqual(back.codex, []);
   live(back, 30);
 });

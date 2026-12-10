@@ -432,3 +432,17 @@ body.cine .guide, body.cine .tcard, body.cine .hotbar, body.cine .round, body.ci
 .story button + button { background: #9fe7ff; }
 #t-jump { right: 196px; bottom: 28px; } #t-scan { right: 196px; bottom: 90px; }
 @media (max-height: 520px) { #t-jump { right: 160px; bottom: 4px; } #t-scan { right: 160px; bottom: 60px; } .jetbar { top: 66px; width: 170px; left: 8px; } .bossbar { top: 60px; } }
+
+/* ---- sprint, flares, resting ---- */
+.bottomleft { width: min(240px, calc((100vw - 622px) / 2 - 28px)); }
+.stambar { position: absolute; left: 14px; top: 120px; width: 216px; height: 4px; border-radius: 2px; background: rgba(22, 26, 34, .8); overflow: hidden; display: none; }
+.stambar i { display: block; height: 100%; background: #f1e9dc; transition: width .1s; }
+.stambar.winded i { background: #ff5a6a; }
+.restveil { position: absolute; inset: 0; display: none; place-content: center; justify-items: center; gap: 6px; background: radial-gradient(ellipse at center, rgba(6, 8, 16, .55), rgba(4, 6, 12, .9)); z-index: 25; pointer-events: none; text-align: center; }
+.restveil b { font-size: 26px; letter-spacing: 3px; color: #c8f4ff; }
+.restveil span { color: var(--amber); font-weight: 600; }
+.restveil em { color: var(--dim); font-style: normal; font-size: 13px; }
+body.resting .restveil { display: grid; }
+body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
+#t-sprint { right: 258px; bottom: 28px; } #t-flare { right: 258px; bottom: 90px; }
+@media (max-height: 520px) { #t-sprint { right: 216px; bottom: 4px; } #t-flare { right: 216px; bottom: 60px; } .stambar { top: 72px; width: 170px; left: 8px; } }

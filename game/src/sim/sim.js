@@ -1,15 +1,23 @@
 // The game rules. Knows nothing about graphics, so it can later run on a server unchanged.
 import { rng } from './noise.js';
 import { generate, heightAt, PLAY_RADIUS, rocks, predators, envOf, kindOf, nodeDef, nodeRadius, lavaAt, standable, makePlanets, NATURAL, POD } from './world.js';
-import { newStory, lateStory, newWorldStory, updateStory, updateFlight, updateInteract, leakFactor, podShelters, bossTargetable, hitBoss, bossDef, GEAR, TRANSIENT } from './story.js';
+import { newStory, lateStory, newWorldStory, updateStory, updateFlight, updateInteract, leakFactor, podShelters, bossTargetable, hitBoss, bossDef, GEAR, TRANSIENT, inArena, isResting } from './story.js';
+import { newDaily, updateDaily, PERKS } from './events.js';
 import { sites, SITE_TYPES, altarPillars } from './world.js';
 import { makeSociety, updateSociety, colonyBuildings, hitColonist, stalkerKilledNear, landOwner, colonyShelterNear, hostileToPlayer, addPlayerColony, awayRaids, updateDefence } from './society.js';
 
-export const VERSION = 12;
+export const VERSION = 13;
 export const DAY_LENGTH = 720;            // seconds of play for one planet day
 export const HARVEST_TIME = 1.4;
 export const HARVEST_REACH = 2.4;
 export const WALK_SPEED = 1.5, RUN_SPEED = 3.4;
+/** Sprinting (Shift) outruns every hunter for a while. Stamina: 100 is full; once empty you are winded until it is back to `recover`. */
+export const SPRINT = { speed: 5.4, drain: 10, regen: 14, recover: 30 };
+/** F with no blaster (or an empty one): a swing of the pickaxe, or your fists. Catch a hunter mid-lunge, before it bites, and you knock it off its stride. */
+export const MELEE = { range: 2.6, fists: 6, pickaxe: 14, cooldown: 0.75, stagger: 0.5, knock: 0.8 };
+/** A thrown flare: hunters keep out of its light until it burns out. */
+export const FLARE = { time: 20, radius: 12, throw: 2.5 };
+export const SAFE_WAKE = 6;              // seconds nothing can hurt you after waking
 const STAT = { air: 'o2', food: 'food', water: 'water' };
 // Every item in the game. What grows or is mined comes from the planets' own lists; cls says what it is for or made of.
 export const ITEMS = {
@@ -17,6 +25,8 @@ export const ITEMS = {
   medkit: { name: 'Medkit', cls: 'heal', restores: { health: 45 } },
   stim: { name: 'Resin stim', cls: 'heal', restores: { health: 85 } },
   fuel: { name: 'Fuel cell', cls: 'fuel', restores: null },
+  flare: { name: 'Flare', cls: 'flare', restores: null },
+  part: { name: 'Rocket part', cls: 'part', restores: null },
 };
 /** A recipe may ask for a class of thing instead of one item: any gem, any ore, any food. */
 export const CLASS_NAME = { gem: 'gem', ore: 'ore', air: 'air plant', food: 'food', water: 'water', heal: 'healing' };
@@ -54,7 +64,8 @@ export const RECIPES = [
   { id: 'rover', kind: 'vehicle', icon: 'rover', cost: { ore: 10, gem: 10 }, bench: true, text: 'Drive far faster than you can run. Solar charged.' },
   { id: 'shelter', kind: 'build', icon: 'build', cost: { ore: 12, gem: 8 }, bench: true, text: 'Safe air and rest. Nothing can reach you there.' },
   { id: 'fuel', kind: 'item', icon: 'fuel', cost: { gem: 3, water: 1 }, text: 'Rocket fuel. A journey between planets burns several.' },
-  { id: 'rocket', kind: 'build', icon: 'rocket', cost: { ore: 30, gem: 30 }, bench: true, text: 'Carries you to the other planets of this system.' },
+  { id: 'flare', kind: 'item', icon: 'flare', cost: { gem: 1, air: 1 }, text: 'Throw it with G: hunters will not come into its light for 20 seconds.' },
+  { id: 'rocket', kind: 'build', icon: 'rocket', cost: { ore: 16, gem: 16, part: 3 }, bench: true, text: 'Carries you to the other planets of this system. Rocket parts are found in wrecks and outposts.' },
   { id: 'turret', kind: 'build', icon: 'war', cost: { ore: 8, gem: 10 }, bench: true, text: 'Shoots hunters and raiders near it, also while you are away. Inside your territory only.' },
   { id: 'shieldgen', kind: 'build', icon: 'shield', cost: { ore: 10, gem: 20 }, bench: true, text: 'Lets you raise a shield over your colony: no raid can touch it while it is up.' },
   // made only from one planet's own material
@@ -92,13 +103,13 @@ const blankStats = () => ({ oxy: 0, food: 0, water: 0, crystal: 0, stone: 0, dis
 
 // Everything that belongs to one planet. Travelling swaps these out; the rest (the player, their record, the clock) comes along.
 export const WORLD_KEYS = ['seed', 'nodes', 'creatures', 'predators', 'colonies', 'colonists', 'trader', 'relations', 'raids', 'settler', 'director', 'buildings', 'rover', 'storage',
-  'checkpoints', 'nextCheckpoint', 'shieldUntil', 'training', 'orders', 'weather', 'projectiles', 'opened', 'explored', 'known', 'boss', 'hazards'];
+  'checkpoints', 'nextCheckpoint', 'shieldUntil', 'training', 'orders', 'weather', 'projectiles', 'opened', 'explored', 'known', 'boss', 'hazards', 'packs', 'flares', 'drops', 'daily'];
 export function newWorld(seed, time = 0) {
   const { nodes, creatures } = generate(seed), society = makeSociety(seed);
   for (const k of Object.keys(society.director)) society.director[k] += time;
   const hunters = predators(seed);
   for (const c of hunters) c.hp = HUNTERS[c.kind].hp;
-  return { seed, nodes, creatures, predators: hunters, ...newWorldStory(seed), weather: { storm: false, t: time + 260, next: 0 }, projectiles: [], ...society, buildings: [], rover: null, storage: blankStorage(),
+  return { seed, nodes, creatures, predators: hunters, ...newWorldStory(seed), packs: [], flares: [], drops: [], daily: newDaily(time), weather: { storm: false, t: time + 260, next: 0 }, projectiles: [], ...society, buildings: [], rover: null, storage: blankStorage(),
     checkpoints: [{ x: 0, z: 0, time }], nextCheckpoint: 120, shieldUntil: 0, training: [], orders: { kind: 'guard' } };
 }
 
@@ -108,9 +119,10 @@ export function newGame(seed = 1337, { opening = false } = {}) {
     version: VERSION, time: DAY_LENGTH * 0.30, clock: 0, played: 0, deaths: 0, savedAt: 0,
     player: { x: 0, z: 0, yaw: Math.PI, speed: 0, o2: 100, food: 100, water: 100, health: 100,
       inventory: blankInventory(), tools: blankTools(), charge: BLASTER.charge,
-      harvest: null, useTimer: 0, fireTimer: 0, fireCooldown: 0, hurtTimer: 0, dead: 0, respawnAt: -1, driving: false, y: 0, vy: 0, jet: 1, scanCd: 0, work: null },
+      harvest: null, useTimer: 0, fireTimer: 0, fireCooldown: 0, hurtTimer: 0, dead: 0, respawnAt: -1, driving: false, y: 0, vy: 0, jet: 1, scanCd: 0, work: null,
+      stamina: 100, winded: false, sprinting: false, safe: 0, swingCd: 0, swingTimer: 0, resting: false },
     story: opening ? newStory() : lateStory(),
-    stats: blankStats(), role: { name: 'Newcomer', level: 1 }, objectivesDone: [],
+    stats: blankStats(), role: { name: 'Newcomer', level: 1 }, objectivesDone: [], codex: [], perks: {},
     ...newWorld(seed), planets: makePlanets(seed), planet: 0, worlds: {}, credits: 0, events: [], rngState: seed ^ 0x9E3779B9,
   };
 }
@@ -223,7 +235,8 @@ export function useClass(s, cls) {
 /** The player is hurt by something at (x, z). Obsidian plating takes some of it. */
 export function hurt(s, amount, x, z) {
   const p = s.player;
-  if (p.dead > 0) return;
+  if (p.dead > 0 || p.safe > 0) return;
+  if (p.resting) { p.resting = false; s.events.push({ type: 'rested', early: true }); }
   amount *= p.tools.plating ? 0.6 : 1;
   p.health = Math.max(0, p.health - amount); p.hurtTimer = 0.5; p.harvest = null;
   s.events.push({ type: 'hurt', amount, x, z });
@@ -385,8 +398,11 @@ export function pushOut(s, x, z, radius, creatures) {
 function movePlayer(s, dt, input) {
   const p = s.player;
   const mag = Math.min(1, Math.hypot(input.mx, input.mz));
+  p.sprinting = false;
   if (mag < 0.08) { p.speed = 0; return; }
-  const speed = ((input.walk || mag < 0.55) ? WALK_SPEED : RUN_SPEED) * (lavaAt(s.seed, p.x, p.z) && !p.tools.heatboots && !((p.y || 0) > 0.25) ? 0.5 : 1) * ((p.y || 0) > 0.25 ? 1.2 : 1);
+  const sprint = input.sprint && !input.walk && mag >= 0.55 && !p.winded && p.stamina > 0 && (p.y || 0) < 0.25;
+  p.sprinting = sprint;
+  const speed = (sprint ? SPRINT.speed : (input.walk || mag < 0.55) ? WALK_SPEED : RUN_SPEED) * (lavaAt(s.seed, p.x, p.z) && !p.tools.heatboots && !((p.y || 0) > 0.25) ? 0.5 : 1) * ((p.y || 0) > 0.25 ? 1.2 : 1);
   const dx = input.mx / mag, dz = input.mz / mag;
   const nx = p.x + dx * speed * dt, nz = p.z + dz * speed * dt;
   const rise = heightAt(s.seed, nx + dx * 0.6, nz + dz * 0.6) - heightAt(s.seed, p.x, p.z);
@@ -400,13 +416,14 @@ function movePlayer(s, dt, input) {
 
 function updateVitals(s, dt) {
   const p = s.player, safe = sheltered(s), env = envOf(s.seed), suit = p.tools.thermal;
-  const effort = p.speed > WALK_SPEED + 0.1 && !p.driving ? 1.35 : 1;
+  const effort = p.sprinting ? 1.7 : p.speed > WALK_SPEED + 0.1 && !p.driving ? 1.35 : 1;
+  const rest = p.resting ? 0.35 : 1;                          // asleep, you burn far less
   const cosy = safe || suit || warmed(s);                    // a woolback herd is as good as a fire
   const cold = temperature(s) < 8 && !cosy ? 1.3 : 1, hot = temperature(s) > 34 && !safe && !suit ? 1.3 : 1;
   const storm = s.weather.storm, blizzard = storm && env.hazard === 'blizzard' && !cosy && !p.driving, spores = storm && env.hazard === 'spores' && !safe;
   if (safe) p.o2 = Math.min(100, p.o2 + 6 * dt); else p.o2 = Math.max(0, p.o2 - DRAIN.o2 * env.drain.o2 * (spores ? 1.8 : 1) * effort * leakFactor(s) * (p.tools.o2tank ? 0.6 : 1) * dt);
-  p.water = Math.max(0, p.water - DRAIN.water * env.drain.water * hot * effort * dt);
-  p.food = Math.max(0, p.food - DRAIN.food * env.drain.food * cold * (blizzard ? 1.5 : 1) * dt);
+  p.water = Math.max(0, p.water - DRAIN.water * env.drain.water * hot * effort * rest * dt);
+  p.food = Math.max(0, p.food - DRAIN.food * env.drain.food * cold * (blizzard ? 1.5 : 1) * rest * dt);
   const empty = (p.o2 <= 0) + (p.water <= 0) + (p.food <= 0);
   if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) { p.health = Math.max(0, p.health - 14 * dt); if (p.hurtTimer <= 0) { p.hurtTimer = 0.5; s.events.push({ type: 'hurt', amount: 0, x: p.x, z: p.z, lava: true }); } }
   if (blizzard) p.health = Math.max(0, p.health - 0.9 * dt);  // freezing
@@ -419,9 +436,42 @@ function die(s) {
   const p = s.player;
   if (p.dead > 0) return;
   p.dead = DEAD_TIME; p.respawnAt = -1;
-  p.speed = 0; p.harvest = null; p.health = 0;
+  p.speed = 0; p.harvest = null; p.health = 0; p.resting = false; p.work = null;
   if (p.driving) { p.driving = false; s.rover.speed = 0; }
+  dropPack(s);
   s.events.push({ type: 'death' });
+}
+
+/** What you carried falls with you, in a backpack you can go back for. Tools stay with you. */
+function dropPack(s) {
+  const p = s.player, items = Object.fromEntries(Object.entries(p.inventory).filter(([, n]) => n > 0));
+  if (!Object.keys(items).length) return;
+  let x = p.x, z = p.z;
+  for (let r = 0; r < 30 && lavaAt(s.seed, x, z); r += 1.5) for (let a = 0; a < 6.283 && lavaAt(s.seed, x, z); a += 0.5) { x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; }   // never into the lava
+  [x, z] = pushOut(s, x, z, 0.4, false);
+  s.packs.push({ id: s.packs.length ? s.packs[s.packs.length - 1].id + 1 : 0, x, z, items, time: s.time });
+  while (s.packs.length > 5) s.packs.shift();
+  for (const k of Object.keys(p.inventory)) p.inventory[k] = 0;
+}
+
+/** Pick a backpack up again. */
+export function pickUpPack(s, pack) {
+  const i = s.packs.indexOf(pack);
+  if (i < 0) return false;
+  for (const [k, n] of Object.entries(pack.items)) s.player.inventory[k] = (s.player.inventory[k] || 0) + n;
+  s.packs.splice(i, 1);
+  s.events.push({ type: 'pack', items: pack.items });
+  return true;
+}
+
+/** Somewhere you can wake without walking straight back into what killed you: not in a warden's arena, not by a hunters' lair. */
+export const safeSpot = (s, x, z) => !inArena(s, x, z) && !s.predators.some((c) => c.state !== 'gone' && Math.hypot((c.lair0 ? c.lair0[0] : c.lairX) - x, (c.lair0 ? c.lair0[1] : c.lairZ) - z) < 22);
+function homeSpot(s) {
+  const shelter = s.buildings.find((b) => b.type === 'shelter' && ready(s, b)), rocket = s.buildings.find((b) => b.type === 'rocket');
+  if (shelter) return { x: shelter.x + Math.sin(shelter.rot) * 3.6, z: shelter.z + Math.cos(shelter.rot) * 3.6 };
+  if (s.planet === 0) return { x: POD.x + 2.6, z: POD.z };
+  if (rocket) return { x: rocket.x + 4, z: rocket.z };
+  return { x: 0, z: 0 };
 }
 
 /** While down, the player may pick which of the saved checkpoints to wake at (0 = oldest). */
@@ -433,14 +483,15 @@ export function chooseCheckpoint(s, i) {
 }
 
 function respawn(s) {
-  const p = s.player, cp = s.checkpoints[p.respawnAt] || s.checkpoints[s.checkpoints.length - 1];
-  for (const k of Object.keys(p.inventory)) p.inventory[k] = 0;      // carried items vanish
-  for (const k of Object.keys(p.tools)) p.tools[k] = false;          // ...tools too. What you built stays.
-  Object.assign(p, { x: cp.x, z: cp.z, o2: 70, food: 70, water: 70, health: 70, harvest: null, speed: 0, charge: BLASTER.charge, respawnAt: -1 });
+  const p = s.player, chosen = s.checkpoints[p.respawnAt];
+  const night1 = s.planet === 0 && s.story && s.story.night1 === 'active';
+  const cp = night1 ? homeSpot(s) : [chosen, ...[...s.checkpoints].reverse()].find((c) => c && safeSpot(s, c.x, c.z)) || homeSpot(s);
+  if (night1) { s.story.light = Math.max(s.story.light, 0.5); s.events.push({ type: 'crank', light: s.story.light, relit: true }); }   // on the first night you wake in the pod; its emergency battery relights the floodlight
+  Object.assign(p, { x: cp.x, z: cp.z, o2: 70, food: 70, water: 70, health: 70, harvest: null, speed: 0, charge: chargeMax(s), respawnAt: -1, safe: SAFE_WAKE, stamina: 100, winded: false, y: 0, vy: 0 });
   s.projectiles.length = 0;
-  for (const c of s.predators) if (c.state === 'chase' || c.state === 'attack') { c.state = 'return'; c.timer = 30; }
+  for (const c of s.predators) if (c.state === 'chase' || c.state === 'attack' || (c.state !== 'gone' && c.state !== 'dead' && c.state !== 'buried' && Math.hypot(c.x - p.x, c.z - p.z) < 25)) { c.state = 'return'; c.timer = 30; }
   s.deaths++;
-  s.events.push({ type: 'respawn' });
+  s.events.push({ type: 'respawn', pack: s.packs.length > 0, moved: cp !== chosen && cp !== s.checkpoints[s.checkpoints.length - 1] });
 }
 
 function saveCheckpoint(s) {
@@ -453,6 +504,7 @@ function saveCheckpoint(s) {
 function updateCheckpoints(s) {
   const p = s.player;
   if (p.health < 50 || s.predators.some((c) => c.state === 'chase' || c.state === 'attack')) return;   // never save a hopeless moment
+  if (!sheltered(s) && !safeSpot(s, p.x, p.z)) return;                                                   // ...or a dangerous place
   const last = s.checkpoints[s.checkpoints.length - 1];
   if (s.played >= s.nextCheckpoint) saveCheckpoint(s);
   else if (sheltered(s) && Math.hypot(last.x - p.x, last.z - p.z) > 12) saveCheckpoint(s);              // reaching home saves at once
@@ -513,6 +565,8 @@ function updateFire(s, dt, input) {
   p.fireTimer = Math.max(0, p.fireTimer - dt);
   const cap = chargeMax(s);
   if (p.charge < cap && p.fireCooldown <= 0) p.charge = Math.min(cap, p.charge + dt / BLASTER.recharge * (p.tools.capacitor ? 2 : 1));
+  p.swingCd = Math.max(0, (p.swingCd || 0) - dt); p.swingTimer = Math.max(0, (p.swingTimer || 0) - dt);
+  if (input.fire && (!p.tools.blaster || p.charge < 1) && !p.harvest && !p.work) { swing(s); return; }
   if (!input.fire || !p.tools.blaster || p.fireCooldown > 0 || p.charge < 1 || p.harvest) return;
   const c = fireTarget(s);
   p.charge -= 1; p.fireCooldown = BLASTER.cooldown; p.fireTimer = 0.5;
@@ -520,10 +574,52 @@ function updateFire(s, dt, input) {
   if (c) {
     tx = c.x; tz = c.z;
     p.yaw = Math.atan2(c.x - p.x, c.z - p.z);
-    if (c === s.boss) hitBoss(s, BLASTER.damage); else if (HUNTERS[c.kind]) hitStalker(s, c, BLASTER.damage, true); else hitColonist(s, c);
+    const damage = BLASTER.damage * (s.perks && s.perks.halcyon ? PERKS.halcyon.damage : 1);
+    if (c === s.boss) hitBoss(s, damage); else if (HUNTERS[c.kind]) hitStalker(s, c, damage, true); else hitColonist(s, c);
   }
   s.events.push({ type: 'shot', x: p.x, z: p.z, tx, tz, hit: !!c });
 }
+
+/** A swing of the pickaxe (or a punch) at the nearest hunter in reach. Timed while it lunges, before the bite, it breaks the attack. */
+function swing(s) {
+  const p = s.player;
+  if (p.swingCd > 0) return;
+  p.swingCd = MELEE.cooldown; p.swingTimer = 0.45;
+  const armed = p.tools.pickaxe || p.tools.drill, damage = armed ? MELEE.pickaxe : MELEE.fists;
+  let best = null, bd = MELEE.range;
+  for (const c of s.predators) if (targetable(c)) { const d = Math.hypot(c.x - p.x, c.z - p.z) - HUNTERS[c.kind].body; if (d < bd) { bd = d; best = c; } }
+  if (bossTargetable(s.boss)) { const d = Math.hypot(s.boss.x - p.x, s.boss.z - p.z) - bossDef(s).body; if (d < bd) { bd = d; best = s.boss; } }
+  let parried = false;
+  if (best) {
+    p.yaw = Math.atan2(best.x - p.x, best.z - p.z);
+    if (best === s.boss) hitBoss(s, damage);
+    else {
+      parried = best.state === 'attack' && !best.bit;
+      hitStalker(s, best, damage, true);
+      if (best.state !== 'dead') {
+        best.stagger = MELEE.stagger;
+        if (parried) { best.state = 'chase'; best.cooldown = 1.1; best.chase = best.chase || 0; }
+        const a = Math.atan2(best.x - p.x, best.z - p.z);
+        [best.x, best.z] = pushOut(s, best.x + Math.sin(a) * MELEE.knock, best.z + Math.cos(a) * MELEE.knock, HUNTERS[best.kind].body, false);
+      }
+    }
+  }
+  s.events.push({ type: 'swing', hit: !!best, parried, armed, x: p.x, z: p.z });
+}
+
+// ---- flares: hunters will not come into the light
+/** Throw a flare a few steps ahead. */
+export function throwFlare(s) {
+  const p = s.player;
+  if (p.dead > 0 || p.driving || !(p.inventory.flare > 0)) return false;
+  p.inventory.flare--;
+  const f = { x: p.x + Math.sin(p.yaw) * FLARE.throw, z: p.z + Math.cos(p.yaw) * FLARE.throw, until: s.time + FLARE.time };
+  [f.x, f.z] = pushOut(s, f.x, f.z, 0.2, false);
+  s.flares.push(f);
+  s.events.push({ type: 'flare', x: f.x, z: f.z });
+  return true;
+}
+export const inFlare = (s, x, z) => s.flares.some((f) => s.time < f.until && Math.hypot(f.x - x, f.z - z) < FLARE.radius);
 
 // ---- creatures
 // How each herd animal behaves. scare: how close a threat may come; body: how much room it takes.
@@ -587,7 +683,8 @@ export const passable = (s, x, z, nx, nz) => !lavaAt(s.seed, nx, nz) && heightAt
  * stalkers prowl near a lair and chase; burrowers lie buried and burst out; lurkers come as a pack and circle; spitters keep back and spit fire.
  */
 function updatePredators(s, dt) {
-  const p = s.player, night = isNight(s), safe = sheltered(s) || p.dead > 0;
+  const p = s.player, night = isNight(s), safe = sheltered(s) || p.dead > 0 || p.safe > 0 || p.resting || inFlare(s, p.x, p.z);
+  for (let i = s.flares.length - 1; i >= 0; i--) if (s.time >= s.flares[i].until) s.flares.splice(i, 1);
   for (const c of s.predators) {
     const H = HUNTERS[c.kind], see = night ? H.seeNight : H.seeDay, leash = H.leash[+night], roam = H.roam[+night];
     if (c.state === 'gone') { if (s.time >= c.respawnAt) Object.assign(c, { state: H.buries ? 'buried' : 'idle', timer: 2, x: c.lairX, z: c.lairZ, hp: H.hp, speed: 0 }); continue; }
@@ -595,6 +692,20 @@ function updatePredators(s, dt) {
     c.cooldown = Math.max(0, c.cooldown - dt);
     if (c.stagger > 0) { c.stagger -= dt; c.speed = 0; continue; }
     const dp = Math.hypot(p.x - c.x, p.z - c.z), home = Math.hypot(c.lairX - c.x, c.lairZ - c.z);
+    const lit = s.flares.find((f) => s.time < f.until && Math.hypot(f.x - c.x, f.z - c.z) < FLARE.radius);
+    if (lit && c.state !== 'buried' && c.state !== 'emerge' && c.state !== 'burrow') {     // the light drives it back out of the circle
+      const a = Math.atan2(c.x - lit.x, c.z - lit.z);
+      if (c.state !== 'flee') s.events.push({ type: 'scared', id: c.id, x: c.x, z: c.z });
+      Object.assign(c, { state: 'flee', timer: 4, tx: lit.x + Math.sin(a) * (FLARE.radius + 6), tz: lit.z + Math.cos(a) * (FLARE.radius + 6), bit: true });
+    }
+    if (c.state === 'flee') {
+      c.speed = H.run; c.timer -= dt;
+      if (Math.hypot(c.tx - c.x, c.tz - c.z) < 1.2 || c.timer <= 0) { c.state = 'return'; c.timer = 30; }
+      c.yaw = turn(c.yaw, Math.atan2(c.tx - c.x, c.tz - c.z), dt * 6);
+      const [nx, nz] = pushOut(s, c.x + Math.sin(c.yaw) * c.speed * dt, c.z + Math.cos(c.yaw) * c.speed * dt, H.body, false);
+      if (Math.hypot(nx, nz) < PLAY_RADIUS && !lavaAt(s.seed, nx, nz)) { c.x = nx; c.z = nz; }
+      continue;
+    }
     if (c.state === 'buried') {                              // under the snow: only the mound shows
       c.speed = 0;
       if (!safe && !p.driving && dp < see) { c.state = 'emerge'; c.timer = 0.7; c.yaw = Math.atan2(p.x - c.x, p.z - c.z); s.events.push({ type: 'emerge', id: c.id, x: c.x, z: c.z }); }
@@ -702,7 +813,7 @@ export const warmed = (s) => s.creatures.some((c) => HERD[c.kind].warm && Math.h
 
 /** Advance the world by dt seconds. input: { mx, mz, walk, harvest, fire } in world directions. */
 export function tick(s, dt, input = {}) {
-  input = { mx: input.mx || 0, mz: input.mz || 0, walk: !!input.walk, harvest: !!input.harvest, fire: !!input.fire, jump: !!input.jump, scan: !!input.scan };
+  input = { mx: input.mx || 0, mz: input.mz || 0, walk: !!input.walk, harvest: !!input.harvest, fire: !!input.fire, jump: !!input.jump, scan: !!input.scan, sprint: !!input.sprint, flare: !!input.flare };
   s.time += dt; s.played += dt; s.clock += dt;
   for (const b of s.rover ? [...s.buildings, s.rover] : s.buildings) if (b.doneAt && ready(s, b)) { b.doneAt = 0; s.events.push({ type: 'finished', id: b.type || 'rover', x: b.x, z: b.z }); }
   const p = s.player;
@@ -711,8 +822,14 @@ export function tick(s, dt, input = {}) {
   } else {
     p.useTimer = Math.max(0, p.useTimer - dt);
     p.hurtTimer = Math.max(0, p.hurtTimer - dt);
-    if (p.driving) drive(s, dt, input);
-    else { updateFlight(s, dt, input); movePlayer(s, dt, input); if (!updateInteract(s, dt, input)) updateHarvest(s, dt, input); updateFire(s, dt, input); }
+    p.safe = Math.max(0, (p.safe || 0) - dt);
+    if (p.resting && (Math.hypot(input.mx, input.mz) > 0.3 || !isResting(s))) { p.resting = false; s.events.push({ type: 'rested', early: Math.hypot(input.mx, input.mz) > 0.3 }); }
+    if (p.resting) p.speed = 0;
+    else if (p.driving) drive(s, dt, input);
+    else { updateFlight(s, dt, input); movePlayer(s, dt, input); if (!updateInteract(s, dt, input)) updateHarvest(s, dt, input); updateFire(s, dt, input); if (input.flare) throwFlare(s); }
+    if (p.sprinting) { p.stamina = Math.max(0, p.stamina - SPRINT.drain * dt); if (p.stamina <= 0) p.winded = true; }
+    else p.stamina = Math.min(100, p.stamina + SPRINT.regen * (p.speed > WALK_SPEED + 0.1 ? 0.5 : 1) * dt);
+    if (p.winded && p.stamina >= SPRINT.recover) p.winded = false;
     updateVitals(s, dt);
     updateCheckpoints(s);
     updateProgress(s);
@@ -725,6 +842,7 @@ export function tick(s, dt, input = {}) {
   updateSociety(s, dt);
   updateDefence(s, dt);
   updateStory(s, dt, input);
+  updateDaily(s, dt);
   if (p.health <= 0 && p.dead <= 0) die(s);
 }
 
@@ -780,16 +898,25 @@ export const OBJECTIVES = [
   { id: 'shield', text: () => 'Raise a shield over your colony', goal: 1, value: (s) => s.stats.shields || 0, hint: () => 'Build a Shield generator, then raise the shield from the colony view (V).', where: (s) => mine(s, 'shelter') },
   { id: 'guard', text: () => 'Train a guard', goal: 1, value: (s) => s.stats.trained || 0, hint: () => 'Open the colony view (V) and press Train a guard.', where: (s) => mine(s, 'shelter') },
   { id: 'opened3', text: () => 'Search 3 places you discover', goal: 3, value: (s) => s.stats.opened || 0, hint: () => 'Press Q to scan: wrecks, crates, ruins and outposts show on the map. Hold E at one to search it.' },
+  { id: 'shards', text: () => 'Gather the four signal shards', goal: 4, value: (s) => s.story.fragments.length,
+    hint: (s) => (s.story.fragments.includes(kindOf(s.seed)) ? 'This world\'s shard is yours. The next one is on another planet: you need a rocket.' : `Follow the signal to the alien altar. Its warden, the ${bossDef(s).name}, guards the shard.`),
+    where: (s) => { if (s.story.fragments.includes(kindOf(s.seed))) return null; const a = sites(s.seed).find((k) => k.type === 'altar'); return a && { x: a.x, z: a.z, label: 'Signal' }; } },
   { id: 'warden', text: () => 'Defeat a warden', goal: 1, value: (s) => s.stats.wardens || 0, hint: () => 'Follow the signal to the alien altar. Step out of the red zones and keep firing.' },
   { id: 'jetpack', text: () => 'Craft a Jetpack', goal: 1, value: (s) => (s.player.tools.jetpack ? 1 : 0), hint: () => 'Needs cryo crystal from the frost world and sulfur from the ash world. Hold Space to fly.' },
-  { id: 'rocket', text: () => 'Build a Rocket', goal: 1, value: (s) => has(s, 'rocket') || (s.stats.travels ? 1 : 0), hint: () => 'A big build: 30 ore and 30 gems at your workbench. It takes you to other planets.', where: benchIfFar },
+  { id: 'rocket', text: () => 'Build a Rocket', goal: 1, value: (s) => has(s, 'rocket') || (s.stats.travels ? 1 : 0), hint: () => 'A big build at your workbench: 16 ore, 16 gems and 3 rocket parts. Parts are found in wrecks and outposts (Q scans for them).', where: benchIfFar },
   { id: 'travel', text: () => 'Land on another planet', goal: 1, value: (s) => s.stats.travels || 0, hint: () => 'Make fuel cells (C), carry food, then stand at your rocket and press T.', where: (s) => mine(s, 'rocket') },
   { id: 'conquer', text: () => 'Take over an enemy colony', goal: 1, value: (s) => s.stats.conquered || 0, hint: () => 'Declare a colony your enemy (T), train guards and send them to attack (V).',
     where: (s) => { const c = nearest(s, s.colonies.filter((k) => k.status === 'enemy' && !k.raider)); return c && { x: c.x, z: c.z, label: c.name }; } },
   { id: 'walk1k', text: () => 'Travel 1,000 m', goal: 1000, value: (s) => Math.floor(s.stats.distance), hint: () => 'Explore. The plain goes on to the mountains.' },
 ];
 export const goalText = (s, o) => (typeof o.text === 'function' ? o.text(s) : o.text);
-export const openObjectives = (s) => OBJECTIVES.filter((o) => !s.objectivesDone.includes(o.id));
+/** Open goals, the story's own first: while you arm yourself, the pickaxe, workbench and blaster; then the shards, and the rocket to reach them. */
+export const openObjectives = (s) => {
+  const open = OBJECTIVES.filter((o) => !s.objectivesDone.includes(o.id)), st = s.story;
+  const first = !st ? [] : st.step === 'prepare' ? ['pickaxe', 'workbench', 'blaster'] : st.step === 'signal' ? (st.fragments.includes(kindOf(s.seed)) ? ['rocket', 'travel', 'shards'] : ['shards']) : [];
+  const lead = first.map((id) => open.find((o) => o.id === id)).filter(Boolean);
+  return [...lead, ...open.filter((o) => !lead.includes(o))];
+};
 
 function updateProgress(s) {
   for (const o of openObjectives(s)) if (o.value(s) >= o.goal) { s.objectivesDone.push(o.id); s.events.push({ type: 'objective', text: goalText(s, o) }); }
@@ -821,6 +948,26 @@ function fromVersion7(s) {
 
 /** Saves from before each planet had its own plants, animals and weather (version 10). Other planets visited under the old rules are forgotten and made anew. Remove with fromVersion2. */
 /** Saves from before the Silent Signal (version 11): they join the story at 'prepare', with nothing discovered yet. Remove with fromVersion2. */
+/** Saves from before fair deaths, flares, daily events and the codex (version 12). Wrecks and outposts already searched count as rocket parts found. Remove with fromVersion2. */
+function fromVersion12(s) {
+  s.version = 13;
+  const fix = (w) => {
+    Object.assign(w, { packs: [], flares: [], drops: [], daily: newDaily(s.time) });
+    w.storage = { ...blankStorage(), ...w.storage };
+    const fresh = predators(w.seed);                                  // the old first night left stalkers living at the pod
+    for (const c of w.predators) { const f = fresh.find((k) => k.id === c.id); if (f) { c.lairX = f.lairX; c.lairZ = f.lairZ; } }
+  };
+  fix(s); for (const w of Object.values(s.worlds)) fix(w);
+  s.player.inventory = { ...blankInventory(), ...s.player.inventory };
+  Object.assign(s.player, { stamina: 100, winded: false, sprinting: false, safe: 0, swingCd: 0, swingTimer: 0, resting: false });
+  s.codex = []; s.perks = {};
+  Object.assign(s.story, { light: 1, n1t: 0 });
+  const home = s.planet === 0 ? s : s.worlds[0];
+  if (home && !s.buildings.some((b) => b.type === 'rocket') && !s.stats.travels)
+    s.player.inventory.part += Math.min(3, sites(home.seed).filter((k) => (k.type === 'wreck' || k.type === 'outpost') && home.opened[k.id] !== undefined).length);
+  return s;
+}
+
 function fromVersion11(s) {
   s.version = 12;
   s.story = lateStory();
@@ -918,6 +1065,7 @@ export function deserialize(json, now = Date.now()) {
   if (s && s.version === 9 && s.player) s = fromVersion9(s);
   if (s && s.version === 10 && s.player) s = fromVersion10(s);
   if (s && s.version === 11 && s.player) s = fromVersion11(s);
+  if (s && s.version === 12 && s.player) s = fromVersion12(s);
   if (!s || s.version !== VERSION) return null;      // unknown version: leave it alone, start fresh without overwriting
   const away = Math.max(0, Math.min((now - (s.savedAt || now)) / 1000, 8 * 3600));
   s.time += away;
