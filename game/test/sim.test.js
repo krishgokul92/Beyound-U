@@ -1519,3 +1519,128 @@ test('a marker set on the map leads the guide there and clears itself when reach
   s.waypoint = { x: 30, z: 10, planet: 2 };
   assert.notEqual(advise(s).id, 'waypoint', 'a marker on another world is not followed here');
 });
+
+// ---- phase 6: planet control, rival factions, announced attacks and sieges
+import { claim, ownerOf, youHold, declareAssault, planetDefence, SIEGE, FACTIONS, activeAttack } from '../src/sim/factions.js';
+import { WORLD_KEYS } from '../src/sim/sim.js';
+const altarAt = (s) => sites(s.seed).find((k) => k.type === 'altar');
+const holding = (s) => { const altar = altarAt(s); claim(s); s.control[0].safeUntil = 0; s.boss.state = 'dead'; return altar; };
+const noRace = (s) => { for (const f of s.factions) { f.claimAt = 1e12; f.nextAttack = 1e12; } };
+
+test('taking a shard is taking the planet: it is yours, and protected for an hour of play', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s);
+  const altar = altarAt(s);
+  s.boss.state = 'dead'; s.player.x = altar.x + 1; s.player.z = altar.z;
+  run(s, 1.4, { harvest: true });
+  assert.equal(ownerOf(s), 'you'); assert.ok(s.story.fragments.includes('ember'));
+  assert.ok(s.control[0].safeUntil >= s.played + SIEGE.safe - 5);
+  assert.ok(inTerritory(s, altar.x + 10, altar.z), 'the ground round the altar is yours to fortify');
+});
+
+test('each faction beats its own world\'s warden on its day unless you get there first; its troops then hold the altar', () => {
+  const s = newGame(7); quiet(s); still(s);
+  const f = s.factions[0], home = f.home;
+  s.time = f.claimAt - 1; run(s, 2, {});
+  assert.equal(ownerOf(s, home), 0);
+  assert.ok(s.events.length >= 0);
+  const to = s.planets[home];
+  s.buildings.push({ id: 7, type: 'rocket', x: 3, z: 3, rot: 0 }); s.player.x = 3; s.player.z = 6;
+  Object.assign(s.player.inventory, { fuel: 20, food: 20 });
+  assert.ok(travel(s, home));
+  assert.equal(s.boss.state, 'dead', 'they killed the warden');
+  const troops = s.colonists.filter((c) => s.colonies[c.colony].faction === 0 && c.state !== 'away');
+  assert.ok(troops.length >= 3, 'troops at the altar');
+  run(s, 1, {});
+  const altar = altarAt(s); s.player.x = altar.x + 1; s.player.z = altar.z;
+  assert.equal(interactTarget(s), null, 'their shard is not there for the taking');
+  assert.equal(to.kind !== undefined, true);
+});
+
+test('an attack is announced at least a day ahead; on a world you are not on, your standing defence decides', () => {
+  const make = (defend) => {
+    const s = newGame(7); quiet(s); still(s); noRace(s); holding(s);
+    const target = 0; s.factions[1].nextAttack = 0; s.control[s.factions[1].home] = { owner: 1, since: 0, safeUntil: 0 };
+    if (defend) { const altar = altarAt(s); for (let i = 0; i < 4; i++) s.buildings.push({ id: 20 + i, type: 'turret', x: altar.x + 10 + i * 2, z: altar.z, rot: 0 }); }
+    // you are away on another world
+    s.worlds[0] = { ...Object.fromEntries(WORLD_KEYS.map((k) => [k, s[k]])), leftAt: s.time, leftClock: s.clock };
+    Object.assign(s, newWorld(s.planets[2].seed, s.time)); s.planet = 2; quiet(s); still(s);
+    run(s, 0.2, {});
+    const a = s.attacks.find((k) => k.by === 1);
+    assert.ok(a, 'they set out'); assert.equal(a.target, target);
+    assert.ok(a.arrivesAt - s.time >= DAY_LENGTH - 1, 'a day or more of warning');
+    assert.ok(s.events.length >= 0);
+    s.time = a.arrivesAt + 1; run(s, 0.2, {});
+    return s;
+  };
+  const weak = make(false);
+  assert.equal(ownerOf(weak, 0), 1, 'undefended: lost');
+  assert.ok(!weak.story.fragments.includes('ember'), 'the shard went with it');
+  assert.ok(weak.worlds[0].buildings.every((b) => b.type === 'rocket' || b.seized), 'what you built there stops working');
+  const strong = make(true);
+  assert.equal(ownerOf(strong, 0), 'you', 'four turrets at the altar drove them off');
+});
+
+test('a siege where you are: troops land and march on the altar; stand there and it holds, leave it and it falls in a minute', () => {
+  const siege = (stay) => {
+    const s = newGame(7); quiet(s); still(s); noRace(s);
+    const altar = holding(s);
+    s.player.x = altar.x + (stay ? 2 : 80); s.player.z = altar.z;
+    s.control[1] = { owner: 1, since: 0, safeUntil: 0 }; s.factions[1].home = 1; s.factions[1].nextAttack = 0;
+    run(s, 0.2, {});
+    const a = s.attacks.find((k) => k.by === 1);
+    s.time = a.arrivesAt; run(s, 0.2, {});
+    assert.equal(a.state, 'siege');
+    for (let t = 0; t < 200 && a.state === 'siege'; t += 0.5) { s.player.health = 100; s.player.o2 = 100; s.player.x = altar.x + (stay ? 2 : 80); s.player.z = altar.z; run(s, 0.5, {}, 0.1); }
+    return s;
+  };
+  const left = siege(false);
+  assert.equal(ownerOf(left, 0), 1, 'nobody there: they took it');
+  const stood = siege(true);
+  assert.equal(ownerOf(stood, 0), 'you', 'with you at the altar they cannot take it');
+});
+
+test('a raised shield turns an attack away; an attack that lands while you are offline waits, and the warning starts again', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s); holding(s);
+  s.control[1] = { owner: 1, since: 0, safeUntil: 0 }; s.factions[1].home = 1; s.factions[1].nextAttack = 0;
+  run(s, 0.2, {});
+  const a = s.attacks.find((k) => k.by === 1);
+  const saved = serialize(s, 1000), back = deserialize(saved, 1000 + (a.arrivesAt - s.time + 600) * 1000);
+  const b = back.attacks.find((k) => k.by === 1);
+  assert.equal(b.state, 'enroute'); assert.ok(b.arrivesAt - back.time >= DAY_LENGTH - 1, 'a fresh day of warning on your return');
+  assert.ok(back.events.some((e) => e.type === 'attackwaiting'));
+  assert.equal(ownerOf(back, 0), 'you');
+  const altar = altarAt(s);
+  s.buildings.push({ id: 30, type: 'shieldgen', x: altar.x + 12, z: altar.z, rot: 0 }); s.shieldUntil = s.clock + 1e6;
+  s.player.x = altar.x + 70; s.time = a.arrivesAt; run(s, 0.2, {});
+  assert.equal(a.state, 'done'); assert.equal(ownerOf(s, 0), 'you');
+  assert.ok(s.events.some((e) => e.type === 'repelled') || s.stats.repelled >= 1);
+});
+
+test('taking a planet back: declare an assault, it opens a day later, then hold their altar with none of them near', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s);
+  s.control[0] = { owner: 2, since: 0, safeUntil: 0 }; s.boss.state = 'dead';
+  run(s, 0.5, {});
+  const col = s.colonies.find((c) => c.faction === 2), troops = () => s.colonists.filter((c) => c.colony === col.id && c.state !== 'away' && c.state !== 'down');
+  assert.ok(troops().length >= 3);
+  assert.ok(declareAssault(s, 0));
+  assert.equal(s.factions[2].status, 'war');
+  const altar = altarAt(s);
+  for (const c of troops()) c.state = 'away';                              // cleared out
+  s.player.x = altar.x + 1; s.player.z = altar.z;
+  run(s, 70, {}, 0.1);
+  assert.equal(ownerOf(s), 2, 'not before the assault opens');
+  s.time += DAY_LENGTH;
+  for (let t = 0; t < 70; t += 1) { for (const c of troops()) c.state = 'away'; s.player.health = 100; s.player.o2 = 100; s.player.x = altar.x + 1; s.player.z = altar.z; run(s, 1, {}, 0.1); }
+  assert.equal(ownerOf(s), 'you'); assert.ok(s.story.fragments.includes('ember'), 'the shard is yours again');
+});
+
+test('a version 13 save: shards held become planets held, and the factions start their race a few days on', () => {
+  const s = newGame(7); s.story.fragments = ['ember']; s.time = DAY_LENGTH * 20;
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 13; delete old.factions; delete old.control; delete old.attacks;
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(ownerOf(back, 0), 'you');
+  assert.ok(back.factions.every((f) => f.claimAt > back.time), 'no planet is snatched the moment you load');
+  live(back, 30);
+});

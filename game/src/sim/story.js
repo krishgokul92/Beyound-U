@@ -4,6 +4,7 @@ import { rng } from './noise.js';
 import { heightAt, lavaAt, envOf, kindOf, sites, altarPillars, SITE_TYPES, REGION_HALF, PLAY_RADIUS, POD } from './world.js';
 import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, itemsFor, nodeReady, sheltered, roll, pickUpPack, nearBuilding, BUILDINGS } from './sim.js';
 import { dropTargets, catalogue, checkLogs, PERKS } from './events.js';
+import { claim, ownerOf } from './factions.js';
 
 // ---------------------------------------------------------------- the story
 /** Steps of the opening and the main quest, in order. */
@@ -159,7 +160,7 @@ export function interactTarget(s) {
     if (shelter) offer({ key: 'rest', label: 'Rest until dawn', time: 1.2, x: shelter.x, z: shelter.z, run: () => startRest(s) }, Math.max(0, Math.hypot(shelter.x - p.x, shelter.z - p.z) - BUILDINGS.shelter.radius - 1));
   }
   const altar = sites(s.seed).find((k) => k.type === 'altar'), b = s.boss;
-  if (altar && b && b.state === 'dead' && !s.story.fragments.includes(kindOf(s.seed)) && Math.hypot(altar.x - p.x, altar.z - p.z) < 3)
+  if (altar && b && b.state === 'dead' && ownerOf(s) === null && !s.story.fragments.includes(kindOf(s.seed)) && Math.hypot(altar.x - p.x, altar.z - p.z) < 3)
     offer({ key: 'shard', label: 'Take the signal shard', time: 1.2, x: altar.x, z: altar.z, run: () => takeShard(s) }, 0);
   if (s.planet === 0) {
     const d = Math.hypot(POD.x - p.x, POD.z - p.z) - POD.radius, st = s.story.step;
@@ -380,7 +381,7 @@ export function hitBoss(s, damage) {
 function takeShard(s) {
   const kind = kindOf(s.seed);
   if (s.story.fragments.includes(kind)) return;
-  s.story.fragments.push(kind);
+  claim(s);                                                             // the shard is control of the planet
   s.events.push({ type: 'shard', count: s.story.fragments.length });
 }
 

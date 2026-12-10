@@ -11,6 +11,7 @@ import { createFx } from './fx.js';
 import { PALETTES } from './palette.js';
 import { kindOf } from '../sim/world.js';
 import { colonyBuildings, LAND, shielded } from '../sim/society.js';
+import { FACTIONS, SIEGE } from '../sim/factions.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
 import { BOSSES, RARITY, siteOpen } from '../sim/story.js';
 import { rng, fbm, smooth } from '../sim/noise.js';
@@ -169,9 +170,9 @@ export async function createView(canvas, state, opts = {}) {
   const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
   const missing = [];
   const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
-  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, landerGltf, bannerGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
     [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(cap(BOSSES[kindOf(seed)].kind), 'Stalker'),
-      tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
+      tryLoad('lander', 'rocket'), tryLoad('banner', 'turret'), tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
       ...names.map((n) => tryLoad(n, 'rock_0'))]);
   if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
   const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
@@ -459,6 +460,36 @@ export async function createView(canvas, state, opts = {}) {
     lightRing.scale.setScalar(lv > 0.3 ? 1 : 0.75);
   }
 
+  // ---- the war over this planet: a faction's lander where its troops came down, its banner at an altar it holds, and the altar ring while it is fought over
+  const factionMats = {};
+  const tintFor = (fid) => factionMats[fid] || (factionMats[fid] = tinted(FACTIONS[fid].color, 0.15));
+  const dressAs = (root, fid, fallback, name) => { root.traverse((o) => { if (o.isMesh) { const m = tintFor(fid); o.material = m[o.material.name] || m.matte; o.castShadow = true; } }); if (missing.includes(name)) root.scale.setScalar(fallback); };
+  let landerFid = -1, bannerFid = -1;
+  const lander = landerGltf.scene.clone(); lander.visible = false; scene.add(lander);
+  const banner = bannerGltf.scene.clone(); banner.visible = false; scene.add(banner);
+  const siegeRing = new THREE.Mesh(new THREE.RingGeometry(SIEGE.ring - 0.5, SIEGE.ring, 64), new THREE.MeshBasicMaterial({ color: C('#ff5a6a'), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  siegeRing.rotation.x = -Math.PI / 2; scene.add(siegeRing);
+  const altarSite = sites(seed).find((k) => k.type === 'altar');
+  if (altarSite) siegeRing.position.set(altarSite.x, heightAt(seed, altarSite.x, altarSite.z) + 0.35, altarSite.z);
+  function syncWar(s) {
+    const a = s.attacks.find((k) => k.state === 'siege' && k.target === s.planet && k.by !== 'you' && k.landing);
+    lander.visible = !!a;
+    if (a) {
+      if (landerFid !== a.by) { landerFid = a.by; dressAs(lander, a.by, 0.6, 'lander'); }
+      lander.position.set(a.landing.x, heightAt(seed, a.landing.x, a.landing.z), a.landing.z);
+      if (altarSite) lander.rotation.y = Math.atan2(altarSite.x - a.landing.x, altarSite.z - a.landing.z);
+    }
+    const holder = s.control && s.control[s.planet] ? s.control[s.planet].owner : null;
+    banner.visible = typeof holder === 'number' && !!altarSite;
+    if (banner.visible) {
+      if (bannerFid !== holder) { bannerFid = holder; dressAs(banner, holder, 0.7, 'banner'); }
+      banner.position.set(altarSite.x + 3.6, heightAt(seed, altarSite.x + 3.6, altarSite.z), altarSite.z);
+    }
+    const fight = s.attacks.find((k) => k.target === s.planet && (k.state === 'siege' || (k.by === 'you' && s.time >= k.arrivesAt && k.state !== 'done')));
+    siegeRing.material.opacity = fight ? 0.45 + 0.35 * Math.sin(t * 6) * (fight.progress > 0 ? 1 : 0.4) : 0;
+    if (fight) siegeRing.material.color.set(fight.by === 'you' ? '#3bf3fa' : '#ff5a6a');
+  }
+
   // ---- the guards picked in the colony view stand on a ring
   const selRings = [], selMat = new THREE.MeshBasicMaterial({ color: C('#3bf3fa'), transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false });
   let selectedIds = [];
@@ -711,6 +742,8 @@ export async function createView(canvas, state, opts = {}) {
     if (ev.type === 'wave' || ev.type === 'rescued') astroOnce('Wave', 1.2);
     if (ev.type === 'hit') { if (ev.kill || ev.boss) shakeAt(ev.x, ev.z, ev.kill ? 0.3 : 0.1); return; }
     if (ev.type === 'hurt' && ev.amount > 0) { const p = s.player; shakeAt(p.x, p.z, Math.min(0.5, ev.amount / 50)); }
+    if (ev.type === 'siegestart') { const y = gy(ev.x, ev.z); fx.lob(ev.x - 40, y + 90, ev.z + 20, ev.x, y + 1, ev.z, 1.4, FACTIONS[ev.faction].color, 0); setTimeout(() => { fx.burst(ev.x, y + 1, ev.z, '#F2B890', 24, 5); fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, FACTIONS[ev.faction].color); shakeAt(ev.x, ev.z, 0.6); }, 1400); return; }
+    if (ev.type === 'claimed' || ev.type === 'retaken') { const p = s.player; fx.beam({ x: p.x, y: gy(p.x, p.z), z: p.z }, '#3BF3FA'); fx.shockwave(astro.root, '#3BF3FA'); return; }
     if (ev.type === 'spines') { const y0 = gy(ev.x, ev.z) + 4; for (const [tx, tz] of ev.shots) { const y1 = gy(tx, tz) + 0.2; fx.warn(tx, y1, tz, ev.delay + ev.dur, ev.radius); setTimeout(() => fx.lob(ev.x, y0, ev.z, tx, y1, tz, ev.dur, '#C8743A', 7), ev.delay * 1000); } return; }
     if (ev.type === 'flare') { fx.burst(ev.x, gy(ev.x, ev.z) + 0.4, ev.z, '#FF3A3A', 14, 3); return; }
     if (ev.type === 'swing' && ev.hit) { const p = s.player; fx.burst(p.x + Math.sin(p.yaw) * 1.4, gy(p.x, p.z) + 1, p.z + Math.cos(p.yaw) * 1.4, ev.parried ? '#FFFFFF' : '#FF5A6A', ev.parried ? 14 : 7, ev.parried ? 4 : 2.4); if (ev.parried) shakeAt(p.x, p.z, 0.2); return; }
@@ -843,6 +876,7 @@ export async function createView(canvas, state, opts = {}) {
     if (s.settler) person(settler, s.settler, dt, p.x, p.z);
     syncExtras(s, dt, p);
     syncSelection(s);
+    syncWar(s);
     person(trader, s.trader, dt, p.x, p.z);
     const b = s.trader.beast;
     beast.root.visible = trader.root.visible;

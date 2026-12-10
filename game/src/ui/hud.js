@@ -4,6 +4,8 @@ import { heightAt, REGION_HALF, kindOf, KINDS, envOf, nodeDef, lavaAt, LAVA_LEVE
 import { PALETTES } from '../render/palette.js';
 import { advise, homeTarget, CONTROLS } from '../sim/guide.js';
 import { BOSSES } from '../sim/story.js';
+import { FACTIONS, SIEGE, ownerOf, activeAttack, planetDefence, planetShielded, declareAssault } from '../sim/factions.js';
+import { clockOf } from '../sim/guide.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
 import { CODEX, PERKS, DAILY, todays } from '../sim/events.js';
@@ -73,7 +75,7 @@ export function createHud(root, state, on) {
         <div class="money" id="purse" title="Credits"><img src="./icons/credits.png" alt=""><span>0</span></div>
       </div>
     </div>
-    <div class="topright"><div class="chip" id="clock"></div><canvas id="minimap" width="300" height="300"></canvas><div class="chip" id="weather"></div></div>
+    <div class="topright"><div class="chip" id="clock"></div><div class="chip threat" id="threat"></div><canvas id="minimap" width="300" height="300"></canvas><div class="chip" id="weather"></div></div>
     <div class="bottomleft"><div class="objectives"><div class="ohead"><img src="./icons/pickaxe.png" alt=""><span class="rolename"></span><h5>Goals</h5></div><div class="olist"></div></div></div>
     <div class="tcard"><span class="label"></span><div class="bar"><i></i></div></div>
     <div class="toasts"></div>
@@ -102,7 +104,7 @@ export function createHud(root, state, on) {
     <div class="touch mini" id="t-scan"><img src="./icons/scanner.png" alt=""><span>Scan</span></div>
     <div class="touch mini" id="t-sprint"><img src="./icons/sprint.png" alt=""><span>Sprint</span></div>
     <div class="touch mini" id="t-flare"><img src="./icons/flare.png" alt=""><span>Flare</span></div>
-    <div class="bossbar"><b></b><div><i></i></div></div><div class="jetbar"><i></i></div><div class="stambar" title="Stamina: hold Shift to sprint"><i></i></div>
+    <div class="bossbar"><b></b><div><i></i></div></div><div class="siegebar"><b></b><div><i></i></div></div><div class="jetbar"><i></i></div><div class="stambar" title="Stamina: hold Shift to sprint"><i></i></div>
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
@@ -221,13 +223,15 @@ export function createHud(root, state, on) {
   q('#t-talk').addEventListener('pointerdown', () => setTalk(!talkOpen));
   talkBody.addEventListener('pointerdown', (e) => {
     const planet = e.target.closest('[data-planet]'); if (planet) { starSel = Number(planet.dataset.planet); talkKey = ''; return; }   // pick a destination on the star chart
+    const assault = e.target.closest('[data-assault]');                       // declaring war asks twice
+    if (assault) { const id = Number(assault.dataset.assault); if (assaultArm === id) { declareAssault(state, id); assaultArm = null; } else assaultArm = id; talkKey = ''; return; }
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.trade) on.trade(b.dataset.trade, Number(b.dataset.n)); else if (b.dataset.act) on.politics(b.dataset.act, Number(b.dataset.id));
     talkKey = '';
   });
   const STATUS = { neutral: ['Neutral', '#f1e9dc'], ally: ['Ally', '#3fe08a'], enemy: ['Enemy', '#ff5a6a'], vassal: ['Vassal: answers to you', '#3bf3fa'] };
   // ---- the star chart at your rocket: the system's worlds on their orbits, a route to the one you pick, and what the trip needs
-  let starSel = null;
+  let starSel = null, assaultArm = null;
   function starChart(s) {
     const p = s.player, cur = s.planets[s.planet], others = s.planets.filter((pl) => pl.id !== s.planet);
     if (starSel === null || starSel === s.planet || !s.planets[starSel]) starSel = (others.find((pl) => !s.story.fragments.includes(pl.kind)) || others[0]).id;
@@ -242,9 +246,14 @@ export function createHud(root, state, on) {
     for (const r of [...new Set(s.planets.map(orbitR))]) svg += `<ellipse cx="${CX}" cy="${CY}" rx="${r * 1.5}" ry="${r * 0.68}" fill="none" stroke="rgba(241,233,220,.14)" stroke-dasharray="2 5"/>`;
     svg += `<circle cx="${CX}" cy="${CY}" r="16" fill="#ffb53a" opacity=".25"/><polygon points="${[...Array(10)].map((_, i) => { const a = i * Math.PI / 5, r = i % 2 ? 5 : 11; return `${(CX + Math.sin(a) * r).toFixed(1)},${(CY - Math.cos(a) * r).toFixed(1)}`; }).join(' ')}" fill="#ffd166"/>`;
     svg += `<path class="route" d="M${x0},${y0} Q${mx},${my} ${x1},${y1}" fill="none" stroke="#ffb53a" stroke-width="2.5" stroke-dasharray="4 6"/>`;
+    for (const at of s.attacks.filter((k) => k.state !== 'done')) {                  // attacks on their way, in the attacker's colour
+      const fid = at.by === 'you' ? at.faction : at.by, from = at.by === 'you' ? cur : s.planets[s.factions[fid].home], [ax, ay] = pos(from), [bx, by] = pos(s.planets[at.target]);
+      svg += `<path class="route" d="M${ax},${ay} L${bx},${by}" fill="none" stroke="${at.by === 'you' ? '#3bf3fa' : FACTIONS[fid].color}" stroke-width="2" stroke-dasharray="3 4" opacity=".9"/><text class="eta" x="${(ax + bx) / 2}" y="${(ay + by) / 2 - 4}" text-anchor="middle" fill="${FACTIONS[fid].color}">${clockOf(at.arrivesAt - s.time)}</text>`;
+    }
     for (const pl of s.planets) {
       const [x, y] = pos(pl), R = pl.id === s.planet ? 15 : 13, shard = s.story.fragments.includes(pl.kind), here = pl.id === s.planet, picked = pl.id === starSel;
-      svg += `<g data-planet="${pl.id}" class="pl${picked ? ' picked' : ''}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">${picked || here ? `<circle r="${R + 6}" fill="none" stroke="${here ? '#3bf3fa' : '#ffb53a'}" stroke-width="2"${here ? ' class="pulse"' : ''}/>` : ''}${ball(pl, R)}
+      const own = ownerOf(s, pl.id), ownColor = own === 'you' ? '#3bf3fa' : typeof own === 'number' ? FACTIONS[own].color : null;
+      svg += `<g data-planet="${pl.id}" class="pl${picked ? ' picked' : ''}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">${ownColor ? `<circle r="${R + 3}" fill="none" stroke="${ownColor}" stroke-width="3" opacity=".9"/>` : ''}${picked || here ? `<circle r="${R + 8}" fill="none" stroke="${here ? '#3bf3fa' : '#ffb53a'}" stroke-width="2"${here ? ' class="pulse"' : ''}/>` : ''}${ball(pl, R)}
         ${shard ? `<polygon points="${R - 2},${-R - 6} ${R + 3},${-R - 1} ${R - 2},${-R + 4} ${R - 7},${-R - 1}" fill="#3bf3fa"/>` : ''}<text y="${R + 16}" text-anchor="middle">${pl.name}</text>${here ? `<text class="here" y="${-R - 10}" text-anchor="middle">You are here</text>` : ''}</g>`;
     }
     svg += '</svg>';
@@ -252,7 +261,11 @@ export function createHud(root, state, on) {
     const row = (icon, label, have, need) => `<div class="need ${have >= need ? 'have' : 'short'}"><img src="./icons/${icon}.png" alt=""><span>${label}</span><b>${have} / ${need}</b></div>`;
     return `${svg}<div class="route-card"><h4>${cur.name} <span>→</span> ${sel.name}</h4><small>${KINDS[sel.kind].label}${seen ? ' · visited' : ''}. ${KINDS[sel.kind].text}</small>
       ${row('fuel', 'Fuel cells', p.inventory.fuel, cost.fuel)}${row('food', 'Food', held(s, 'food'), cost.food)}<div class="need"><img src="./icons/rocket.png" alt=""><span>Journey</span><b>${cost.days} day${cost.days > 1 ? 's' : ''}</b></div>
-      <div class="need ${shard ? 'have' : ''}"><img src="./icons/war.png" alt=""><span>${boss.name}</span><b>${shard ? 'shard taken' : 'shard waiting'}</b></div>
+      ${(() => { const own = ownerOf(s, sel.id), assault = s.attacks.find((k) => k.by === 'you' && k.target === sel.id && k.state !== 'done');
+        if (own === 'you') return `<div class="need have"><img src="./icons/shield.png" alt=""><span>Held by you</span><b>defence ${planetDefence(s, sel.id)}${planetShielded(s, sel.id) ? ' · shield up' : ''}</b></div>`;
+        if (typeof own === 'number') return `<div class="need short"><img src="./icons/war.png" alt=""><span>Held by ${FACTIONS[own].name}</span><b>strength ${Math.round(s.factions[own].strength)}</b></div>`
+          + (assault ? `<div class="need"><span>Your assault</span><b>${s.time < assault.arrivesAt ? `opens in ${clockOf(assault.arrivesAt - s.time)}` : 'is open'}</b></div>` : `<button class="assault${assaultArm === sel.id ? ' armed' : ''}" data-assault="${sel.id}">${assaultArm === sel.id ? `Confirm: go to war with ${FACTIONS[own].name}` : 'Declare an assault'}</button>`);
+        return `<div class="need"><img src="./icons/war.png" alt=""><span>${boss.name}</span><b>${shard ? 'shard taken' : 'unclaimed: shard waiting'}</b></div>`; })()}
       <button class="go" data-act="travel" data-id="${sel.id}" ${why ? 'disabled' : ''}>${why ? why : `Travel to ${sel.name}`}</button></div>`;
   }
   function drawTalk(s) {
@@ -260,7 +273,7 @@ export function createHud(root, state, on) {
     if (!t) return setTalk(false);
     q('.talk').classList.toggle('wide', t.kind === 'rocket');
     const col = t.kind === 'colony' ? s.colonies[t.id] : null;
-    const key = t.kind + (t.id ?? '') + starSel + s.story.fragments.length + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
+    const key = t.kind + (t.id ?? '') + starSel + assaultArm + JSON.stringify(s.control) + s.attacks.map((k) => k.state + Math.floor((k.arrivesAt - s.time) / 10)).join() + s.story.fragments.length + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
     if (key === talkKey) return;
     talkKey = key;
     q('.talk .who').textContent = t.name;
@@ -308,7 +321,7 @@ export function createHud(root, state, on) {
       const at = view.project(c.x, view.groundAt(c.x, c.z) + 2.05, c.z);
       if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:${color}">${c.sayT > 0 ? `<q>${c.say}</q>` : ''}<span>${title}</span></div>`;
     };
-    for (const c of s.colonists) { const col = s.colonies[c.colony]; tag(c, col.raider ? 'Raider' : col.player ? `${c.name} · ${c.guard ? 'guard' : 'yours'}` : `${c.name} · ${col.name}`, col.status === 'enemy' ? '#ff5a6a' : col.status === 'ally' ? '#3fe08a' : col.status === 'vassal' ? '#3bf3fa' : col.color); }
+    for (const c of s.colonists) { const col = s.colonies[c.colony]; if (col.faction !== undefined) { tag(c, FACTIONS[col.faction].name, FACTIONS[col.faction].color); continue; } tag(c, col.raider ? 'Raider' : col.player ? `${c.name} · ${c.guard ? 'guard' : 'yours'}` : `${c.name} · ${col.name}`, col.status === 'enemy' ? '#ff5a6a' : col.status === 'ally' ? '#3fe08a' : col.status === 'vassal' ? '#3bf3fa' : col.color); }
     tag(s.trader, s.trader.name, '#ffb53a');
     if (s.settler) tag(s.settler, `${s.settler.name} · settler`, '#ffffff');
     for (const b of s.rover ? [...s.buildings, s.rover] : s.buildings) {            // what is still being built, and how long is left
@@ -508,6 +521,25 @@ export function createHud(root, state, on) {
     if (selChip.innerHTML !== text) selChip.innerHTML = text;
     selChip.style.display = text ? 'grid' : 'none';
   }
+  // the war: the attack that matters most, as a chip under the clock, and a bar while the altar is fought over
+  const threatEl = q('#threat'), siegebar = q('.siegebar');
+  function drawThreat(s) {
+    const a = activeAttack(s);
+    threatEl.style.display = a ? 'block' : 'none';
+    siegebar.style.display = 'none';
+    if (!a) return;
+    const fid = a.by === 'you' ? a.faction : a.by, name = FACTIONS[fid].name, left = a.arrivesAt - s.time, here = a.target === s.planet;
+    threatEl.style.borderColor = FACTIONS[fid].color;
+    threatEl.classList.toggle('here', here && a.by !== 'you');
+    threatEl.textContent = a.by === 'you' ? (left > 0 ? `Assault on ${s.planets[a.target].name} opens in ${clockOf(left)}` : `Assault on ${s.planets[a.target].name} is open`)
+      : a.state === 'siege' ? `${name} are at the altar` : `${name} → ${s.planets[a.target].name} · ${clockOf(left)}`;
+    if (here && a.state === 'siege' || (a.by === 'you' && here && left <= 0)) {
+      siegebar.style.display = 'grid';
+      siegebar.classList.toggle('ours', a.by === 'you');
+      siegebar.querySelector('b').textContent = a.by === 'you' ? `Taking the altar from ${name}` : `${name} are taking the altar`;
+      siegebar.querySelector('i').style.width = Math.min(100, a.progress / SIEGE.hold * 100) + '%';
+    }
+  }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
   function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
@@ -563,6 +595,16 @@ export function createHud(root, state, on) {
     else if (ev.type === 'shard') showBanner(`Signal shard ${ev.count} of 4<small>${ev.count < 4 ? 'The others lie on the other worlds of this system.' : 'All four. Take them home.'}</small>`, 7, 'gold');
     else if (ev.type === 'ending') showStory('choose');
     else if (ev.type === 'ended') showStory(ev.choice);
+    else if (ev.type === 'claimed') showBanner(`${planetNow(state).name} is yours<small>The shard is control of this world. It is protected for an hour of play; after that, rival factions may come for it. Fortify the altar.</small>`, 8, 'gold');
+    else if (ev.type === 'factionclaim') showBanner(`${ev.name} took ${ev.world}<small>They beat its warden and hold its shard. You can take it from them: declare an assault from your rocket's star chart.</small>`, 8, 'red');
+    else if (ev.type === 'attackannounced') showBanner(`${ev.name} are coming for ${ev.planet}<small>They land in ${clockOf(ev.arrivesAt - state.time)} with a strength of ${ev.strength}. Prepare the altar: turrets, walls, guards, or your shield.</small>`, 8, 'red');
+    else if (ev.type === 'attackwaiting') showBanner(`${ev.name} wait in orbit over ${ev.planet}<small>They arrived while you were away. Nothing is taken while you are gone: they land in ${clockOf(ev.arrivesAt - state.time)}.</small>`, 8, 'red');
+    else if (ev.type === 'siegestart') showBanner(`${ev.name} have landed<small>They are marching on the altar. Stand by it: while you or your guards are near, they cannot take it.</small>`, 6, 'red');
+    else if (ev.type === 'repelled') showBanner(`${ev.planet} held<small>${ev.how === 'shield' ? 'Your shield turned them away.' : ev.how === 'defence' ? 'Your defences there drove them off.' : ev.how === 'gaveup' ? 'They could not take the altar and gave up.' : `You drove ${ev.name} off.`}</small>`, 6, 'gold');
+    else if (ev.type === 'planetlost') showBanner(`${ev.name} took ${state.planets[ev.planet].name}<small>Its shard is theirs and what you built there has stopped working. Take it back: declare an assault from your rocket's star chart.</small>`, 9, 'red');
+    else if (ev.type === 'assaultdeclared') showBanner(`Assault on ${ev.planet} declared<small>${ev.name} have been warned. The assault opens in ${clockOf(ev.opensAt - state.time)}: be at their altar.</small>`, 7, 'red');
+    else if (ev.type === 'assaultopen') showBanner(`The assault on ${ev.planet} is open<small>Clear ${ev.name}'s troops from the altar ring and hold it for a minute.</small>`, 6, 'red');
+    else if (ev.type === 'retaken') showBanner(`${ev.planet} is yours again<small>Its shard is back with you, and what you built there works again.</small>`, 8, 'gold');
     else if (ev.type === 'hit') hits.push({ x: ev.x, z: ev.z, high: ev.high, text: Math.round(ev.amount), kill: ev.kill, boss: ev.boss, t: 0, dx: (Math.random() - 0.5) * 30 });
     else if (ev.type === 'waypoint') toast('You reached your marker', 'map');
     else if (ev.type === 'respawn') { if (ev.pack) toast('Your backpack waits where you fell', 'backpack'); }
@@ -642,7 +684,9 @@ export function createHud(root, state, on) {
     if (p.driving) { battery.textContent = `Rover battery ${Math.round(s.rover.battery)}%  ·  R to get out`; battery.classList.toggle('low', s.rover.battery < 15); }
     const safe = sheltered(s);
     const mins = Math.floor(dayPhase(s) * 24 * 60);
-    clock.textContent = `${planetNow(s).name} · Day ${1 + Math.floor(s.time / DAY_LENGTH)} - ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}` + (safe ? '  ·  Sheltered' : '');
+    const holder = ownerOf(s);
+    clock.textContent = `${planetNow(s).name}${holder === 'you' ? ' (yours)' : typeof holder === 'number' ? ` (${FACTIONS[holder].name})` : ''} · Day ${1 + Math.floor(s.time / DAY_LENGTH)} - ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}` + (safe ? '  ·  Sheltered' : '');
+    drawThreat(s);
     clock.classList.toggle('safe', safe);
     const open = openObjectives(s).slice(0, 3), key = s.role.name + s.role.level + open.map((o) => o.id + goalText(s, o) + Math.min(o.goal, o.value(s))).join('|');
     if (key !== objKey) {

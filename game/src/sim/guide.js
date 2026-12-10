@@ -8,6 +8,11 @@ import { sites, kindOf, SITE_TYPES } from './world.js';
 import { craftCheck, isClass, CLASS_NAME } from './sim.js';
 import { siteOpen } from './story.js';
 import { todays, DAILY } from './events.js';
+import { activeAttack, ownerOf, planetDefence, planetShielded, FACTIONS, SIEGE } from './factions.js';
+import { DAY_LENGTH } from './sim.js';
+/** Game seconds as a clock: m:ss, or h:mm:ss for long waits. */
+const clockOf = (t) => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
+export { clockOf };
 
 const an = (name) => (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
 const KEY = { air: '1', food: '2', water: '3', heal: '4' };
@@ -59,6 +64,15 @@ export function advise(s, opts = {}) {
     const def = bossDef(s), pct = Math.round(b.hp / def.hp * 100);
     return { level: 'danger', id: 'boss', title: `${def.name}${b.enraged ? ' (enraged)' : ''}: ${pct}%`, text: p.tools.blaster ? 'Step out of the red zones before they flash, then keep firing (F). Run far away to escape.' : 'You have no blaster: run! Sprint (Shift). It will not follow you far from the altar.', target: p.tools.blaster ? null : toHome(s) };
   }
+  // ---- the planet itself is under attack, or you are taking it
+  const atk = activeAttack(s), altarHere = sites(s.seed).find((k) => k.type === 'altar');
+  if (atk && atk.target === s.planet && altarHere) {
+    const name = FACTIONS[atk.by === 'you' ? atk.faction : atk.by].name, left = atk.arrivesAt - s.time, at = { x: altarHere.x, z: altarHere.z, label: 'Altar' };
+    if (atk.by !== 'you') {
+      if (atk.state === 'siege') return { level: 'danger', id: 'siege', title: `${name} are taking the altar: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: 'Get to the altar and stand your ground: while you or your guards are near it they cannot take it. Drive them off (F).', target: at };
+      if (left < DAY_LENGTH * 0.3) return { level: 'danger', id: 'attack-here', title: `${name} land in ${clockOf(left)}`, text: 'They will march on the altar. Be there, with guards stationed beside it (V), turrets and walls round it, or your shield raised.', target: at };
+    } else if (s.time >= atk.arrivesAt) return { level: 'danger', id: 'assault', title: `Take the altar: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: `Clear ${name}'s troops from the altar and stand in the ring. It is yours after a minute with none of them near it.`, target: at };
+  }
   if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
   const hunter = s.predators.find((c) => c.state === 'chase' || c.state === 'attack' || c.state === 'spit' || c.state === 'emerge');
   if (hunter && Math.hypot(hunter.x - p.x, hunter.z - p.z) < 30) {
@@ -99,6 +113,15 @@ export function advise(s, opts = {}) {
     return { level: 'warn', id: 'mid-' + cls, title: `${label} ${Math.round(p[stat])}%`,
       text: item ? `Press ${KEY[cls]} to use your ${ITEMS[item].name}.` : `Collect ${an(localName(s, cls))} (hold E beside it) before it runs low.`, target: item ? null : nearestOf(s, cls) };
   }
+  if (atk && atk.by !== 'you') {                                       // an attack is coming: how long, and how your defence there compares
+    const name = FACTIONS[atk.by].name, left = atk.arrivesAt - s.time, here = atk.target === s.planet;
+    if (here || left < DAY_LENGTH * 0.5) {
+      const def = planetDefence(s, atk.target), shield = planetShielded(s, atk.target);
+      return { level: 'warn', id: 'attack', title: `${name} attack ${s.planets[atk.target].name} in ${clockOf(left)}`,
+        text: shield ? 'Your shield there is up: they will be turned away.' : here ? `Your standing defence by the altar: ${def} against their ${atk.strength}. Build turrets and walls by the altar, station guards there (V), or be there yourself.` : `Your standing defence there: ${def} against their ${atk.strength}. Go there, or raise its shield, before they land.`,
+        target: here && altarHere ? { x: altarHere.x, z: altarHere.z, label: 'Altar' } : null };
+    }
+  }
   const phase = dayPhase(s);
   if (phase > 0.7 && phase < 0.77 && !home(s) && env.hunter.kind === 'stalker')
     return { level: 'warn', id: 'dusk', title: 'Night is coming', text: 'Stalkers roam further after dark and see you from twice as far. Stay in the open where you can see them coming.', target: null };
@@ -133,6 +156,9 @@ export function advise(s, opts = {}) {
     return st.light > 0 ? { level: st.light < 0.3 ? 'danger' : 'warn', id: 'night1', title: `First night: keep the floodlight on (${pct}%)`, text: 'Stalkers will not cross the light. Hold E at the pod to crank it when it dims. Once it is bright you can rest in the pod until dawn.', target: { x: POD.x, z: POD.z, label: 'Pod' } }
       : { level: 'danger', id: 'night1', title: 'The floodlight is out!', text: 'The stalkers are coming in. Hold E at the pod to crank the light back on, or throw a flare (G).', target: { x: POD.x, z: POD.z, label: 'Pod' } };
   }
+  const holder = ownerOf(s);
+  if (typeof holder === 'number' && !(atk && atk.by === 'you' && atk.target === s.planet)) return { level: 'goal', id: 'held', title: `${FACTIONS[holder].name} hold this world`, text: 'They beat its warden and keep its shard at the altar. To take it back, declare an assault from your rocket\'s star chart (T at the rocket).', target: null };
+  if (atk && atk.by === 'you' && atk.target === s.planet && s.time < atk.arrivesAt) return { level: 'goal', id: 'assault-wait', title: `Your assault opens in ${clockOf(atk.arrivesAt - s.time)}`, text: `${FACTIONS[atk.faction].name} have been warned and are reinforcing the altar. Get ready: medkits, a full blaster, guards to follow you.`, target: altarHere ? { x: altarHere.x, z: altarHere.z, label: 'Altar' } : null };
   if (st.step === 'signal' || (st.step === 'prepare' && p.tools.blaster)) {
     const altar = sites(s.seed).find((k) => k.type === 'altar'), here = kindOf(s.seed), have = st.fragments.includes(here);
     if (!have && b && b.state === 'dead') return { level: 'goal', id: 'shard', title: 'Take the signal shard', text: 'The warden is down. Walk into the altar ring and hold E.', target: { x: altar.x, z: altar.z, label: 'Altar' } };

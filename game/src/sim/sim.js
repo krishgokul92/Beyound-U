@@ -3,10 +3,11 @@ import { rng } from './noise.js';
 import { generate, heightAt, PLAY_RADIUS, rocks, predators, envOf, kindOf, nodeDef, nodeRadius, lavaAt, standable, makePlanets, NATURAL, POD } from './world.js';
 import { newStory, lateStory, newWorldStory, updateStory, updateFlight, updateInteract, leakFactor, podShelters, bossTargetable, hitBoss, bossDef, GEAR, TRANSIENT, inArena, isResting } from './story.js';
 import { newDaily, updateDaily, PERKS } from './events.js';
+import { newFactions, newControl, updateFactions, applyControl, holdWhileAway, youHold, SIEGE } from './factions.js';
 import { sites, SITE_TYPES, altarPillars } from './world.js';
 import { makeSociety, updateSociety, colonyBuildings, hitColonist, stalkerKilledNear, landOwner, colonyShelterNear, hostileToPlayer, addPlayerColony, awayRaids, updateDefence } from './society.js';
 
-export const VERSION = 13;
+export const VERSION = 14;
 export const DAY_LENGTH = 720;            // seconds of play for one planet day
 export const HARVEST_TIME = 1.4;
 export const HARVEST_REACH = 2.4;
@@ -115,6 +116,7 @@ export function newWorld(seed, time = 0) {
 
 /** A new game. opening: start with the crash landing (the real game does; tests start later in the story). */
 export function newGame(seed = 1337, { opening = false } = {}) {
+  const planets = makePlanets(seed);
   return {
     version: VERSION, time: DAY_LENGTH * 0.30, clock: 0, played: 0, deaths: 0, savedAt: 0,
     player: { x: 0, z: 0, yaw: Math.PI, speed: 0, o2: 100, food: 100, water: 100, health: 100,
@@ -123,7 +125,7 @@ export function newGame(seed = 1337, { opening = false } = {}) {
       stamina: 100, winded: false, sprinting: false, safe: 0, swingCd: 0, swingTimer: 0, resting: false },
     story: opening ? newStory() : lateStory(),
     stats: blankStats(), role: { name: 'Newcomer', level: 1 }, objectivesDone: [], codex: [], perks: {}, waypoint: null,
-    ...newWorld(seed), planets: makePlanets(seed), planet: 0, worlds: {}, credits: 0, events: [], rngState: seed ^ 0x9E3779B9,
+    ...newWorld(seed), planets, planet: 0, worlds: {}, factions: newFactions(planets), control: newControl(planets), attacks: [], credits: 0, events: [], rngState: seed ^ 0x9E3779B9,
   };
 }
 
@@ -181,6 +183,7 @@ export function travel(s, to) {
   if (known) catchUp(s, s.time - known.leftAt, s.clock - known.leftClock);
   delete s.leftAt; delete s.leftClock;
   s.planet = to;
+  applyControl(s);                                                    // a world a faction holds has its warden gone and its troops at the altar
   s.buildings.push({ id: s.buildings.length ? Math.max(...s.buildings.map((b) => b.id)) + 1 : 0, type: 'rocket', x: 0, z: -9, rot: Math.PI });
   Object.assign(p, { x: 0, z: 0, yaw: 0, speed: 0, harvest: null, o2: 100, water: Math.max(p.water, 80), food: Math.max(p.food, 80) });
   s.checkpoints = [{ x: 0, z: 0, time: s.time }];
@@ -246,11 +249,12 @@ export function hurt(s, amount, x, z) {
 
 // ---- buildings and crafting
 /** A building or rover that has finished being built. */
-export const ready = (s, b) => s.clock >= (b.doneAt || 0);
+export const ready = (s, b) => !b.seized && s.clock >= (b.doneAt || 0);          // seized: on a planet a faction took from you, until you take it back
 export const buildLeft = (s, b) => Math.max(0, (b.doneAt || 0) - s.clock);
 /** The player's land: within reach of any finished shelter of theirs. */
 export const TERRITORY = 22;
 export const inTerritory = (s, x, z) => s.buildings.some((b) => b.type === 'shelter' && ready(s, b) && Math.hypot(b.x - x, b.z - z) < TERRITORY)
+  || (youHold(s) && sites(s.seed).some((k) => k.type === 'altar' && Math.hypot(k.x - x, k.z - z) < TERRITORY + 12))          // the ground round an altar you hold is yours to fortify
   || s.colonies.some((col) => col.status === 'vassal' && Math.hypot(col.x - x, col.z - z) < TERRITORY);      // land you took counts too
 export const nearBuilding = (s, type, dist) => s.buildings.find((b) => b.type === type && ready(s, b) && Math.hypot(b.x - s.player.x, b.z - s.player.z) < dist) || null;
 /** In or at the door of a shelter: safe air, rest, and stalkers lose interest. */
@@ -847,6 +851,7 @@ export function tick(s, dt, input = {}) {
   updateDefence(s, dt);
   updateStory(s, dt, input);
   updateDaily(s, dt);
+  updateFactions(s, dt);
   if (p.health <= 0 && p.dead <= 0) die(s);
 }
 
@@ -952,6 +957,16 @@ function fromVersion7(s) {
 
 /** Saves from before each planet had its own plants, animals and weather (version 10). Other planets visited under the old rules are forgotten and made anew. Remove with fromVersion2. */
 /** Saves from before the Silent Signal (version 11): they join the story at 'prepare', with nothing discovered yet. Remove with fromVersion2. */
+/** Saves from before planet control and the rival factions (version 13). Shards you hold become planets you hold; the factions start their race a few days from now. Remove with fromVersion2. */
+function fromVersion13(s) {
+  s.version = 14;
+  s.factions = newFactions(s.planets); s.control = newControl(s.planets); s.attacks = [];
+  const day = Math.floor(s.time / DAY_LENGTH);
+  for (const f of s.factions) { f.claimAt = (day + 2 + f.id * 2) * DAY_LENGTH; f.nextAttack = f.claimAt + 2 * DAY_LENGTH; }
+  for (const pl of s.planets) if (s.story.fragments.includes(pl.kind)) s.control[pl.id] = { owner: 'you', since: s.time, safeUntil: s.played + SIEGE.safe };
+  return s;
+}
+
 /** Saves from before fair deaths, flares, daily events and the codex (version 12). Wrecks and outposts already searched count as rocket parts found. Remove with fromVersion2. */
 function fromVersion12(s) {
   s.version = 13;
@@ -1070,6 +1085,7 @@ export function deserialize(json, now = Date.now()) {
   if (s && s.version === 10 && s.player) s = fromVersion10(s);
   if (s && s.version === 11 && s.player) s = fromVersion11(s);
   if (s && s.version === 12 && s.player) s = fromVersion12(s);
+  if (s && s.version === 13 && s.player) s = fromVersion13(s);
   if (!s || s.version !== VERSION) return null;      // unknown version: leave it alone, start fresh without overwriting
   const away = Math.max(0, Math.min((now - (s.savedAt || now)) / 1000, 8 * 3600));
   s.time += away;
@@ -1079,5 +1095,6 @@ export function deserialize(json, now = Date.now()) {
   s.player.harvest = null;
   if (away > 60) { const days = away / DAY_LENGTH; for (const col of s.colonies) if (!col.raider) col.stock += Math.round(days * 14); }   // colonies kept working while you were away
   if (away > 60) for (const c of s.predators) if (alive(c)) Object.assign(c, { state: HUNTERS[c.kind].buries ? 'buried' : 'idle', timer: 3, x: c.lairX, z: c.lairZ, speed: 0 });
+  holdWhileAway(s);                                                   // nothing is taken from you while you are away
   return s;
 }
