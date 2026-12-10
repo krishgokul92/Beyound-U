@@ -5,6 +5,7 @@ legs on three-toed feet and a segmented tail ending in a spiked club.
 Rig, Idle, Walk, Run, Charge, Slam, Roar and Death."""
 import math
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
@@ -153,6 +154,65 @@ def rest_leg(p, s):
 
 
 REST = {n: rest_leg(p, s) for p, s, n in leg_names()}
+
+# one continuous column per leg, hip to ankle: distance down the leg (thigh, then shin), radius across the
+# knee's bend, radius along the knee axis. The knee is a ring cut on the slant and skinned half to each bone.
+LEG_RINGS = [(-0.35, 0.46, 0.48), (0.08, 0.49, 0.50), (0.46, 0.47, 0.48), (L1 - 0.26, 0.43, 0.44), (L1, 0.42, 0.43),
+             (L1 + 0.26, 0.40, 0.41), (L1 + 0.60, 0.37, 0.38), (L1 + L2 - 0.12, 0.34, 0.35), (L1 + L2 + 0.04, 0.30, 0.31)]
+LEG_BAND = (HIDE, HIDE, HIDE, HIDE_DK, HIDE_DK, HIDE_DK, PLUM, PLUM)
+KNEE_SPAN = 0.40                                  # the bend is shared out over this far above and below the knee
+
+
+def leg_rings(n):
+    """The column's rings in the rest pose: (centre, axis, across, knee axis, r across, r knee axis, shin weight)."""
+    hip, knee, ank, Ft, _, _ = REST[n]
+    hinge = Ft.col[1].xyz.normalized()            # the knee's hinge axis, shared by thigh and shin
+    dt, ds = (knee - hip).normalized(), (ank - knee).normalized()
+    out = []
+    for d, r0, r1 in LEG_RINGS:
+        if abs(d - L1) < 1e-6:                    # cut on the bisector, widened so the slant cut keeps the thickness
+            ax, c, r0 = (dt + ds).normalized(), knee, r0 / math.cos(dt.angle(ds) / 2)
+        elif d < L1:
+            ax, c = dt, hip + dt * d
+        else:
+            ax, c = ds, knee + ds * (d - L1)
+        w = max(0.0, min(1.0, (d - L1 + KNEE_SPAN) / (2 * KNEE_SPAN)))
+        out.append((c, ax, ax.cross(hinge).normalized(), hinge, r0, r1, w))
+    return out
+
+
+def tube(b, rings, color, sides=7, band=None, **kw):
+    """Loft through rings that each carry their own frame: (centre, across, side, r across, r side)."""
+    tb = bmesh.new()
+    ph = math.pi / sides
+    vr = [[tb.verts.new(c + u * (ru * math.cos(ph + 2 * math.pi * k / sides)) + v * (rv * math.sin(ph + 2 * math.pi * k / sides)))
+           for k in range(sides)] for c, u, v, ru, rv in rings]
+    fc = {}
+    for i in range(len(vr) - 1):
+        for k in range(sides):
+            f = tb.faces.new((vr[i][k], vr[i][(k + 1) % sides], vr[i + 1][(k + 1) % sides], vr[i + 1][k]))
+            c = band(i, k) if band else None
+            if c is not None:
+                fc[f] = c
+    tb.faces.new(list(reversed(vr[0])))
+    tb.faces.new(vr[-1])
+    return b._done(tb, color, facecolors=fc, **kw)
+
+
+# rest-pose vertices of the head, jaw and feet, gathered by build(), so poses can keep them off the ground
+LOW = {}
+
+
+def gather_low(mesh):
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    LOW.clear()
+    for v in mesh.data.vertices:
+        g = max(v.groups, key=lambda e: e.weight, default=None)
+        bn = names[g.group] if g else ''
+        if bn in ('head', 'jaw'):
+            LOW.setdefault(bn, []).append(v.co.copy())
+        elif bn.startswith('foot.') and v.co.z < 0.12:
+            LOW.setdefault(bn, []).append(v.co - REST[bn[5:]][2])      # relative to the ankle
 
 
 def cone(b, base, direction, r, length, color, sides=6, **kw):
@@ -323,10 +383,14 @@ def build(collection):
 
     # ------------------------------------------------ six pillar legs on three-toed feet
     for p, s, n in leg_names():
-        hip, knee, ank, Ft, Fs, _ = REST[n]
-        with b.at(T(hip) @ Ft @ CANON.inverted(), bone='thigh.' + n):
-            b.loft([(0, 0, -L1 + 0.05, 0.42, 0.42), (0, 0, -0.45, 0.46, 0.47), (0, 0, 0.35, 0.46, 0.48)], HIDE, sides=7,
-                   band=lambda i, k: HIDE_DK if i == 0 else None)
+        hip, knee, ank, _, _, _ = REST[n]
+        rings = leg_rings(n)                      # one column from inside the body to the ankle, bending at the knee
+        column = tube(b, [r[:1] + r[2:6] for r in rings], HIDE, band=lambda i, k: LEG_BAND[i])
+
+        def leg_weight(co, rings=rings, n=n):
+            w = min(rings, key=lambda r: abs((co - r[0]).dot(r[1])))[6]
+            return {'thigh.' + n: 1 - w, 'shin.' + n: w}
+        b.weight(column, leg_weight)
         out = Vector((s, 0, 0))
         pts = []
         for t, w, o in ((-0.05, 0.50, 0.50), (0.55, 0.40, 0.44)):
@@ -335,13 +399,12 @@ def build(collection):
                 pts += [c + out * o + Vector((0, dy, 0)), c + out * (o - 0.30) + Vector((0, dy * 0.9, 0))]
             pts.append(c + out * (o + 0.10))
         b.hull(pts, lambda f: BONE_DK if f.normal.z < -0.55 else (MAROON if p != 2 else PLUM), bone='thigh.' + n)
-        with b.at(T(knee) @ Fs @ CANON.inverted(), bone='shin.' + n):
-            b.ball((0, 0, 0), 0.41, HIDE_DK, sides=7, rings=4)
-            b.loft([(0, 0, -L2 + 0.05, 0.34, 0.35), (0, 0, -0.55, 0.37, 0.38), (0, 0, -0.05, 0.42, 0.43)], HIDE, sides=7,
-                   band=lambda i, k: PLUM if i == 0 else None)
-            if p == 1:          # knee guard on the front legs
-                b.hull([(dx, dy, dz) for dx in (-0.30, 0.30) for dy in (-0.36, -0.10) for dz in (-0.55, 0.30)]
-                       + [(0, -0.55, -0.15)], lambda f: BONE_DK if f.normal.z > 0.6 else MAROON)
+        if p == 1:              # knee guard on the front legs, on the outer front of the knee (built right, mirrored left)
+            W = T(REST['R1'][1]) @ REST['R1'][4] @ CANON.inverted()
+            g = [W @ Vector((dx, dy, dz)) for dx in (-0.24, 0.24) for dy in (-0.48, -0.14) for dz in (-0.44, 0.18)]
+            g += [W @ Vector((0, -0.61, -0.12))]
+            b.hull([Vector((-q.x, q.y, q.z)) if s > 0 else q for q in g],
+                   lambda f: BONE_DK if f.normal.z > 0.6 else MAROON, bone='shin.' + n)
         with b.at(T(ank), bone='foot.' + n):
             b.ball((0, 0, 0.02), 0.32, HIDE_DK, sides=7, rings=3)
             b.loft([(0, 0.02, -ANKLE_Z, 0.50, 0.50), (0, 0.0, -0.10, 0.46, 0.46), (0, 0, 0.16, 0.34, 0.34)], HOOF, sides=7)
@@ -354,6 +417,7 @@ def build(collection):
                        + [(bx + dx * 0.22, by + dy * 0.22, -ANKLE_Z + 0.03), (bx + dx * 0.15, by + dy * 0.15, -ANKLE_Z + 0.16)], BONE)
 
     mesh = b.finish(collection, ao=0.65, fade=0.22)
+    gather_low(mesh)
 
     bones = [
         ('root', (0, 0, 0), (0, 0.8, 0), None),
@@ -417,11 +481,17 @@ def stance_target(p, s):
     return Vector((s * FOOT_X[p], PAIRS[p] + BIAS[p], ANKLE_Z))
 
 
-def legs(rig, pose, targets, label=''):
-    """targets: name -> (ankle, foot pitch, pole or None). Solves every leg onto its target."""
+def legs(rig, pose, targets, label='', floor=False):
+    """targets: name -> (ankle, foot pitch, pole or None). Solves every leg onto its target.
+    floor: raise an ankle where its pitched foot would dip below the ground."""
     world = rig.fk(pose)
     for p, s, n in leg_names():
         ankle, pitch, pole = targets[n]
+        if floor and 'foot.' + n in LOW:
+            R = kit.swing(pitch).to_3x3()
+            need = -min((R @ q).z for q in LOW['foot.' + n])
+            if ankle.z < need:
+                ankle = Vector((ankle.x, ankle.y, need))
         _, _, _, Ft0, Fs0, pole0 = REST[n]
         hip = world['thigh.' + n].translation
         _, _, Ft, Fs, ok = solve_leg(hip, ankle, pole or pole0)
@@ -431,6 +501,25 @@ def legs(rig, pose, targets, label=''):
         pose['foot.' + n] = (Ws.inverted() @ Wf, None)
         if not ok:
             print('  leg %s overstretched in %s' % (n, label))
+    return pose
+
+
+def clear_head(rig, pose, floor=0.015):
+    """Lift the neck just enough that no part of the head or jaw dips below floor (the chin meets the ground)."""
+    for _ in range(5):
+        world = rig.fk(pose)
+        low, at = floor, None
+        for bn in ('head', 'jaw'):
+            M = world[bn] @ rig.rest[bn].inverted()
+            for q in LOW.get(bn, ()):
+                z = (M @ q).z
+                if z < low:
+                    low, at = z, M @ q
+        if at is None:
+            break
+        arm = max(0.6, abs(at.y - world['neck'].translation.y))
+        D, loc = pose.get('neck', (None, None))
+        pose['neck'] = (Rx(-1.05 * (floor - low) / arm) @ (D if D is not None else Matrix.Identity(4)), loc)
     return pose
 
 
@@ -500,11 +589,6 @@ def curve(t, pts):
     return pts[-1][1]
 
 
-def hop(t, t0, t1):
-    v = max(0.0, min(1.0, (t - t0) / (t1 - t0)))
-    return kit.smooth(v), math.sin(math.pi * v)
-
-
 def tail_pose(pose, up, side=0.0):
     for i, k in zip(range(1, 5), (1.0, 0.3, 0.2, 0.15)):
         pose['tail%d' % i] = (Rz(side * (0.4 + 0.2 * i)) @ Rx(up * k), None)
@@ -520,59 +604,102 @@ def lifted(world, n, w, fwd=0.35, drop=1.45, pitch=-0.5):
     return tg.lerp(up, w), pitch * w
 
 
-# ---- Charge: paws the ground and drops the head, then lunges
+# ---- Charge: paws the ground with the head down, then gallops in place while the game carries it 22 m forward
+#      (the dash, 1.1 s to 1.5 s), brakes hard and settles. The body never leaves the root: it only rocks back
+#      on the wind-up and the brake, and comes forward again after each.
 CHARGE_N = 38
-CHARGE_HIT = 27                                       # strike frame (tusks hook up at full reach)
-CHARGE_STEPS = {1: (0.56, 0.70, 1.05), 2: (0.58, 0.72, 0.85), 3: (0.61, 0.75, 0.55)}
+CHARGE_HIT = 27                                       # strike frame (1.125 s): first full stride of the dash
+CHARGE_GO, CHARGE_RUN, CHARGE_BRAKE, CHARGE_STOP = 0.87, 1.05, 1.36, 1.50     # seconds
+CHARGE_CYCLE = 0.32                                   # seconds per galloping stride
+CHARGE_LAUNCH = 0.80                                  # feet start leaving the ground from here, each on its beat
+CHARGE_BRACE = {1: 0.45, 2: 0.22, 3: 0.30}            # how far ahead each pair plants its feet to brake
+
+
+def paw_target(p, s, n, t):
+    """Wind-up feet: planted, except the right front paws the ground twice."""
+    tg, pitch_f = stance_target(p, s), 0.0
+    if n == 'R1':                                     # pawing: two scrapes, lift forward, drag back on the ground
+        for t0 in (0.06, 0.28):
+            v = (t - t0) / 0.22
+            if 0 <= v <= 1:
+                if v < 0.4:
+                    q = kit.smooth(v / 0.4)
+                    tg.y += -0.55 * q
+                    tg.z += 0.50 * math.sin(math.pi * q * 0.5)
+                else:
+                    q = kit.smooth((v - 0.4) / 0.6)
+                    tg.y += -0.55 + 0.85 * q
+                    tg.z += 0.50 * (1 - kit.smooth(min(1, q * 2.2)))
+                pitch_f = -0.4 * math.sin(math.pi * min(1.0, v / 0.4)) if v < 0.4 else 0.0
+        v = (t - 0.50) / 0.08                         # step back under the shoulder after the last scrape
+        if 0 <= v <= 1:
+            tg.y += 0.30 * (1 - kit.smooth(v))
+            tg.z += 0.14 * math.sin(math.pi * v)
+    return tg, pitch_f
 
 
 def charge_pose(rig, t):
-    hit = CHARGE_HIT / CHARGE_N
-    y = curve(t, [(0, 0), (0.42, 0.30), (0.55, 0.32), (hit, -1.15), (0.80, -1.10), (1, 0)])
-    z = curve(t, [(0, 0), (0.42, -0.10), (0.55, -0.11), (0.64, 0.0), (hit, -0.08), (0.80, -0.06), (1, 0)])
-    pitch = curve(t, [(0, 0), (0.42, 0.035), (0.55, 0.04), (hit, -0.03), (0.80, 0.0), (1, 0)])
-    neck = curve(t, [(0, 0), (0.42, 0.06), (0.58, 0.07), (hit, -0.24), (0.80, -0.16), (1, 0)])
-    head = curve(t, [(0, 0), (0.42, 0.10), (0.58, 0.10), (hit, -0.18), (0.80, -0.10), (1, 0)])
+    sec = t * CHARGE_N / FPS
+    end = CHARGE_N / FPS
+    ga = kit.smooth((sec - CHARGE_GO) / (CHARGE_RUN - CHARGE_GO))          # wind-up -> gallop
+    wb = kit.smooth((sec - CHARGE_BRAKE) / 0.08)                          # gallop -> brake
+    a = 2 * math.pi * ((sec - CHARGE_RUN) / CHARGE_CYCLE + 0.72)
+    k = RUN['amp']
+
+    def mix(wind, gallop, brake):
+        return (wind * (1 - ga) + gallop * ga) * (1 - wb) + brake * wb
+
+    def brk(*vals):     # brake keys: braking starts, feet bite, the dash stops, lurch onto the front legs, settled
+        return curve(sec, list(zip((CHARGE_BRAKE, CHARGE_BRAKE + 0.08, CHARGE_STOP, (CHARGE_STOP + end) / 2, end), vals)))
+
+    wpitch = curve(t, [(0, 0), (0.42, 0.035), (0.55, 0.04)])
     paw = math.sin(2 * math.pi * min(1.0, max(0.0, (t - 0.08) / 0.40)) * 2) * (0.04 < t < 0.52)
+    rock = math.sin(2 * a + 0.3)                      # the gallop rocks the body; the neck takes it out so the head runs level
+    pitch = mix(wpitch, 0.06 + 0.015 * rock, brk(0.06, -0.06, -0.03, 0.03, 0))
+    loc = Vector((mix(0, 0.06 * math.sin(a), 0),
+                  mix(curve(t, [(0, 0), (0.42, 0.30), (0.55, 0.32)]), -0.04, brk(-0.04, 0.16, 0.12, 0.03, 0)),
+                  mix(curve(t, [(0, 0), (0.42, -0.10), (0.55, -0.11)]), -RUN['drop'] + 0.06 * math.cos(2 * a + 0.6),
+                      brk(-0.22, -0.20, -0.15, -0.05, 0))))
     pose = {
-        'spine': (Rx(pitch), Vector((0, y, z))),
-        'chest': (Rx(pitch * 0.4) @ Rz(0.05 * paw), None),
-        'hips': (Rx(-pitch * 0.5), None),
-        'neck': (Rx(neck) @ Rz(0.06 * paw), None),
-        'head': (Rx(head), None),
-        'jaw': (Rx(curve(t, [(0, 0), (0.55, 0.05), (hit, 0.35), (0.85, 0.1), (1, 0)])), None),
+        'spine': (Rx(pitch) @ Ry(mix(0, 0.025 * math.sin(a), 0)), loc),
+        'chest': (Rx(mix(wpitch * 0.4, 0, 0)) @ Rz(mix(0.05 * paw, 0.05 * math.sin(a + 0.4), 0))
+                  @ Ry(mix(0, -0.02 * math.sin(a), 0)), None),
+        'hips': (Rx(mix(-wpitch * 0.5, 0, brk(0, -0.06, -0.05, 0, 0))) @ Rz(mix(0, -0.05 * math.sin(a + 0.4), 0))
+                 @ Ry(mix(0, 0.02 * math.sin(a), 0)), None),
+        'neck': (Rx(mix(curve(t, [(0, 0), (0.42, 0.06), (0.58, 0.07)]), -0.10 - 0.025 * rock,
+                        brk(-0.10, -0.14, -0.10, 0.07, 0)))
+                 @ Rz(mix(0.06 * paw, -0.05 * math.sin(a + 0.4), 0)), None),
+        'head': (Rx(mix(curve(t, [(0, 0), (0.42, 0.10), (0.58, 0.10)]), 0.10 + 0.02 * math.sin(2 * a - 1.2),
+                        brk(0.10, -0.06, -0.04, 0.05, 0))) @ Rz(mix(0, -0.03 * math.sin(a - 0.3), 0)), None),
+        'jaw': (Rx(mix(curve(t, [(0, 0), (0.55, 0.05)]), 0.20 + 0.06 * math.sin(2 * a), brk(0.20, 0.38, 0.30, 0.10, 0))), None),
     }
-    tail_pose(pose, curve(t, [(0, 0), (0.45, 0.18), (hit, -0.06), (0.85, 0.04), (1, 0)]), 0.06 * paw)
+    wtail, btail = curve(t, [(0, 0), (0.45, 0.18)]), brk(0.0, 0.32, 0.26, -0.04, 0)
+    for i, kk in zip(range(1, 5), (1.0, 0.3, 0.2, 0.15)):
+        gz = (0.08, 0.12, 0.16, 0.20)[i - 1] * math.sin(a - 0.9 - 0.8 * (i - 1))
+        gx = -0.12 if i == 1 else (0.04, 0.05, 0.06)[i - 2] * k * math.sin(2 * a - 0.8 * (i - 1))
+        pose['tail%d' % i] = (Rz(mix(0.06 * paw * (0.4 + 0.2 * i), gz, 0)) @ Rx(mix(wtail * kk, gx, btail * kk)), None)
+    clear_head(rig, pose, 0.02)
+
+    g = (sec - CHARGE_RUN) / CHARGE_CYCLE + 0.72
+    gallop = gait_targets(g, RUN, GALLOP)
+    skid = 1 - kit.smooth((sec - CHARGE_BRAKE - 0.08) / (CHARGE_STOP - CHARGE_BRAKE - 0.08))
     targets = {}
     for p, s, n in leg_names():
-        lift, land, far = CHARGE_STEPS[p]
-        d = 0.02 if s < 0 else 0.0
-        e1, a1 = hop(t, lift + d, land + d)
-        e2, a2 = hop(t, 0.82 + d + 0.02 * p, 0.97)
-        tg = stance_target(p, s)
-        tg.y -= far * (e1 - e2)
-        tg.z += 0.40 * a1 + 0.25 * a2
-        pitch_f = -0.3 * a1
-        if n == 'R1':                                 # pawing: two scrapes, lift forward, drag back on the ground
-            for t0 in (0.06, 0.28):
-                v = (t - t0) / 0.22
-                if 0 <= v <= 1:
-                    if v < 0.4:
-                        q = kit.smooth(v / 0.4)
-                        tg.y += -0.55 * q
-                        tg.z += 0.50 * math.sin(math.pi * q * 0.5 + 0.0) * (1 - 0.0)
-                    else:
-                        q = kit.smooth((v - 0.4) / 0.6)
-                        tg.y += -0.55 + 0.85 * q
-                        tg.z += 0.50 * (1 - kit.smooth(min(1, q * 2.2)))
-                    pitch_f = -0.4 * math.sin(math.pi * min(1.0, v / 0.4)) if v < 0.4 else 0.0
-            v = (t - 0.50) / 0.08                     # settle back after the last scrape
-            if 0 <= v <= 1:
-                tg.y += 0.30 * (1 - kit.smooth(v))
-            elif 0.28 + 0.22 < t < 0.50:
-                tg.y += 0.30
-        targets[n] = (tg, pitch_f, None)
-    return legs(rig, pose, targets, 'Charge')
+        tg, pf = paw_target(p, s, n, t)
+        gp, gpf, _ = gallop[n]
+        # each foot stays planted until its own first lift-off of the gallop, then joins the stride in the air
+        off = CHARGE_LAUNCH + ((RUN['duty'] - g - GALLOP[n] + (sec - CHARGE_LAUNCH) / CHARGE_CYCLE) % 1.0) * CHARGE_CYCLE
+        w = kit.smooth((sec - off) / 0.12)
+        pos = tg.lerp(gp, w)
+        pos.z += 0.25 * math.sin(math.pi * w)
+        pf += (gpf - pf) * w
+        bp = stance_target(p, s)                     # brake: feet slam down ahead, skid back under the body as it stops
+        bp.y -= CHARGE_BRACE[p] * skid
+        fwd = max(0.0, min(1.0, (pos.y - bp.y) / 0.5))
+        fin = pos.lerp(bp, wb)
+        fin.z += 0.40 * fwd * math.sin(math.pi * wb)
+        targets[n] = (fin, pf * (1 - wb), None)
+    return legs(rig, pose, targets, 'Charge', floor=True)
 
 
 # ---- Slam: rears up on the back legs, crashes the front feet down
@@ -594,13 +721,14 @@ def slam_pose(rig, t):
         'jaw': (Rx(curve(t, [(0, 0), (0.30, 0.10), (0.52, 0.55), (hit, 0.15), (0.85, 0.05), (1, 0)])), None),
     }
     tail_pose(pose, curve(t, [(0, 0), (0.12, -0.05), (0.50, 0.62), (0.56, 0.62), (hit, -0.12), (0.80, 0.04), (1, 0)]))
+    clear_head(rig, pose)
     world = rig.fk(pose)
     targets = planted()
     for n in ('L1', 'R1'):
         targets[n] = (*lifted(world, n, lift_w, fwd=0.45, drop=1.40, pitch=-0.6), None)
     for n in ('L2', 'R2'):
         targets[n] = (*lifted(world, n, lift_w * 0.75, fwd=0.2, drop=1.62, pitch=-0.3), None)
-    return legs(rig, pose, targets, 'Slam')
+    return legs(rig, pose, targets, 'Slam', floor=True)
 
 
 # ---- Roar: rears up, head high, jaw wide, shakes, settles with a stomp
@@ -649,6 +777,7 @@ def death_pose(rig, t):
     }
     late = kit.smooth((t - 0.50) / 0.45)
     tail_pose(pose, curve(t, [(0, 0), (0.2, 0.35), (0.55, 0.20), (1, 0.12)]), 0.10 * late)
+    clear_head(rig, pose)                             # the chin comes to rest on the ground, never through it
     b = kit.smooth((t - 0.15) / 0.45)
     targets = {}
     for p, s, n in leg_names():
@@ -657,7 +786,7 @@ def death_pose(rig, t):
         tg.y += BIAS[p] * 0.5 * b
         pole = pole_of(p, s).lerp(Vector((s * 1.0, POLE[p][1] * 0.4, 0.55)), kit.smooth(t / 0.5))
         targets[n] = (tg, 0.0, pole)
-    return legs(rig, pose, targets, 'Death')
+    return legs(rig, pose, targets, 'Death', floor=True)
 
 
 def animate(arm):
