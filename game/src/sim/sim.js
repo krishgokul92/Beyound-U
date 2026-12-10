@@ -4,6 +4,7 @@ import { generate, heightAt, PLAY_RADIUS, rocks, predators, envOf, kindOf, nodeD
 import { newStory, lateStory, newWorldStory, updateStory, updateFlight, updateInteract, leakFactor, podShelters, bossTargetable, hitBoss, bossDef, GEAR, TRANSIENT, inArena, isResting } from './story.js';
 import { newDaily, updateDaily, PERKS } from './events.js';
 import { newFactions, newControl, updateFactions, applyControl, holdWhileAway, youHold, SIEGE } from './factions.js';
+import { hasPower, usePower, updatePowers } from './powers.js';
 import { sites, SITE_TYPES, altarPillars } from './world.js';
 import { makeSociety, updateSociety, colonyBuildings, hitColonist, stalkerKilledNear, landOwner, colonyShelterNear, hostileToPlayer, addPlayerColony, awayRaids, updateDefence } from './society.js';
 
@@ -438,7 +439,7 @@ function movePlayer(s, dt, input) {
   if (mag < 0.08) { p.speed = 0; return; }
   const sprint = input.sprint && !input.walk && mag >= 0.55 && !p.winded && p.stamina > 0 && (p.y || 0) < 0.25;
   p.sprinting = sprint;
-  const speed = (sprint ? SPRINT.speed : (input.walk || mag < 0.55) ? WALK_SPEED : RUN_SPEED) * (lavaAt(s.seed, p.x, p.z) && !p.tools.heatboots && !((p.y || 0) > 0.25) ? 0.5 : 1) * ((p.y || 0) > 0.25 ? 1.2 : 1);
+  const speed = (sprint ? SPRINT.speed : (input.walk || mag < 0.55) ? WALK_SPEED : RUN_SPEED) * (lavaAt(s.seed, p.x, p.z) && !p.tools.heatboots && !hasPower(s, 'ember') && !((p.y || 0) > 0.25) ? 0.5 : 1) * ((p.y || 0) > 0.25 ? 1.2 : 1);
   const dx = input.mx / mag, dz = input.mz / mag;
   const nx = p.x + dx * speed * dt, nz = p.z + dz * speed * dt;
   const rise = heightAt(s.seed, nx + dx * 0.6, nz + dz * 0.6) - heightAt(s.seed, p.x, p.z);
@@ -451,7 +452,7 @@ function movePlayer(s, dt, input) {
 }
 
 function updateVitals(s, dt) {
-  const p = s.player, safe = sheltered(s), env = envOf(s.seed), suit = p.tools.thermal;
+  const p = s.player, safe = sheltered(s), env = envOf(s.seed), heat = hasPower(s, 'ember'), suit = p.tools.thermal || heat, water = hasPower(s, 'frost');
   const effort = p.sprinting ? 1.7 : p.speed > WALK_SPEED + 0.1 && !p.driving ? 1.35 : 1;
   const rest = p.resting ? 0.35 : 1;                          // asleep, you burn far less
   const cosy = safe || suit || warmed(s);                    // a woolback herd is as good as a fire
@@ -459,13 +460,13 @@ function updateVitals(s, dt) {
   const storm = s.weather.storm, blizzard = storm && env.hazard === 'blizzard' && !cosy && !p.driving, spores = storm && env.hazard === 'spores' && !safe;
   const piped = !safe && s.buildings.some((b) => b.type === 'o2gen' && ready(s, b)) && inTerritory(s, p.x, p.z);    // an oxygen generator: air anywhere on your land
   if (safe) p.o2 = Math.min(100, p.o2 + 6 * dt); else if (piped) p.o2 = Math.min(100, p.o2 + 2.5 * dt); else p.o2 = Math.max(0, p.o2 - DRAIN.o2 * env.drain.o2 * (spores ? 1.8 : 1) * effort * leakFactor(s) * (p.tools.o2tank ? 0.6 : 1) * dt);
-  p.water = Math.max(0, p.water - DRAIN.water * env.drain.water * hot * effort * rest * dt);
+  p.water = Math.max(0, p.water - DRAIN.water * env.drain.water * hot * effort * rest * (water ? 0.5 : 1) * dt);
   p.food = Math.max(0, p.food - DRAIN.food * env.drain.food * cold * (blizzard ? 1.5 : 1) * rest * dt);
   const empty = (p.o2 <= 0) + (p.water <= 0) + (p.food <= 0);
-  if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) { p.health = Math.max(0, p.health - 14 * dt); if (p.hurtTimer <= 0) { p.hurtTimer = 0.5; s.events.push({ type: 'hurt', amount: 0, x: p.x, z: p.z, lava: true }); } }
+  if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && !heat && (p.y || 0) < 0.25) { p.health = Math.max(0, p.health - 14 * dt); if (p.hurtTimer <= 0) { p.hurtTimer = 0.5; s.events.push({ type: 'hurt', amount: 0, x: p.x, z: p.z, lava: true }); } }
   if (blizzard) p.health = Math.max(0, p.health - 0.9 * dt);  // freezing
   if (empty) p.health = Math.max(0, p.health - (p.o2 <= 0 ? 6 : 1.5) * empty * dt);
-  else if (p.o2 > 30 && p.water > 30 && p.food > 30 && !blizzard) p.health = Math.min(100, p.health + (safe ? 3 : 0.6) * dt);
+  else if (p.o2 > 30 && p.water > 30 && p.food > 30 && !blizzard) p.health = Math.min(100, p.health + (safe ? 3 : 0.6) * (water ? 2 : 1) * dt);
   if (p.health <= 0) die(s);
 }
 
@@ -565,7 +566,7 @@ function updateHarvest(s, dt, input) {
     const def = nodeDef(s.seed, node.type), mined = !!def.mined;
     const amount = def.yield[0] + Math.floor(rand(s) * (def.yield[1] - def.yield[0] + 1)) + (mined && p.tools.drill ? 2 : mined && p.tools.pickaxe ? 1 : 0);
     p.inventory[node.type] += amount;
-    node.readyAt = s.time + def.respawn;
+    node.readyAt = s.time + def.respawn * (hasPower(s, 'verdant') ? 0.5 : 1);
     p.harvest = null;
     s.stats[node.type] = (s.stats[node.type] || 0) + 1; s.stats.got[def.cls]++;
     s.events.push({ type: 'harvest', item: node.type, amount, x: node.x, z: node.z });
@@ -612,7 +613,7 @@ function updateFire(s, dt, input) {
   if (c) {
     tx = c.x; tz = c.z;
     p.yaw = Math.atan2(c.x - p.x, c.z - p.z);
-    const damage = BLASTER.damage * (s.perks && s.perks.halcyon ? PERKS.halcyon.damage : 1);
+    const damage = BLASTER.damage * (s.perks && s.perks.halcyon ? PERKS.halcyon.damage : 1) * (p.overcharge > 0 ? 2 : 1);
     if (c === s.boss) hitBoss(s, damage); else if (HUNTERS[c.kind]) hitStalker(s, c, damage, true); else hitColonist(s, c);
   }
   s.events.push({ type: 'shot', x: p.x, z: p.z, tx, tz, hit: !!c });
@@ -822,7 +823,7 @@ function updateProjectiles(s, dt) {
     if ((shot.t += dt) < shot.dur) continue;
     s.projectiles.splice(s.projectiles.indexOf(shot), 1);
     s.events.push({ type: 'splash', kind: shot.kind, x: shot.tx, z: shot.tz });
-    if (p.dead <= 0 && !sheltered(s) && (p.y || 0) < 1.5 && Math.hypot(p.x - shot.tx, p.z - shot.tz) < shot.radius) hurt(s, shot.damage * (shot.kind === 'ember' && p.tools.heatboots ? 0.5 : 1), shot.tx, shot.tz);
+    if (p.dead <= 0 && !sheltered(s) && (p.y || 0) < 1.5 && Math.hypot(p.x - shot.tx, p.z - shot.tz) < shot.radius) hurt(s, shot.damage * (shot.kind === 'ember' && hasPower(s, 'ember') ? 0 : shot.kind === 'ember' && p.tools.heatboots ? 0.5 : 1), shot.tx, shot.tz);
   }
 }
 
@@ -851,7 +852,7 @@ export const warmed = (s) => s.creatures.some((c) => HERD[c.kind].warm && Math.h
 
 /** Advance the world by dt seconds. input: { mx, mz, walk, harvest, fire } in world directions. */
 export function tick(s, dt, input = {}) {
-  input = { mx: input.mx || 0, mz: input.mz || 0, walk: !!input.walk, harvest: !!input.harvest, fire: !!input.fire, jump: !!input.jump, scan: !!input.scan, sprint: !!input.sprint, flare: !!input.flare };
+  input = { mx: input.mx || 0, mz: input.mz || 0, walk: !!input.walk, harvest: !!input.harvest, fire: !!input.fire, jump: !!input.jump, scan: !!input.scan, sprint: !!input.sprint, flare: !!input.flare, power: input.power || null };
   s.time += dt; s.played += dt; s.clock += dt;
   for (const b of s.rover ? [...s.buildings, s.rover] : s.buildings) if (b.doneAt && ready(s, b)) { b.doneAt = 0; s.events.push({ type: 'finished', id: b.type || 'rover', x: b.x, z: b.z }); }
   for (const b of s.buildings) if (b.upgradeAt && s.clock >= b.upgradeAt) { b.level = b.upgradeTo; delete b.upgradeAt; delete b.upgradeTo; s.events.push({ type: 'upgraded', id: b.type, level: b.level, x: b.x, z: b.z }); }
@@ -865,7 +866,7 @@ export function tick(s, dt, input = {}) {
     if (p.resting && (Math.hypot(input.mx, input.mz) > 0.3 || !isResting(s))) { p.resting = false; s.events.push({ type: 'rested', early: Math.hypot(input.mx, input.mz) > 0.3 }); }
     if (p.resting) p.speed = 0;
     else if (p.driving) drive(s, dt, input);
-    else { updateFlight(s, dt, input); movePlayer(s, dt, input); if (!updateInteract(s, dt, input)) updateHarvest(s, dt, input); updateFire(s, dt, input); if (input.flare) throwFlare(s); }
+    else { updateFlight(s, dt, input); movePlayer(s, dt, input); if (!updateInteract(s, dt, input)) updateHarvest(s, dt, input); updateFire(s, dt, input); if (input.flare) throwFlare(s); if (input.power) usePower(s, input.power); }
     if (p.sprinting) { p.stamina = Math.max(0, p.stamina - SPRINT.drain * dt); if (p.stamina <= 0) p.winded = true; }
     else p.stamina = Math.min(100, p.stamina + SPRINT.regen * (p.speed > WALK_SPEED + 0.1 ? 0.5 : 1) * dt);
     if (p.winded && p.stamina >= SPRINT.recover) p.winded = false;
@@ -884,6 +885,7 @@ export function tick(s, dt, input = {}) {
   updateStory(s, dt, input);
   updateDaily(s, dt);
   updateFactions(s, dt);
+  updatePowers(s, dt);
   if (p.health <= 0 && p.dead <= 0) die(s);
 }
 

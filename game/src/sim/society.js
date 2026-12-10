@@ -16,6 +16,7 @@ export const PRICES = { gem: { buy: 9, sell: 6 }, ore: { buy: 5, sell: 3 }, air:
 export const forSale = (s) => [...Object.keys(envOf(s.seed).nodes), 'medkit', 'flare', ...(caravanHere(s) ? caravanStock(s) : [])];
 import { caravanHere, caravanStock } from './events.js';
 import { TROOPER } from './factions.js';
+import { hasPower } from './powers.js';
 export const tradable = (key) => !!ITEMS[key] && !!PRICES[ITEMS[key].cls];
 export const COLONIST = { hp: 60, walk: 1.5, run: 3.3, see: 13, range: 17, damage: 8 };
 export const RAIDER_HP = 120, SETTLERS_PER_SHELTER = 2, COLONY_CAP = 5;
@@ -156,6 +157,7 @@ function updateColonist(s, c, dt) {
   const col = s.colonies[c.colony], p = s.player;
   c.sayT = Math.max(0, c.sayT - dt); c.greetT = Math.max(0, c.greetT - dt); c.fireCooldown = Math.max(0, c.fireCooldown - dt); c.fireT = Math.max(0, (c.fireT || 0) - dt);
   if (c.state === 'away') return;
+  if (c.frozen > 0) { c.speed = 0; return; }                         // held by the frost lock
   if (c.state === 'down') {
     c.speed = 0;
     if ((c.timer -= dt) <= 0) Object.assign(c, col.raider ? { state: 'away', hp: RAIDER_HP } : { state: col.underAttack ? 'defend' : 'idle', timer: 4, x: col.x + 3, z: col.z + 6, hp: c.guard ? GUARD.hp : COLONIST.hp, carry: 0, node: -1 });
@@ -296,7 +298,7 @@ export function raiseShield(s) {
   const p = s.player;
   if (!s.buildings.some((b) => b.type === 'shieldgen' && ready(s, b)) || !spend(s, { gem: SHIELD_COST }, true)) return false;
   const gen = s.buildings.filter((b) => b.type === 'shieldgen' && ready(s, b)).reduce((m, b) => Math.max(m, b.level || 1), 1);
-  s.shieldUntil = Math.max(s.shieldUntil, s.clock) + SHIELD_TIME * [1, 1.5, 2][gen - 1];               // an upgraded generator holds the shield longer
+  s.shieldUntil = Math.max(s.shieldUntil, s.clock) + SHIELD_TIME * [1, 1.5, 2][gen - 1] * (hasPower(s, 'ash') ? 1.5 : 1);               // an upgraded generator holds the shield longer
   s.stats.shields = (s.stats.shields || 0) + 1;
   s.events.push({ type: 'shield' });
   return true;
@@ -335,7 +337,8 @@ export function updateDefence(s, dt) {
     if (b.cooldown > 0) continue;
     b.cooldown = TURRET.cooldown * (powered ? 0.67 : 1);
     s.events.push({ type: 'shot', x: b.x, z: b.z, tx: target.x, tz: target.z, hit: true, by: 'turret', high: 1.55 });
-    if (HUNTERS[target.kind]) hitStalker(s, target, UPGRADES.turret.damage[lv], false); else hurtPerson(s, target, UPGRADES.turret.damage[lv], null);
+    const dmg = UPGRADES.turret.damage[lv] * (hasPower(s, 'ash') ? 1.5 : 1);                      // Energy: turrets hit half again as hard
+    if (HUNTERS[target.kind]) hitStalker(s, target, dmg, false); else hurtPerson(s, target, dmg, null);
   }
 }
 
@@ -585,7 +588,7 @@ function updateSettlers(s, dt) {
   const st = s.settler;
   if (!st) {
     if (s.time < s.director.settler) return;
-    s.director.settler = s.time + DAY_LENGTH * (0.9 + roll(s) * 0.6);
+    s.director.settler = s.time + DAY_LENGTH * (0.9 + roll(s) * 0.6) * (hasPower(s, 'verdant') ? 0.6 : 1);   // Life brings settlers sooner
     const used = new Set(s.colonists.map((c) => c.name)), free = PEOPLE.filter((n) => !used.has(n));
     const name = free.length ? free[Math.floor(roll(s) * free.length)] : 'Settler ' + s.colonists.length;
     const pad = s.buildings.find((b) => b.type === 'landingpad' && ready(s, b));

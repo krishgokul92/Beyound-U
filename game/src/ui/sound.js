@@ -94,6 +94,7 @@ export function createSound() {
     landed: () => chime([392, 494, 587, 784], 0.2, 0.16),
     launch: (v, ev) => { hiss(120, ev.landing ? 3.6 : 4, 0.9, 0, 0.6); hiss(60, ev.landing ? 3.6 : 4, 0.8, 0, 0.5); tone(ev.landing ? 140 : 70, ev.landing ? 60 : 160, 4, 0.35, 'sawtooth'); },
     spines: () => { hiss(300, 0.7, 0.5, 0, 2); tone(220, 90, 0.6, 0.25, 'sawtooth', 0.55); },
+    power: (v, ev) => ({ ember: () => { tone(120, 60, 0.9, 0.45, 'sawtooth'); hiss(900, 0.8, 0.5, 0, 1.2); }, frost: () => { tone(1800, 600, 0.9, 0.18, 'sine'); hiss(4000, 0.6, 0.25, 0, 4); }, verdant: () => chime([523, 659, 784, 1047], 0.18, 0.08, 'sine'), ash: () => { tone(200, 1200, 0.5, 0.25, 'square'); tone(1200, 1200, 0.4, 0.1, 'sine', 0.5); } })[ev.kind](),
     attackannounced: () => { for (const d of [0, 0.5, 1.0]) { tone(330, 440, 0.35, 0.22, 'sawtooth', d); tone(220, 220, 0.4, 0.15, 'square', d + 0.05); } },
     attackwaiting: () => [0, 0.4].forEach((d) => tone(330, 440, 0.3, 0.18, 'sawtooth', d)),
     siegestart: () => { tone(70, 40, 2.2, 0.5, 'sawtooth', 1.3); hiss(200, 1.6, 0.6, 1.3, 1.5); },

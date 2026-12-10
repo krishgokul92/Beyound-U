@@ -9,6 +9,7 @@ import { clockOf } from '../sim/guide.js';
 import { giftFaction, proposePact, declareWar, offerTruce, barter, barterValue, factionStock, heldBy, DEAL } from '../sim/factions.js';
 import { UPGRADES, upgradeCost, upgrade, levelOf } from '../sim/sim.js';
 import { housing } from '../sim/society.js';
+import { POWERS, ORDER as POWER_ORDER, hasPower } from '../sim/powers.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
 import { CODEX, PERKS, DAILY, todays } from '../sim/events.js';
@@ -111,6 +112,7 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
+    <div class="powers"></div>
     <div class="resbar"></div><div class="buildbar"></div>
     <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
     <div class="factionpanel"><header><span class="emb"></span><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
@@ -509,6 +511,7 @@ export function createHud(root, state, on) {
     helpBody.innerHTML = `<h4>Right now</h4><p>${advice ? `<b>${advice.title}</b><br>${keys(advice.text)}` : ''}</p>
       <h4>Your next goals</h4>${goals.map((o, i) => `<p class="${i ? '' : 'now'}"><b>${goalText(s, o)}</b><br>${o.hint ? keys(o.hint(s)) : ''}</p>`).join('')}
       <h4>Staying alive</h4><p>Oxygen, water and food run down all the time. Each planet has its own plants for them: look for the glowing ones, hold <kbd>E</kbd> to collect, then press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to use. If one reaches zero you start to lose health. A shelter refills your air and heals you.</p>
+      <h4>Powers</h4>${POWER_ORDER.map((k) => `<p><b style="color:${POWERS[k].color}">${POWERS[k].name}</b> ${hasPower(s, k) ? '' : '(hold its world to use it)'}<br>${POWERS[k].passive} <kbd>${POWERS[k].key}</kbd> ${POWERS[k].ability}: ${POWERS[k].text}</p>`).join('')}
       <h4>Progress</h4><p>Signal shards: <b>${s.story.fragments.length} / 4</b> · This planet explored: <b>${Math.round(explored(s) * 100)}%</b> · Logs found: <b>${s.story.lore.length} / ${LORE.length}</b></p>
       <h4>Codex · ${s.codex.length} / ${Object.keys(CODEX).length}</h4><p>Scan (Q) near a creature to add it.${s.codex.length < Object.keys(CODEX).length ? ` ${Object.keys(CODEX).length - s.codex.length} still unknown.` : ''}</p>${s.codex.map((k) => `<p><b>${CODEX[k][0]}</b><br>${CODEX[k][1]}</p>`).join('')}
       ${Object.keys(s.perks || {}).length ? `<h4>Earned</h4>${Object.keys(s.perks).map((k) => `<p><b>${PERKS[k].name}</b><br>${PERKS[k].text}</p>`).join('')}` : ''}
@@ -641,6 +644,31 @@ export function createHud(root, state, on) {
       siegebar.querySelector('i').style.width = Math.min(100, a.progress / SIEGE.hold * 100) + '%';
     }
   }
+  // ---- the powers: one slot each, lit while you hold its world, with its key and the time until it can be used again
+  const POWER_ICON = {
+    ember: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-5 0-9z"/>',
+    frost: '<path d="M12 2.5C8.5 7 6 10.3 6 14a6 6 0 0 0 12 0c0-3.7-2.5-7-6-11.5z"/>',
+    verdant: '<path d="M4 20C4 9 11 4 20 4c0 9-5 16-16 16zm2-2c4-4 7-7 10-11-4 2-7 6-10 11z"/>',
+    ash: '<path d="M13 2 4 14h6l-2 8 10-13h-6z"/>',
+  };
+  const powersEl = q('.powers');
+  powersEl.innerHTML = POWER_ORDER.map((k) => `<div class="pw" data-power="${k}" style="--c:${POWERS[k].color}" title="${POWERS[k].name}: ${POWERS[k].passive} ${POWERS[k].ability}: ${POWERS[k].text}"><svg viewBox="0 0 24 24" fill="currentColor">${POWER_ICON[k]}</svg><kbd>${POWERS[k].key}</kbd><i></i><b></b></div>`).join('');
+  powersEl.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-power]'); if (el) on.power?.(el.dataset.power); });
+  let powersKey = '';
+  function drawPowers(s) {
+    const p = s.player, held = POWER_ORDER.map((k) => hasPower(s, k)), cd = POWER_ORDER.map((k) => Math.ceil((p.powerCd && p.powerCd[k]) || 0));
+    const key = held.join() + cd.join() + (p.overcharge > 0);
+    if (key === powersKey) return;
+    powersKey = key;
+    powersEl.style.display = held.some(Boolean) ? 'flex' : 'none';
+    root.classList.toggle('haspowers', held.some(Boolean));                // the prompt and the siege bar move up above the power bar
+    POWER_ORDER.forEach((k, i) => {
+      const el = powersEl.children[i];
+      el.classList.toggle('held', held[i]); el.classList.toggle('ready', held[i] && !cd[i]); el.classList.toggle('active', k === 'ash' && p.overcharge > 0);
+      el.querySelector('i').style.setProperty('--f', held[i] && cd[i] ? cd[i] / POWERS[k].cooldown : 0);
+      el.querySelector('b').textContent = held[i] && cd[i] ? cd[i] : '';
+    });
+  }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
   function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
@@ -696,13 +724,13 @@ export function createHud(root, state, on) {
     else if (ev.type === 'shard') showBanner(`Signal shard ${ev.count} of 4<small>${ev.count < 4 ? 'The others lie on the other worlds of this system.' : 'All four. Take them home.'}</small>`, 7, 'gold');
     else if (ev.type === 'ending') showStory('choose');
     else if (ev.type === 'ended') showStory(ev.choice);
-    else if (ev.type === 'claimed') showBanner(`${planetNow(state).name} is yours<small>The shard is control of this world. It is protected for an hour of play; after that, rival factions may come for it. Fortify the altar.</small>`, 8, 'gold');
+    else if (ev.type === 'claimed') { const P = POWERS[state.planets[ev.planet].kind]; showBanner(`${state.planets[ev.planet].name} is yours: the power of ${P.name}<small>${P.passive} Press ${P.key}: ${P.ability}. ${P.text} It is yours while you hold this world: protected for an hour of play, then rival factions may come for it.</small>`, 10, 'gold'); }
     else if (ev.type === 'factionclaim') showBanner(`${ev.name} took ${ev.world}<small>They beat its warden and hold its shard. You can take it from them: declare an assault from your rocket's star chart.</small>`, 8, 'red');
     else if (ev.type === 'attackannounced') showBanner(`${ev.name} are coming for ${ev.planet}<small>They land in ${clockOf(ev.arrivesAt - state.time)} with a strength of ${ev.strength}. Prepare the altar: turrets, walls, guards, or your shield.</small>`, 8, 'red');
     else if (ev.type === 'attackwaiting') showBanner(`${ev.name} wait in orbit over ${ev.planet}<small>They arrived while you were away. Nothing is taken while you are gone: they land in ${clockOf(ev.arrivesAt - state.time)}.</small>`, 8, 'red');
     else if (ev.type === 'siegestart') showBanner(`${ev.name} have landed<small>They are marching on the altar. Stand by it: while you or your guards are near, they cannot take it.</small>`, 6, 'red');
     else if (ev.type === 'repelled') showBanner(`${ev.planet} held<small>${ev.how === 'shield' ? 'Your shield turned them away.' : ev.how === 'defence' ? 'Your defences there drove them off.' : ev.how === 'gaveup' ? 'They could not take the altar and gave up.' : `You drove ${ev.name} off.`}</small>`, 6, 'gold');
-    else if (ev.type === 'planetlost') showBanner(`${ev.name} took ${state.planets[ev.planet].name}<small>Its shard is theirs and what you built there has stopped working. Take it back: declare an assault from your rocket's star chart.</small>`, 9, 'red');
+    else if (ev.type === 'planetlost') showBanner(`${ev.name} took ${state.planets[ev.planet].name}<small>Its shard is theirs, the power of ${POWERS[state.planets[ev.planet].kind].name} is lost to you, and what you built there has stopped working. Take it back: declare an assault from your rocket's star chart.</small>`, 9, 'red');
     else if (ev.type === 'assaultdeclared') showBanner(`Assault on ${ev.planet} declared<small>${ev.name} have been warned. The assault opens in ${clockOf(ev.opensAt - state.time)}: be at their altar.</small>`, 7, 'red');
     else if (ev.type === 'assaultopen') showBanner(`The assault on ${ev.planet} is open<small>Clear ${ev.name}'s troops from the altar ring and hold it for a minute.</small>`, 6, 'red');
     else if (ev.type === 'retaken') showBanner(`${ev.planet} is yours again<small>Its shard is back with you, and what you built there works again.</small>`, 8, 'gold');
@@ -811,6 +839,7 @@ export function createHud(root, state, on) {
     }
     if (bars !== hpEl.innerHTML) hpEl.innerHTML = bars;
     drawHits(dt, view);
+    drawPowers(s);
     const work = p.dead > 0 ? null : interactTarget(s);
     // the warden's health, while you fight it
     const b = s.boss, fighting = b && ['roar', 'fight', 'attack'].includes(b.state);

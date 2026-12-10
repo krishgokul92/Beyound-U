@@ -744,6 +744,14 @@ export async function createView(canvas, state, opts = {}) {
     if (ev.type === 'wave' || ev.type === 'rescued') astroOnce('Wave', 1.2);
     if (ev.type === 'hit') { if (ev.kill || ev.boss) shakeAt(ev.x, ev.z, ev.kill ? 0.3 : 0.1); return; }
     if (ev.type === 'hurt' && ev.amount > 0) { const p = s.player; shakeAt(p.x, p.z, Math.min(0.5, ev.amount / 50)); }
+    if (ev.type === 'power') {                                            // the powers, each its own colour and shape
+      const p = s.player, y = gy(p.x, p.z), at = new THREE.Vector3(p.x, y, p.z);
+      if (ev.kind === 'ember') { fx.shockwave({ position: at }, '#FF6A1A'); fx.burst(p.x, y + 1, p.z, '#FF8A3A', 40, 9); for (let i = 0; i < 12; i++) { const a = i * 0.52; fx.puff(p.x + Math.sin(a) * 4, y + 0.4, p.z + Math.cos(a) * 4, '#FF6A1A', 0.6); } shakeAt(p.x, p.z, 0.4); }
+      else if (ev.kind === 'frost') { fx.shockwave({ position: at }, '#BFEFFF'); fx.burst(p.x, y + 1, p.z, '#E4F3FF', 30, 7); for (const c of [...s.predators, ...s.colonists]) if (c.frozen > 0) fx.burst(c.x, gy(c.x, c.z) + 1, c.z, '#BFEFFF', 10, 2); }
+      else if (ev.kind === 'verdant') { fx.swirl(astro.root, '#5AD17B'); fx.beam({ x: p.x, y, z: p.z }, '#5AD17B'); fx.burst(p.x, y + 1.2, p.z, '#8FF0A8', 24, 4); }
+      else if (ev.kind === 'ash') { fx.pulse(p.x, y + 0.4, p.z, 10, '#FFD166'); fx.shockwave(astro.root, '#FFD166'); }
+      return;
+    }
     if (ev.type === 'siegestart') { const y = gy(ev.x, ev.z); fx.lob(ev.x - 40, y + 90, ev.z + 20, ev.x, y + 1, ev.z, 1.4, FACTIONS[ev.faction].color, 0); setTimeout(() => { fx.burst(ev.x, y + 1, ev.z, '#F2B890', 24, 5); fx.shockwave({ position: new THREE.Vector3(ev.x, y, ev.z) }, FACTIONS[ev.faction].color); shakeAt(ev.x, ev.z, 0.6); }, 1400); return; }
     if (ev.type === 'claimed' || ev.type === 'retaken') { const p = s.player; fx.beam({ x: p.x, y: gy(p.x, p.z), z: p.z }, '#3BF3FA'); fx.shockwave(astro.root, '#3BF3FA'); return; }
     if (ev.type === 'spines') { const y0 = gy(ev.x, ev.z) + 4; for (const [tx, tz] of ev.shots) { const y1 = gy(tx, tz) + 0.2; fx.warn(tx, y1, tz, ev.delay + ev.dur, ev.radius); setTimeout(() => fx.lob(ev.x, y0, ev.z, tx, y1, tz, ev.dur, '#C8743A', 7), ev.delay * 1000); } return; }

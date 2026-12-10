@@ -1715,3 +1715,57 @@ test('dealing with a faction: gifts raise standing, a pact stops their attacks u
   assert.equal(barter(s, 0, { crystal: 5 }, { [theirs]: 1 }), false, 'no trade in war');
   s.factions[0].standing = 5; assert.ok(offerTruce(s, 0)); assert.equal(s.factions[0].status, 'rival');
 });
+
+// ---- phase 7: the powers of the shards
+import { POWERS, hasPower, usePower } from '../src/sim/powers.js';
+test('a power works only while you hold its world; each ability recharges', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s);
+  assert.equal(hasPower(s, 'ember'), false);
+  assert.equal(usePower(s, 'ember'), false, 'not before you hold the ember world');
+  claim(s);
+  assert.ok(hasPower(s, 'ember'));
+  assert.ok(usePower(s, 'ember'));
+  assert.equal(usePower(s, 'ember'), false, 'recharging');
+  run(s, POWERS.ember.cooldown + 0.5, {});
+  assert.ok(usePower(s, 'ember'), 'ready again');
+  s.control[0] = { owner: 1, since: 0, safeUntil: 0 };
+  assert.equal(hasPower(s, 'ember'), false, 'lost with the world');
+});
+
+test('Heat: no harm from cold, lava or embers, and the fire wave throws hunters back; Water: half the thirst and a frost lock that stops a lunge', () => {
+  const a = onPlanet('ash'); quiet(a);
+  let spot = null; for (let x = -150; x < 150 && !spot; x += 2) for (let z = -150; z < 150 && !spot; z += 2) if (lavaAt(a.seed, x, z) && lavaAt(a.seed, x + 1, z)) spot = [x, z];
+  a.control[a.planets.find((p) => p.kind === 'ember').id] = { owner: 'you', since: 0, safeUntil: 0 };
+  a.player.x = spot[0]; a.player.z = spot[1]; run(a, 3, {});
+  assert.equal(a.player.health, 100, 'lava does not burn you');
+  const s = newGame(7); still(s); claim(s);
+  const c = lone(s); c.x = s.player.x + 4; c.z = s.player.z; c.state = 'chase'; c.chase = 0;
+  assert.ok(usePower(s, 'ember'));
+  assert.equal(c.hp, HUNTERS.stalker.hp - POWERS.ember.damage);
+  assert.ok(Math.hypot(c.x - s.player.x, c.z - s.player.z) > 6, 'thrown back');
+  const w = newGame(7); quiet(w); still(w);
+  const thirst = (t) => { t.player.water = 100; run(t, 60, {}); return 100 - t.player.water; };
+  const dry = thirst(w);
+  w.control[w.planets.find((p) => p.kind === 'frost').id] = { owner: 'you', since: 0, safeUntil: 0 };
+  assert.ok(thirst(w) < dry * 0.6, 'half the thirst');
+  const f = newGame(7); still(f); f.control[f.planets.find((p) => p.kind === 'frost').id] = { owner: 'you', since: 0, safeUntil: 0 };
+  const k = lone(f); Object.assign(k, { x: f.player.x + 2, z: f.player.z, state: 'attack', timer: 0.62, bit: false, cooldown: 0 });
+  assert.ok(usePower(f, 'frost'));
+  run(f, 2, {});
+  assert.equal(f.player.health, 100, 'frozen mid-lunge, the bite never lands');
+});
+
+test('Life: plants regrow twice as fast and Renewal heals; Energy: turrets hit harder, and Overcharge fills and doubles the blaster', () => {
+  const s = newGame(7); quiet(s); still(s);
+  s.control[s.planets.find((p) => p.kind === 'verdant').id] = { owner: 'you', since: 0, safeUntil: 0 };
+  const n = s.nodes.find((k) => k.type === 'oxy'); s.player.x = n.x + 1; s.player.z = n.z;
+  run(s, HARVEST_TIME + 0.2, { harvest: true });
+  assert.ok(n.readyAt - s.time < 0.6 * 200, 'regrows in half the time');
+  s.player.health = 20; assert.ok(usePower(s, 'verdant')); assert.equal(s.player.health, 20 + POWERS.verdant.heal);
+  const e = newGame(7); still(e); e.control[e.planets.find((p) => p.kind === 'ash').id] = { owner: 'you', since: 0, safeUntil: 0 };
+  e.player.tools.blaster = true; e.player.charge = 0;
+  assert.ok(usePower(e, 'ash')); assert.equal(e.player.charge, chargeMax(e));
+  const c = lone(e); c.x = e.player.x + 6; c.z = e.player.z; c.state = 'idle';
+  tick(e, 0.05, { fire: true });
+  assert.equal(c.hp, HUNTERS.stalker.hp - BLASTER.damage * 2, 'double damage while overcharged');
+});

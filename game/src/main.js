@@ -81,7 +81,7 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   ending: (choice) => chooseEnding(state, choice),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
-  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
+  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), power: (kind) => { powerNow = kind; }, waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
 input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn);
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
 
@@ -99,7 +99,7 @@ if (state.justLanded) {
 document.getElementById('loading').classList.add('done');
 setTimeout(() => document.getElementById('loading').remove(), 900);
 
-let fps = 60, hitstop = 0;
+let fps = 60, hitstop = 0, powerNow = null;
 /** Every event goes to the screen, the world view and the sound; a hard hit also freezes time for a few frames so it lands. */
 function react(ev) {
   hud.handle(ev); view.onEvent(ev, state); sound.handle(ev, state);
@@ -117,6 +117,7 @@ function frame(dt) {
     if (code === 'KeyC') { placing = null; hud.toggleCraft(); }
     else if (code === 'KeyM') hud.toggleMap();
     else if (code === 'KeyH') hud.toggleHelp();
+    else if (['Digit5', 'Digit6', 'Digit7', 'Digit8'].includes(code)) powerNow = ['ember', 'frost', 'verdant', 'ash'][Number(code.slice(5)) - 5];   // the powers' abilities
     else if (code === 'KeyB') hud.toggleHome();
     else if (code === 'KeyN') hud.toast(sound.toggle() ? 'Sound off' : 'Sound on');
     else if (code === 'KeyR') { if (placing) placeTurn += Math.PI / 4; else toggleDrive(state); }   // while placing, R turns the piece
@@ -150,7 +151,8 @@ function frame(dt) {
   if (colony) { view.pan(inp.x, inp.y, dt); tick(state, dt, {}); }
   else {
     // asleep, the night runs by: many steps of the world for each frame, until you wake
-    const steps = state.player.resting ? 40 : 1, frameInput = { mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire, jump: inp.jump, sprint: inp.sprint, scan: inp.pressed.includes('KeyQ'), flare: inp.pressed.includes('KeyG') };
+    const steps = state.player.resting ? 40 : 1, frameInput = { power: powerNow, mx, mz, walk: inp.walk, harvest: inp.harvest, fire: inp.fire, jump: inp.jump, sprint: inp.sprint, scan: inp.pressed.includes('KeyQ'), flare: inp.pressed.includes('KeyG') };
+    if (frameInput.power) powerNow = null;
     for (let i = 0; i < steps; i++) {
       tick(state, dt, i ? { mx, mz } : frameInput);
       for (const ev of state.events) react(ev);

@@ -5,6 +5,7 @@ import { heightAt, lavaAt, envOf, kindOf, sites, altarPillars, SITE_TYPES, REGIO
 import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, itemsFor, nodeReady, sheltered, roll, pickUpPack, nearBuilding, BUILDINGS } from './sim.js';
 import { dropTargets, catalogue, checkLogs, PERKS } from './events.js';
 import { claim, ownerOf } from './factions.js';
+import { hasPower } from './powers.js';
 
 // ---------------------------------------------------------------- the story
 /** Steps of the opening and the main quest, in order. */
@@ -331,6 +332,7 @@ function updateBoss(s, dt) {
     s.hazards.length = 0; s.events.push({ type: 'bossreset', name: def.name });
     return;
   }
+  if (b.frozen > 0) { b.speed = 0; return; }                               // held by the frost lock
   b.t += dt;
   if (b.state === 'roar') { if (b.t > 1.6) { b.state = 'fight'; b.cd = 1.2; } return; }
   if (!b.enraged && b.hp < def.hp * 0.5) { b.enraged = true; s.events.push({ type: 'enraged', name: def.name }); }
@@ -358,8 +360,9 @@ function updateHazards(s, dt) {
     if (live && !h.hit) {
       h.hit = true;
       s.events.push({ type: 'hazardhit', kind: h.kind, x: h.x, z: h.z, shape: h.shape, yaw: h.yaw, len: h.len, r: h.r });
-      if (p.dead <= 0 && (p.y || 0) < 1.2 && inside(h, p.x, p.z) && !(h.kind === 'lava' && p.tools.heatboots)) hurt(s, h.damage, h.x, h.z);
-    } else if (live && h.linger && p.dead <= 0 && (p.y || 0) < 1.2 && inside(h, p.x, p.z) && !(h.kind === 'lava' && p.tools.heatboots)) {
+      const fireproof = h.kind === 'lava' && (p.tools.heatboots || hasPower(s, 'ember'));
+      if (p.dead <= 0 && (p.y || 0) < 1.2 && inside(h, p.x, p.z) && !fireproof) hurt(s, h.damage, h.x, h.z);
+    } else if (live && h.linger && p.dead <= 0 && (p.y || 0) < 1.2 && inside(h, p.x, p.z) && !(h.kind === 'lava' && (p.tools.heatboots || hasPower(s, 'ember')))) {
       p.health = Math.max(0, p.health - h.damage * dt); p.hurtTimer = 0.3;
     }
     if (h.t >= h.dur + h.linger + 0.05) s.hazards.splice(s.hazards.indexOf(h), 1);

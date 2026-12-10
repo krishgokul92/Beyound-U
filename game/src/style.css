@@ -596,3 +596,22 @@ body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 .factionpanel .war.armed { outline: 3px solid #fff; } .factionpanel button:disabled { opacity: .45; cursor: default; }
 .talk .route-card .talkf { margin-top: 4px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 10px; padding: 7px; background: rgba(255, 255, 255, .05); color: var(--text); cursor: pointer; }
 @media (max-height: 520px) { .incolony .buildbar { left: 200px; } .buildbar .card { flex-basis: 92px; } .bpanel { top: 40px; width: 240px; } .incolony .resbar { top: 4px; } .resbar div { padding: 2px 6px; font-size: 11px; } }
+
+/* ---- the powers ---- */
+.powers { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); display: none; gap: 10px; pointer-events: auto; }
+.powers .pw { position: relative; width: 46px; height: 46px; border-radius: 50%; display: grid; place-content: center; background: var(--panel); border: 2px solid var(--line); color: rgba(255, 255, 255, .22); cursor: pointer; }
+.powers .pw svg { width: 24px; height: 24px; }
+.powers .pw kbd { position: absolute; right: -4px; bottom: -4px; background: #1a1d24; border: 1px solid var(--line); border-radius: 4px; font-size: 10px; padding: 0 3px; color: var(--dim); }
+.powers .pw.held { color: var(--c); border-color: var(--c); }
+.powers .pw.ready { box-shadow: 0 0 10px var(--c); }
+.powers .pw.active { animation: pulse 0.6s infinite; }
+.powers .pw i { position: absolute; inset: -2px; border-radius: 50%; background: conic-gradient(rgba(12, 14, 22, .75) calc(var(--f, 0) * 360deg), transparent 0); pointer-events: none; }
+.powers .pw b { position: absolute; font-size: 13px; color: #fff; text-shadow: 0 1px 2px #000; }
+.incolony .powers { display: none !important; }
+@media (max-height: 520px) { .powers { bottom: 60px; gap: 6px; } .powers .pw { width: 38px; height: 38px; } }
+
+/* stacked above the hotbar: the powers, then the prompt, then the siege bar */
+.siegebar { bottom: 150px; }
+.haspowers .tcard.fixed { bottom: 142px; }
+.haspowers .siegebar { bottom: 204px; }
+@media (max-height: 520px) { .powers { bottom: 58px; } .siegebar { bottom: 64px; } .haspowers .siegebar { bottom: 104px; } }
