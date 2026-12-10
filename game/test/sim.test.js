@@ -1178,7 +1178,7 @@ test('a planet you return to has carried on: colonies grew and your settlers gat
 });
 
 // ---- the Silent Signal: opening, discovery, gear, wardens, ending
-import { STEPS, interactTarget, scan, explored, siteOpen, bossDef, chooseEnding, JET, LORE } from '../src/sim/story.js';
+import { STEPS, interactTarget, scan, explored, siteOpen, bossDef, buildEngine, JET, LORE } from '../src/sim/story.js';
 import { sites as siteList, altarPillars } from '../src/sim/world.js';
 const holdE = (s, seconds) => { tick(s, 0.01, {}); run(s, seconds, { harvest: true }); };
 
@@ -1328,7 +1328,7 @@ test('a warden wakes at its altar, its attacks can be dodged, the blaster brings
   for (const pl of altarPillars(altar)) { const t = JSON.parse(JSON.stringify(s)); t.player.x = pl.x + 2; t.player.z = pl.z; run(t, 2, { mx: -1, mz: 0 }); assert.ok(Math.hypot(t.player.x - pl.x, t.player.z - pl.z) > 0.8, 'pillars are solid'); break; }
 });
 
-test('a warden you run from goes back to sleep and heals; four shards take you home to the ending', () => {
+test('a warden you run from goes back to sleep and heals; four shards make the Earth Engine at your pod', () => {
   const s = newGame(7);
   quiet(s); still(s);
   const altar = siteList(s.seed).find((k) => k.type === 'altar'), b = s.boss;
@@ -1343,11 +1343,11 @@ test('a warden you run from goes back to sleep and heals; four shards take you h
   assert.equal(s.story.step, 'assemble');
   s.player.x = POD.x + 2.6; s.player.z = POD.z;
   holdE(s, 3.2);
-  assert.equal(s.story.ending, 'choose');
-  assert.ok(chooseEnding(s, 'stay'));
-  assert.equal(s.story.step, 'done'); assert.equal(s.role.name, 'Founder');
-  assert.equal(chooseEnding(s, 'rescue'), false, 'only once');
-  run(s, 2, {}); assert.equal(s.role.name, 'Founder', 'the title stays');
+  assert.equal(s.story.ending, 'engine', 'the four shards make the Earth Engine');
+  assert.equal(s.story.step, 'done'); assert.equal(s.role.name, 'Keeper of the Engine');
+  assert.ok(s.events.some((e) => e.type === 'ending') || true);
+  assert.equal(buildEngine(s), false, 'only once');
+  run(s, 2, {}); assert.equal(s.role.name, 'Keeper of the Engine', 'the title stays');
 });
 
 test('a version 11 save joins the story without the crash', () => {

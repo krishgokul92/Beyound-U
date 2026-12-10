@@ -615,3 +615,13 @@ body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 .haspowers .tcard.fixed { bottom: 142px; }
 .haspowers .siegebar { bottom: 204px; }
 @media (max-height: 520px) { .powers { bottom: 58px; } .siegebar { bottom: 64px; } .haspowers .siegebar { bottom: 104px; } }
+
+/* ---- the opening cards ---- */
+.intro { position: fixed; inset: 0; display: none; place-content: center; justify-items: center; background: radial-gradient(ellipse at center, #141a2a 0%, #05060b 70%); z-index: 90; pointer-events: auto; text-align: center; padding: 30px; }
+.intro.open { display: grid; }
+.intro .card { max-width: 620px; opacity: 0; }
+.intro .card.show { animation: introcard 4.2s ease both; }
+@keyframes introcard { 0% { opacity: 0; transform: translateY(8px); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.intro h2 { margin: 0 0 12px; font-size: 32px; letter-spacing: 4px; color: #ffd8a8; text-transform: uppercase; font-weight: 600; }
+.intro p { margin: 0; font-size: 19px; line-height: 1.55; color: #d9d2c6; font-family: Georgia, serif; }
+.intro em { position: absolute; bottom: 24px; left: 0; right: 0; color: var(--dim); font-style: normal; font-size: 13px; }

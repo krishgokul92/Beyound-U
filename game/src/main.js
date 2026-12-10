@@ -1,6 +1,5 @@
 import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare } from './sim/sim.js';
 import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
-import { chooseEnding } from './sim/story.js';
 import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder, guardsOf, LAND } from './sim/society.js';
 import { createView } from './render/view.js';
 import { createHud } from './ui/hud.js';
@@ -79,7 +78,6 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   stash: (key, n) => stash(state, key, n), drive: () => toggleDrive(state), trade: (key, n) => trade(state, key, n),
   politics: (act, id) => (act === 'travel' ? fly(id) : ({ gift, ally: proposeAlliance, war: declareEnemy, invite: inviteSettler })[act](state, id)),
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
-  ending: (choice) => chooseEnding(state, choice),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
   guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), power: (kind) => { powerNow = kind; }, waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
 input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn);
@@ -88,7 +86,10 @@ if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-
 document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
 const view = await createView(canvas, state, { low });
 const firstTime = state.played < 1 && !localStorage.getItem('beyound-u-seen-help');
-if (state.story.step === 'crash') { cinematic = true; view.crash().then(() => { cinematic = false; }); setTimeout(() => sound.handle({ type: 'crash' }, state), 200); }
+// a new game opens on the story of Earth, then the crash; the world waits while the cards are read
+let intro = state.story.step === 'crash' && state.played < 0.5;
+const startCrash = () => { cinematic = true; view.crash().then(() => { cinematic = false; }); setTimeout(() => sound.handle({ type: 'crash' }, state), 200); };
+if (intro) hud.playIntro(() => { intro = false; startCrash(); }); else if (state.story.step === 'crash') startCrash();
 if (state.justLanded) {
   delete state.justLanded;
   cinematic = true;
@@ -107,6 +108,7 @@ function react(ev) {
   hitstop = Math.max(hitstop, stop);
 }
 function frame(dt) {
+  if (intro) { input.read(); view.render(); return; }
   const inp = input.read();
   document.body.classList.toggle('cine', cinematic);
   if (cinematic) { inp.x = inp.y = 0; inp.harvest = inp.fire = false; inp.use = []; inp.pressed = []; }

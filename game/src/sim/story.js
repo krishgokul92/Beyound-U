@@ -19,18 +19,18 @@ export const lateStory = () => ({ ...newStory(), step: 'prepare', night1: 'done'
 
 // Logs found in wrecks, outposts and ruins. They tell what happened here, one piece at a time.
 export const LORE = [
-  ['Halcyon, day 1', 'Colony ship Halcyon in orbit. Four worlds, one star. Captain Ilse Varn: "We start on the warm one."'],
+  ['Halcyon, day 1', 'Four worlds round one small star. Captain Ilse Varn: "We start on the warm one. Earth is behind us now."'],
   ['Halcyon, day 9', 'The surveyors found pillars on every world. Older than anything we know. Someone was here first.'],
-  ['Halcyon, day 23', 'A shard of crystal at the heart of each altar. They hum. When we hold two together, they sing.'],
+  ['Halcyon, day 23', 'A crystal shard at the heart of each altar. Engineer Osei says each one holds a power: heat, water, life, energy.'],
   ['Halcyon, day 31', 'The creatures guarding the altars are not animals. They are wardens. They grow wherever a shard lies.'],
-  ['Halcyon, day 40', 'Varn wants all four shards. "Together they are a beacon. We could call the whole fleet here."'],
-  ['Halcyon, day 41', 'Engineer Osei refused. "Or we could call whatever made them." The crew is split.'],
+  ['Halcyon, day 40', 'Osei ran the numbers twice: with all four shards together, a dead world could be made to live. Varn said one word: Earth.'],
+  ['Halcyon, day 41', 'Not everyone believed it. The Covenant, the Concord and the Union took their shuttles to the other worlds, to take the shards for themselves.'],
   ['Halcyon, day 52', 'We took the shard from the warm world. Its warden is dead. The ground shook for three days.'],
-  ['Halcyon, day 58', 'Something answered the beacon test. Not the fleet. A pulse from beyond the edge of the system.'],
-  ['Halcyon, day 60', 'Varn ordered the shards spread across the four worlds again, each back with its warden. Too late.'],
-  ['Halcyon, day 61', 'The ship is breaking up. Lifepods away. If you are reading this, the signal is still calling.'],
-  ['Pillar carving', 'Six marks around a circle. Four circles joined by lines. A seventh mark, far outside, drawn as an eye.'],
-  ['Pillar carving', 'A warden curled around a shard, and small figures kneeling. Then the same figures, running.'],
+  ['Halcyon, day 58', 'The others are hunting wardens too. Whoever holds the shards holds the worlds, and the way home.'],
+  ['Halcyon, day 60', 'Varn ordered the shard hidden back in its altar until we could hold all four. We will not get the chance.'],
+  ['Halcyon, day 61', 'The ship is breaking up. Lifepods away. If you are reading this: Earth can still be saved. Take the shards.'],
+  ['Pillar carving', 'Six marks round a circle. Four circles joined by lines, and between them a fifth, drawn as a world on fire.'],
+  ['Pillar carving', 'A warden curled round a shard, and small figures kneeling. Then the same figures carrying four shards to a burning world, and the world turning green.'],
 ];
 
 // ---------------------------------------------------------------- gear
@@ -168,7 +168,7 @@ export function interactTarget(s) {
     if (d < REACH) {
       if (st === 'leak') offer({ key: 'patch', label: 'Patch your suit with the pod\'s repair kit', time: 2.5, x: POD.x, z: POD.z, run: () => advance(s, 'beacon') }, d);
       else if (st === 'beacon' && held(s, 'ore') >= 2 && held(s, 'gem') >= 1) offer({ key: 'radio', label: 'Repair the pod\'s radio (2 ore, 1 gem)', time: 3, x: POD.x, z: POD.z, run: () => { spend(s, { ore: 2, gem: 1 }); advance(s, 'prepare'); } }, d);
-      else if (st === 'assemble') offer({ key: 'assemble', label: 'Join the four shards into the beacon', time: 3, x: POD.x, z: POD.z, run: () => { s.story.ending = 'choose'; s.events.push({ type: 'ending' }); } }, d);
+      else if (st === 'assemble') offer({ key: 'assemble', label: 'Join the four shards into the Earth Engine', time: 3, x: POD.x, z: POD.z, run: () => buildEngine(s) }, d);
       else if (s.story.night1 === 'active' && s.story.light < LIGHT.low) offer({ key: 'crank', label: 'Crank the floodlight', time: LIGHT.time, x: POD.x, z: POD.z, run: () => crank(s) }, d);
       else if (canRest(s)) offer({ key: 'rest', label: 'Rest in the pod until dawn', time: 1.2, x: POD.x, z: POD.z, run: () => startRest(s) }, d);
     }
@@ -388,12 +388,12 @@ function takeShard(s) {
   s.events.push({ type: 'shard', count: s.story.fragments.length });
 }
 
-/** The ending: choose what the beacon does. 'rescue' calls the fleet; 'stay' keeps the signal for yourself. */
-export function chooseEnding(s, choice) {
-  if (s.story.ending !== 'choose' || !['rescue', 'stay'].includes(choice)) return false;
-  s.story.ending = choice; s.story.step = 'done';
-  s.role = { name: choice === 'rescue' ? 'Beacon Keeper' : 'Founder', level: Math.max(5, s.role.level) };
-  s.events.push({ type: 'ended', choice });
+/** The four shards joined at your pod: the Earth Engine, the machine that can make a dead world breathe. The way to Earth opens from here. */
+export function buildEngine(s) {
+  if (s.story.step !== 'assemble') return false;
+  s.story.ending = 'engine'; s.story.step = 'done';
+  s.role = { name: 'Keeper of the Engine', level: Math.max(5, s.role.level) };
+  s.events.push({ type: 'ending', what: 'engine' });
   return true;
 }
 

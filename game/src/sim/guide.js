@@ -169,7 +169,7 @@ export function advise(s, opts = {}) {
     }
   }
   if (st.step === 'assemble') {
-    if (s.planet === 0) return { level: 'goal', id: 'assemble', title: 'All four shards: go home to your pod', text: 'Hold E at the pod to join the shards into the beacon.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
+    if (s.planet === 0) return { level: 'goal', id: 'assemble', title: 'All four shards: go home to your pod', text: 'Hold E at the pod to join the shards into the Earth Engine.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
     return { level: 'goal', id: 'assemble', title: 'All four shards: fly home', text: `Your pod is on ${s.planets[0].name}. Stand at your rocket and press T.`, target: null };
   }
 
@@ -190,7 +190,7 @@ export function advise(s, opts = {}) {
 /** Every control, for the help screen. */
 export const CONTROLS = [
   ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building'],
-  ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
+  ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['5 6 7 8', 'Powers of the worlds you hold: fire wave, frost lock, renewal, overcharge'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
   ['R', 'Get in or out of the rover'], ['V', 'Colony view · drag a box to pick guards, click to send them, right-drag to turn'], ['M', 'Map · click it to set a marker the guide leads you to'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
 ];
 export { isNight };

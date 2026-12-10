@@ -112,6 +112,7 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
+    <div class="intro"><div class="card"><h2></h2><p></p></div><em>Click or press any key to skip</em></div>
     <div class="powers"></div>
     <div class="resbar"></div><div class="buildbar"></div>
     <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
@@ -596,7 +597,10 @@ export function createHud(root, state, on) {
   function showStory(kind) {
     const s = state;
     storyEl.className = 'story open';
-    if (kind === 'choose') storyEl.innerHTML = `<h2>The beacon is whole</h2><p>Four shards, joined. It hums in your hands, louder than the pod's engines ever were. It can call the colony fleet the Halcyon was waiting for, or you can keep its voice silent and the worlds to yourself.</p>
+    if (kind === 'engine') storyEl.innerHTML = `<h2>The Earth Engine is whole</h2><p>Four shards, joined: heat, water, life and energy in one machine. Pointed at a dead world, it can make that world breathe. It was made for Earth, and the way home is long.</p>
+      <p class="stats">${Math.floor(s.time / DAY_LENGTH) + 1 === 1 ? '1 day' : (Math.floor(s.time / DAY_LENGTH) + 1) + ' days'} · ${s.deaths} deaths · ${s.stats.wardens || 0} wardens · ${(s.stats.retaken || 0)} worlds taken back · ${Math.round(explored(s) * 100)}% of this world explored</p>
+      <p>Hold all four worlds: the Engine needs every power. The road to Earth is the next part of the journey.</p><div class="acts"><button data-end="continue">Keep playing</button></div>`;
+    else if (kind === 'choose') storyEl.innerHTML = `<h2>The beacon is whole</h2><p>Four shards, joined. It hums in your hands, louder than the pod's engines ever were. It can call the colony fleet the Halcyon was waiting for, or you can keep its voice silent and the worlds to yourself.</p>
       <div class="acts"><button data-end="rescue">Call the fleet</button><button data-end="stay">Stay silent and rule</button></div>`;
     else storyEl.innerHTML = `<h2>${kind === 'rescue' ? 'The fleet is coming' : 'The worlds are yours'}</h2>
       <p>${kind === 'rescue' ? 'The signal goes out. Days later, lights move between the stars: ships, hundreds of them, turning toward you. Whatever else heard it, they are not alone now.' : 'You bury the beacon under your shelter. The wardens are gone, the colonies answer to you, and no one else will ever find these worlds.'}</p>
@@ -669,6 +673,27 @@ export function createHud(root, state, on) {
       el.querySelector('b').textContent = held[i] && cd[i] ? cd[i] : '';
     });
   }
+  // ---- the opening: the story of Earth in four cards, before the crash
+  const INTRO = [
+    ['Earth', 'For a hundred years the air thinned and the seas rose. Then nothing would grow.'],
+    ['The exodus', 'The last of us left in arks, each one for a different star.'],
+    ['The Halcyon', 'Ours found four worlds round one small sun, and on every world an altar older than us.'],
+    ['Something went wrong', 'The Halcyon broke apart in orbit. Your pod is going down.'],
+  ];
+  const introEl = q('.intro');
+  function playIntro(done) {
+    let i = -1, timer = 0, over = false;
+    const finish = () => { if (over) return; over = true; clearTimeout(timer); introEl.classList.remove('open'); removeEventListener('keydown', finish); introEl.removeEventListener('pointerdown', finish); done(); };
+    const next = () => {
+      if (++i >= INTRO.length) return finish();
+      introEl.querySelector('h2').textContent = INTRO[i][0]; introEl.querySelector('p').textContent = INTRO[i][1];
+      const card = introEl.querySelector('.card'); card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+      timer = setTimeout(next, 4200);
+    };
+    introEl.classList.add('open');
+    addEventListener('keydown', finish); introEl.addEventListener('pointerdown', finish);
+    next();
+  }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
   function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
@@ -711,8 +736,8 @@ export function createHud(root, state, on) {
     }
     else if (ev.type === 'story') {
       const S = { leak: ['Your suit is breached', 'Air is leaking fast. Get to the pod and patch it.', 'red'], beacon: ['Suit patched', 'Now get the pod\'s radio working: it needs 2 ore and a gem.', 'gold'],
-        prepare: ['Signal received', 'A pulse from an alien altar on this world, and three others beyond. Something guards it. Arm yourself: pickaxe, workbench, blaster.', 'lore'],
-        signal: ['You are armed', 'Follow the signal to the altar. Its warden wakes when you come close.', 'gold'], assemble: ['All four shards', 'Take them home to your pod and join them into the beacon.', 'gold'] }[ev.step];
+        prepare: ['Signal received', 'A pulse from an alien altar on this world, and three others beyond. The shards they hold are power: together, enough to make Earth live again. Something guards each one. Arm yourself: pickaxe, workbench, blaster.', 'lore'],
+        signal: ['You are armed', 'Follow the signal to the altar. Its warden wakes when you come close.', 'gold'], assemble: ['All four shards, all four powers', 'Take them home to your pod and join them into the Earth Engine.', 'gold'] }[ev.step];
       if (S) showBanner(`${S[0]}<small>${S[1]}</small>`, 8, S[2]);
     }
     else if (ev.type === 'firstnight') showBanner('Night is falling<small>Stalkers hunt in the dark, but they will not cross the floodlight on your pod. Stay by the pod and hold E to crank the light whenever it dims.</small>', 8, 'red');
@@ -722,7 +747,7 @@ export function createHud(root, state, on) {
     else if (ev.type === 'bossreset') toast(`${ev.name} returns to its altar and heals`, 'war');
     else if (ev.type === 'bossdown') showBanner(`${ev.name} falls<small>The shard is free. Take it from the altar.</small>`, 7, 'gold');
     else if (ev.type === 'shard') showBanner(`Signal shard ${ev.count} of 4<small>${ev.count < 4 ? 'The others lie on the other worlds of this system.' : 'All four. Take them home.'}</small>`, 7, 'gold');
-    else if (ev.type === 'ending') showStory('choose');
+    else if (ev.type === 'ending') showStory(ev.what === 'engine' ? 'engine' : 'choose');
     else if (ev.type === 'ended') showStory(ev.choice);
     else if (ev.type === 'claimed') { const P = POWERS[state.planets[ev.planet].kind]; showBanner(`${state.planets[ev.planet].name} is yours: the power of ${P.name}<small>${P.passive} Press ${P.key}: ${P.ability}. ${P.text} It is yours while you hold this world: protected for an hour of play, then rival factions may come for it.</small>`, 10, 'gold'); }
     else if (ev.type === 'factionclaim') showBanner(`${ev.name} took ${ev.world}<small>They beat its warden and hold its shard. You can take it from them: declare an assault from your rocket's star chart.</small>`, 8, 'red');
@@ -747,7 +772,7 @@ export function createHud(root, state, on) {
     else if (ev.type === 'dailygone') toast(ev.kind === 'stranded' ? `${ev.name}'s signal has gone quiet` : ev.kind === 'meteor' ? 'The meteorites have cooled and crumbled' : 'The wreck has burned out', 'war');
     else if (ev.type === 'rescued') showBanner(ev.joined ? `${ev.name} is safe<small>They join your colony on the spot.</small>` : `${ev.name} is safe<small>No room in your shelter, so they paid you back: ${ev.credits} credits, 2 medkits and 2 flares.</small>`, 6, 'gold');
     else if (ev.type === 'codex') toast(`Codex: ${ev.name} (${ev.count} / ${Object.keys(CODEX).length}) +${ev.credits} credits`, 'codex');
-    else if (ev.type === 'collection') showBanner(ev.kind === 'codex' ? `Codex complete<small>${PERKS.xeno.name}: ${PERKS.xeno.text} +${ev.credits} credits.</small>` : `Every Halcyon log found<small>Captain Varn's last message: "If you found all of this, you know what the beacon can do. Choose better than we did." Her cache: +${ev.credits} credits. ${PERKS.halcyon.text}</small>`, 10, ev.kind === 'codex' ? 'gold' : 'lore');
+    else if (ev.type === 'collection') showBanner(ev.kind === 'codex' ? `Codex complete<small>${PERKS.xeno.name}: ${PERKS.xeno.text} +${ev.credits} credits.</small>` : `Every Halcyon log found<small>Captain Varn's last message: "Four powers, one world. Bring them home, and make Earth breathe again." Her cache: +${ev.credits} credits. ${PERKS.halcyon.text}</small>`, 10, ev.kind === 'codex' ? 'gold' : 'lore');
     else if (ev.type === 'hungry') toast(`${ev.n} of your people went hungry: store food in your shelter`, 'food');
     else if (ev.type === 'planetaway') {
       const parts = [`${ev.days} days passed`];
@@ -1001,5 +1026,5 @@ export function createHud(root, state, on) {
       requestAnimationFrame(() => { el.classList.add('on'); const ship = el.querySelector('.ship'); setTimeout(() => { ship.style.marginLeft = x1 + 'px'; ship.style.marginTop = y1 + 'px'; }, 300); });
       return new Promise((resolve) => setTimeout(resolve, 3400));
     }, toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
-    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
+    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, playIntro, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }
