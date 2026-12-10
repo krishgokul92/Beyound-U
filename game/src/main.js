@@ -1,7 +1,7 @@
 import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare } from './sim/sim.js';
 import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
 import { chooseEnding } from './sim/story.js';
-import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder } from './sim/society.js';
+import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder, guardsOf, LAND } from './sim/society.js';
 import { createView } from './render/view.js';
 import { createHud } from './ui/hud.js';
 import { createInput } from './ui/input.js';
@@ -39,11 +39,33 @@ async function fly(id) {
 }
 let lastDanger = '', pickingSpot = null, cinematic = false;     // cinematic: a launch or landing is playing; the player waits               // pickingSpot: waiting for a click on the ground, then calls back with it
 let colony = false;                             // looking down on the colony instead of over the astronaut's shoulder
+let selected = [];                               // guards picked in the colony view (drag a box, or click one)
 function toggleColony() {
   colony = !colony && state.player.dead <= 0 && !state.player.driving;
+  input.setBoxMode(colony); selected = [];
   const home = state.buildings.find((b) => b.type === 'shelter' && ready(state, b)) || state.player;
   view.setColony(colony, home.x, home.z);
   placing = null;
+}
+/** A click on the ground in the colony view: with guards picked, send them there (an enemy colony: attack it; your shelter: guard home; open ground: hold it); otherwise pick the guard clicked on. */
+function commandSelected(at) {
+  if (!at) return;
+  const guards = guardsOf(state);
+  selected = selected.filter((id) => guards.some((g) => g.id === id));
+  if (!selected.length) {
+    const g = guards.filter((k) => Math.hypot(k.x - at.x, k.z - at.z) < 2.5).sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
+    if (g) { selected = [g.id]; hud.toast(`${g.name} selected`, 'shield'); }
+    return;
+  }
+  const enemy = state.colonies.find((c) => c.status === 'enemy' && !c.raider && Math.hypot(c.x - at.x, c.z - at.z) < LAND);
+  const home = state.buildings.find((b) => b.type === 'shelter' && ready(state, b) && Math.hypot(b.x - at.x, b.z - at.z) < 6);
+  selected.forEach((id, i) => {
+    if (enemy) setGuardOrder(state, id, 'attack', enemy.id);
+    else if (home) setGuardOrder(state, id, 'guard');
+    else { const a = i * 2.4, r = i ? 1.6 + i * 0.35 : 0; setGuardOrder(state, id, 'hold', { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r }); }
+  });
+  view.fx.pulse(at.x, view.groundAt(at.x, at.z) + 0.2, at.z, 4, enemy ? '#FF5A6A' : '#3BF3FA');
+  hud.toast(enemy ? `Sent to attack ${enemy.name}` : home ? 'Guarding home' : `${selected.length > 1 ? 'They hold' : 'Holding'} that spot`, enemy ? 'war' : 'shield');
 }
 let placing = null;                             // the kind of building the player is choosing a spot for
 function startCraft(id) {
@@ -57,7 +79,7 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   ending: (choice) => chooseEnding(state, choice),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
-  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
+  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
 input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn);
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
 
@@ -98,9 +120,16 @@ function frame(dt) {
     else if (code === 'KeyR') toggleDrive(state);
     else if (code === 'KeyV') toggleColony();
     else if (code === 'Click' && colony && pickingSpot) { const at = view.pick(inp.pointer.x, inp.pointer.y); if (at) { pickingSpot(at); pickingSpot = null; } }
+    else if (code === 'Box' && colony && !placing) {                      // a box dragged over the ground picks the guards inside it
+      const b = inp.boxDone;
+      selected = guardsOf(state).filter((g) => { const at = view.project(g.x, view.groundAt(g.x, g.z) + 1, g.z); return at.visible && at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1; }).map((g) => g.id);
+      hud.toast(selected.length ? `${selected.length} guard${selected.length > 1 ? 's' : ''} selected` : 'No guards in the box', 'shield');
+    }
+    else if (code === 'Click' && colony && !placing) commandSelected(view.pick(inp.pointer.x, inp.pointer.y));
     else if (code === 'Click' && colony) confirm = true;
     else if (code === 'KeyT') hud.toggleTalk();
-    else if (code === 'Escape') { if (!placing && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
+    else if (code === 'Escape' && colony && selected.length && !placing) selected = [];
+    else if (code === 'Escape') { if (!placing && !hud.closeMap() && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
     else if ((code === 'KeyE' || code === 'Space' || code === 'Enter') && !colony) confirm = true;
   }
   if (placing && (state.player.dead > 0 || !craftCheck(state, placing).ok)) placing = null;
@@ -131,6 +160,8 @@ function frame(dt) {
   const target = state.player.dead > 0 || place || colony ? null : nearestNode(state);
   view.update(state, dt, target);
   hud.update(state, target, view, dt, place, colony);
+  hud.selection(colony ? selected : [], colony ? inp.box : null);
+  view.setSelected(colony ? selected : []);
   const advice = hud.advice;                       // the guide: a beacon in the world, and a warning sound when danger starts
   view.setGuide(advice && advice.target ? advice.target : null);
   const danger = advice && advice.level === 'danger' ? advice.id : '';

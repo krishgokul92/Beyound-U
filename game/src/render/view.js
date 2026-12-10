@@ -459,6 +459,19 @@ export async function createView(canvas, state, opts = {}) {
     lightRing.scale.setScalar(lv > 0.3 ? 1 : 0.75);
   }
 
+  // ---- the guards picked in the colony view stand on a ring
+  const selRings = [], selMat = new THREE.MeshBasicMaterial({ color: C('#3bf3fa'), transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false });
+  let selectedIds = [];
+  function setSelected(ids) { selectedIds = ids; }
+  function syncSelection(s) {
+    selectedIds.forEach((id, i) => {
+      const c = s.colonists.find((k) => k.id === id);
+      const ring = selRings[i] || (selRings[i] = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), selMat); m.rotation.x = -Math.PI / 2; scene.add(m); return m; })());
+      ring.visible = !!c; if (c) ring.position.set(c.x, heightAt(seed, c.x, c.z) + 0.12, c.z);
+    });
+    for (let i = selectedIds.length; i < selRings.length; i++) selRings[i].visible = false;
+  }
+
   // ---- the warden of this planet
   const bossDefV = BOSSES[kindOf(seed)], bossActor = actor(bossGltf, cloneSkinned(bossGltf.scene));
   const bossScale = missing.includes(cap(bossDefV.kind)) ? 3.2 : 1;
@@ -807,6 +820,7 @@ export async function createView(canvas, state, opts = {}) {
     settler.root.visible = !!s.settler;
     if (s.settler) person(settler, s.settler, dt, p.x, p.z);
     syncExtras(s, dt, p);
+    syncSelection(s);
     person(trader, s.trader, dt, p.x, p.z);
     const b = s.trader.beast;
     beast.root.visible = trader.root.visible;
@@ -866,5 +880,5 @@ export async function createView(canvas, state, opts = {}) {
   renderer.info.autoReset = false;
   let stats = { calls: 0, triangles: 0 };
   const render = () => { renderer.info.reset(); composer ? composer.render() : renderer.render(scene, camera); stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
-  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, crash, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
+  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, crash, setSelected, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
 }

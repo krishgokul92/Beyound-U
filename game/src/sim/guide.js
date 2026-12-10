@@ -107,6 +107,9 @@ export function advise(s, opts = {}) {
   // ---- asked to go home (B)
   if (opts.home) return { level: 'home', id: 'home', title: 'Back to base', text: 'Follow the arrow and the light. Press B again to stop.', target: homeTarget(s) };
 
+  // ---- a marker you set yourself on the map comes before the standing goals
+  const w = s.waypoint;
+  if (w && w.planet === s.planet && st.night1 !== 'active') return { level: 'goal', id: 'waypoint', title: 'Your marker', text: 'You set this on the map (M). Walk there, or click it on the map to take it away.', target: { x: w.x, z: w.z, label: 'Marker' } };
   // ---- the opening and the Silent Signal
   const work = interactTarget(s);
   if (work) return { level: 'tip', id: 'work-' + work.key, title: work.label, text: 'Hold E.', target: null };

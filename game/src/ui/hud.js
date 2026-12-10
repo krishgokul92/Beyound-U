@@ -3,12 +3,15 @@ import { BUILD_TIME, BUILDINGS, ready, buildLeft, ITEMS, TOOLS, RECIPES, BLASTER
 import { heightAt, REGION_HALF, kindOf, KINDS, envOf, nodeDef, lavaAt, LAVA_LEVEL } from '../sim/world.js';
 import { PALETTES } from '../render/palette.js';
 import { advise, homeTarget, CONTROLS } from '../sim/guide.js';
+import { BOSSES } from '../sim/story.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
 import { CODEX, PERKS, DAILY, todays } from '../sim/events.js';
 import { SPRINT } from '../sim/sim.js';
 import { POD } from '../sim/world.js';
 import { travelCost, travelProblem, planetNow } from '../sim/sim.js';
+import { LAND } from '../sim/society.js';
+import { TERRITORY } from '../sim/sim.js';
 import { talkTarget, priceFor, PRICES, ALLY_AT, GIFT, FEUD, PACT, forSale, tradable, roomForSettler, shielded, protectedFromRaids, defenceStrength, PROTECTION, RAID_STRENGTH, SHIELD_COST, SHIELD_TIME, GUARD, guardsOf, guardRoom, canAfford } from '../sim/society.js';
 import { fbm } from '../sim/noise.js';
 
@@ -103,7 +106,9 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
+    <div class="selbox"></div><div class="selchip"></div>
     <div class="rotate"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h7a2 2 0 0 1 2 2v6h-2V4H7v16h4v2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm6 12h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zm0 2v4h7v-4zM17 4a5 5 0 0 1 5 5h-2l3 3 3-3h-2a7 7 0 0 0-7-7z"/></svg><b>Turn your phone sideways</b><span>Beyound-U is played in landscape.</span></div>
+    <div class="regionmap"><header><img src="./icons/map.png" alt=""><span class="title"></span><button class="x">×</button></header><div class="rmbody"><div class="rmwrap"><canvas width="720" height="720"></canvas><div class="scale"><i></i><span></span></div><div class="rmhint">Click to set a marker · wheel to zoom · drag to move</div></div><div class="side"><div class="filters"></div><div class="stats"></div><button class="centre">Centre on me</button></div></div></div>
     <div class="touch mini" id="t-fire"><img src="./icons/blaster.png" alt=""><span>Fire</span></div>`;
   const q = (s) => root.querySelector(s);
   const vitals = Object.fromEntries([...root.querySelectorAll('.gauge')].map((el) => [el.dataset.k, el]));
@@ -112,17 +117,95 @@ export function createHud(root, state, on) {
   for (const [k, el] of Object.entries(slots)) el.addEventListener('pointerdown', () => { if (['air', 'food', 'water', 'heal', 'flare'].includes(k)) onUse(k); });
   const reticle = { style: {} }, card = q('.tcard'), toasts = q('.toasts'), banner = q('.banner'), clock = q('#clock');
   const roleEl = q('.rolename'), objEl = q('.olist'), vignette = q('.vignette');
-  const map = q('#minimap'), ctx = map.getContext('2d'), terrain = terrainTexture(state.seed);
+  const map = q('#minimap'), mctx = map.getContext('2d'), terrain = terrainTexture(state.seed);
+  let ctx = mctx;                                              // the map shapes draw on whichever map is being drawn
   const craftEl = q('.craft'), listEl = q('.craft .list'), hpEl = q('.hpbars');
-  let craftOpen = false, craftKey = '', bigMap = false;
+  let craftOpen = false, craftKey = '';
   const setCraft = (open) => { craftOpen = open; craftEl.classList.toggle('open', open); craftKey = ''; if (open && talkOpen) setTalk(false); };
   q('#craftbtn').addEventListener('pointerdown', () => setCraft(!craftOpen));
   q('#t-craft').addEventListener('pointerdown', () => setCraft(!craftOpen));
   q('.craft .x').addEventListener('pointerdown', () => setCraft(false));
-  const toggleMap = () => { bigMap = !bigMap; map.classList.toggle('big', bigMap); };
+  // ---- the region map (M): the whole land north-up, what you have found, whose land is whose, and a marker of your own
+  const rmEl = q('.regionmap'), rmCanvas = q('.regionmap canvas'), rctx = rmCanvas.getContext('2d'), rmFilters = q('.regionmap .filters'), rmStats = q('.regionmap .stats');
+  const FILTERS = [['nodes', 'Plants and minerals', '#3fe08a'], ['places', 'Places to search', '#ffb53a'], ['animals', 'Herds', '#ffb53a'], ['hunters', 'Hunters seen', '#ff5a6a'], ['people', 'People', '#b892ff'],
+    ['checkpoints', 'Checkpoints', '#3bf3fa'], ['territory', 'Territories', '#3bf3fa'], ['fog', 'Fog of war', '#8b93a7']];
+  const show = Object.fromEntries(FILTERS.map(([k]) => [k, true]));
+  const rm = { open: false, cx: 0, cz: 0, zoom: 1, drag: null, moved: false };
+  rmFilters.innerHTML = '<h5>Show</h5>' + FILTERS.map(([k, label, color]) => `<button class="fl on" data-f="${k}"><i style="background:${color}"></i><span>${label}</span><u></u></button>`).join('');
+  rmFilters.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; show[b.dataset.f] = !show[b.dataset.f]; b.classList.toggle('on', show[b.dataset.f]); });
+  const setMap = (open) => { rm.open = open; rmEl.classList.toggle('open', open); if (open) { rm.cx = state.player.x; rm.cz = state.player.z; rm.zoom = 1.6; } };
+  const toggleMap = () => setMap(!rm.open);
+  q('.regionmap .x').addEventListener('pointerdown', () => setMap(false));
+  q('.regionmap .centre').addEventListener('pointerdown', () => { rm.cx = state.player.x; rm.cz = state.player.z; });
+  const rmScale = () => rmCanvas.width / (REGION_HALF * 2) * rm.zoom;                 // canvas pixels per metre
+  const rmToWorld = (e) => { const r = rmCanvas.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * rmCanvas.width, py = (e.clientY - r.top) / r.height * rmCanvas.height, k = rmScale(); return { x: rm.cx + (px - rmCanvas.width / 2) / k, z: rm.cz + (py - rmCanvas.height / 2) / k }; };
+  rmCanvas.addEventListener('pointerdown', (e) => { rm.drag = { x: e.clientX, y: e.clientY, cx: rm.cx, cz: rm.cz }; rm.moved = false; try { rmCanvas.setPointerCapture(e.pointerId); } catch { /* fine without */ } });
+  rmCanvas.addEventListener('pointermove', (e) => {
+    if (!rm.drag) return;
+    const r = rmCanvas.getBoundingClientRect(), k = rmScale() * r.width / rmCanvas.width, dx = e.clientX - rm.drag.x, dy = e.clientY - rm.drag.y;
+    if (Math.hypot(dx, dy) > 5) rm.moved = true;
+    if (rm.moved) { rm.cx = rm.drag.cx - dx / k; rm.cz = rm.drag.cz - dy / k; }
+  });
+  rmCanvas.addEventListener('pointerup', (e) => {
+    if (rm.drag && !rm.moved) {                                             // a click: set your marker there, or take it away
+      const at = rmToWorld(e), w = state.waypoint;
+      if (w && w.planet === state.planet && Math.hypot(w.x - at.x, w.z - at.z) < 10 / rm.zoom + 4) on.waypoint?.(null);
+      else if (Math.hypot(at.x, at.z) < REGION_HALF) on.waypoint?.(at.x, at.z);
+    }
+    rm.drag = null;
+  });
+  rmCanvas.addEventListener('wheel', (e) => { e.preventDefault(); rm.zoom = Math.min(5, Math.max(1, rm.zoom * (e.deltaY > 0 ? 0.85 : 1.18))); }, { passive: false });
+  function drawRegion(s) {
+    const W = rmCanvas.width, k = rmScale(), p = s.player, sx = (x) => W / 2 + (x - rm.cx) * k, sy = (z) => W / 2 + (z - rm.cz) * k;
+    const c = rctx;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W); c.fillStyle = '#0c0e16'; c.fillRect(0, 0, W, W);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(terrain, sx(-REGION_HALF), sy(-REGION_HALF), REGION_HALF * 2 * k, REGION_HALF * 2 * k);
+    const seen = (x, z) => !show.fog || isExplored(s, x, z);
+    if (show.territory) {                                                  // whose land is whose, in their colours
+      const land = (x, z, r, color, name, mine) => {
+        if (!seen(x, z)) return;
+        c.beginPath(); c.arc(sx(x), sy(z), r * k, 0, 6.3); c.fillStyle = color + '33'; c.fill(); c.setLineDash(mine ? [] : [8, 6]); c.lineWidth = 3; c.strokeStyle = color; c.stroke(); c.setLineDash([]);
+        if (name) { c.font = `bold ${Math.round(13 + rm.zoom * 2)}px system-ui, sans-serif`; c.textAlign = 'center'; c.fillStyle = 'rgba(12,14,22,.75)'; const tw = c.measureText(name).width; c.fillRect(sx(x) - tw / 2 - 5, sy(z) - r * k - 24, tw + 10, 20); c.fillStyle = color; c.fillText(name, sx(x), sy(z) - r * k - 9); }
+      };
+      for (const b of s.buildings) if (b.type === 'shelter') land(b.x, b.z, TERRITORY, '#3bf3fa', 'Your colony', true);
+      for (const col of s.colonies) if (!col.raider && !col.player) land(col.x, col.z, LAND, col.status === 'enemy' ? '#ff5a6a' : col.status === 'vassal' ? '#3bf3fa' : col.color, col.name + (col.status === 'vassal' ? ' (yours)' : col.status === 'ally' ? ' (ally)' : col.status === 'enemy' ? ' (enemy)' : ''), col.status === 'vassal');
+    }
+    if (show.fog) { c.imageSmoothingEnabled = true; updateFog(s); c.filter = `blur(${Math.round(4 * rm.zoom)}px)`; c.drawImage(fog, sx(-REGION_HALF), sy(-REGION_HALF), REGION_HALF * 2 * k, REGION_HALF * 2 * k); c.filter = 'none'; }   // soft edges, like cloud
+    ctx = c;
+    const sz = Math.min(1.6, 0.8 + rm.zoom * 0.25);
+    const mark = (x, z, color, shape, scale = sz) => { if (!seen(x, z)) return; const X = sx(x), Y = sy(z); if (X < -20 || Y < -20 || X > W + 20 || Y > W + 20) return; c.save(); c.translate(X, Y); c.scale(scale, scale); c.fillStyle = 'rgba(12,14,22,.6)'; c.translate(1, 1.5); SHAPES[shape](); c.translate(-1, -1.5); c.fillStyle = color; SHAPES[shape](); c.restore(); };
+    const label = (x, z, text, color) => { if (!seen(x, z)) return; c.font = 'bold 14px system-ui, sans-serif'; c.textAlign = 'center'; const X = sx(x), Y = sy(z) + 22, tw = c.measureText(text).width; c.fillStyle = 'rgba(12,14,22,.8)'; c.fillRect(X - tw / 2 - 4, Y - 13, tw + 8, 18); c.fillStyle = color; c.fillText(text, X, Y); };
+    if (show.nodes && rm.zoom > 1.3) for (const n of s.nodes) if (nodeReady(s, n)) { const cls = ITEMS[n.type].cls; mark(n.x, n.z, CLS_COLOR[cls], CLS_SHAPE[cls], sz * 0.8); }
+    if (show.places) for (const site of sites(s.seed)) if (site.type !== 'altar' && s.known.includes(site.id)) mark(site.x, site.z, siteOpen(s, site) ? SITE_COLOR[site.type] : 'rgba(160,160,170,.8)', SITE_SHAPE[site.type]);
+    if (show.animals) for (const cr of s.creatures) mark(cr.x, cr.z, '#ffb53a', 'creature');
+    if (show.hunters) for (const h of s.predators) if (h.state !== 'dead' && h.state !== 'gone' && h.state !== 'buried' && Math.hypot(h.x - p.x, h.z - p.z) < 60) mark(h.x, h.z, '#ff5a6a', 'threat');
+    if (show.people) { for (const cl of s.colonists) if (cl.state !== 'down' && cl.state !== 'away') mark(cl.x, cl.z, s.colonies[cl.colony].status === 'enemy' ? '#ff5a6a' : s.colonies[cl.colony].color, 'person'); mark(s.trader.x, s.trader.z, '#ffb53a', 'person'); }
+    if (show.checkpoints) for (const cp of s.checkpoints) mark(cp.x, cp.z, '#3bf3fa', 'flag');
+    for (const b of s.buildings) mark(b.x, b.z, '#3bf3fa', b.type === 'shelter' ? 'home' : b.type === 'rocket' ? 'pod' : 'bench', sz * 1.2);
+    if (s.planet === 0) { mark(POD.x, POD.z, '#ffb53a', 'pod', sz * 1.3); label(POD.x, POD.z, 'Landing pod', '#ffb53a'); }
+    const altar = sites(s.seed).find((a) => a.type === 'altar');
+    if (altar && (s.known.includes(altar.id) || ['signal', 'prepare', 'assemble'].includes(s.story.step))) { const was = show.fog; show.fog = false; mark(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? '#7fe7ff' : '#3bf3fa', 'altar', sz * 1.4); label(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? 'Altar (warden down)' : 'Signal altar', '#3bf3fa'); show.fog = was; }
+    for (const pk of s.packs) { mark(pk.x, pk.z, '#ffffff', 'pack', sz * 1.3); label(pk.x, pk.z, 'Backpack', '#ffffff'); }
+    const today = todays(s);
+    if (today) { const was = show.fog; show.fog = false; mark(today.x, today.z, today.kind === 'stranded' ? '#ff5a6a' : '#ffb53a', today.kind === 'meteor' ? 'crystal' : today.kind === 'wreck' ? 'wreck' : 'person', sz * 1.4); label(today.x, today.z, today.kind === 'stranded' ? today.name : DAILY[today.kind].name, '#ffb53a'); show.fog = was; }
+    const w = s.waypoint;
+    if (w && w.planet === s.planet) { c.save(); c.translate(sx(w.x), sy(w.z)); c.strokeStyle = '#ffb53a'; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, 11 + 3 * Math.sin(performance.now() / 200), 0, 6.3); c.stroke(); c.scale(1.4, 1.4); c.fillStyle = '#ffb53a'; SHAPES.flag(); c.restore(); label(w.x, w.z, `Your marker · ${Math.round(Math.hypot(w.x - p.x, w.z - p.z))} m`, '#ffb53a'); }
+    c.save(); c.translate(sx(p.x), sy(p.z)); c.rotate(-p.yaw + Math.PI); c.fillStyle = '#fff'; c.strokeStyle = 'rgba(12,14,22,.9)'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 11); c.lineTo(0, 6); c.lineTo(-10, 11); c.closePath(); c.fill(); c.stroke(); c.restore();
+    ctx = mctx;
+    // a distance scale: a round number of metres about 120 pixels long on screen
+    const r = rmCanvas.getBoundingClientRect(), perPx = 1 / (k * r.width / W), nice = [10, 25, 50, 100, 200, 400].find((m) => m / perPx > 70) || 400;
+    q('.regionmap .scale i').style.width = (nice / perPx).toFixed(0) + 'px'; q('.regionmap .scale span').textContent = `${nice} m`;
+    q('.regionmap .title').textContent = `${planetNow(s).name} · ${KINDS[planetNow(s).kind].label}`;
+    const sh = s.story.fragments.length;
+    rmStats.innerHTML = `<div><b>${Math.round(explored(s) * 100)}%</b> explored</div><div><b>${sh} / 4</b> signal shards</div><div><b>${s.codex.length} / ${Object.keys(CODEX).length}</b> codex</div><div><b>${s.known.length}</b> places found</div>`;
+  }
   q('#t-map').addEventListener('pointerdown', toggleMap);
   q('#t-use').addEventListener('pointerdown', () => { const k = neediest(state); if (k) onUse(k); });
-  listEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-id]'); if (b && !b.disabled) { on.craft(b.dataset.id); if (b.dataset.kind === 'build') setCraft(false); } });
+  listEl.addEventListener('pointerdown', (e) => {
+    const tile = e.target.closest('[data-sel]'); if (tile) { craftSel = tile.dataset.sel; craftKey = ''; return; }          // pick a recipe to look at
+    const b = e.target.closest('button[data-id]'); if (b && !b.disabled) { on.craft(b.dataset.id); if (b.dataset.kind === 'build') setCraft(false); }
+  });
   banner.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-cp]'); if (b) on.checkpoint(Number(b.dataset.cp)); });
   /** The item that would help most right now (the phone's Use button). */
   function neediest(s) {
@@ -137,16 +220,47 @@ export function createHud(root, state, on) {
   q('.talk .x').addEventListener('pointerdown', () => setTalk(false));
   q('#t-talk').addEventListener('pointerdown', () => setTalk(!talkOpen));
   talkBody.addEventListener('pointerdown', (e) => {
+    const planet = e.target.closest('[data-planet]'); if (planet) { starSel = Number(planet.dataset.planet); talkKey = ''; return; }   // pick a destination on the star chart
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.trade) on.trade(b.dataset.trade, Number(b.dataset.n)); else if (b.dataset.act) on.politics(b.dataset.act, Number(b.dataset.id));
     talkKey = '';
   });
   const STATUS = { neutral: ['Neutral', '#f1e9dc'], ally: ['Ally', '#3fe08a'], enemy: ['Enemy', '#ff5a6a'], vassal: ['Vassal: answers to you', '#3bf3fa'] };
+  // ---- the star chart at your rocket: the system's worlds on their orbits, a route to the one you pick, and what the trip needs
+  let starSel = null;
+  function starChart(s) {
+    const p = s.player, cur = s.planets[s.planet], others = s.planets.filter((pl) => pl.id !== s.planet);
+    if (starSel === null || starSel === s.planet || !s.planets[starSel]) starSel = (others.find((pl) => !s.story.fragments.includes(pl.kind)) || others[0]).id;
+    const sel = s.planets[starSel], CX = 210, CY = 108;
+    const orbitR = (pl) => 44 + pl.orbit * 27, pos = (pl) => { const r = orbitR(pl), a = pl.id * 2.3 + 0.9; return [CX + Math.cos(a) * r * 1.5, CY + Math.sin(a) * r * 0.68]; };
+    const ball = (pl, R) => {                                   // a low-poly world: eight sides, a lit facet and a shadowed one, in that world's own ground colours
+      const P = PALETTES[pl.kind], pt = (i, r = R) => { const a = i * Math.PI / 4 + 0.3; return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`; };
+      return `<polygon points="${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => pt(i)).join(' ')}" fill="${P.ground}"/><polygon points="${pt(4)} ${pt(5)} ${pt(6)} 0,0" fill="${P.groundLt}"/><polygon points="${pt(0)} ${pt(1)} ${pt(2)} 0,0" fill="${P.mtnDk}" opacity=".85"/><polygon points="${pt(6)} ${pt(7)} ${pt(0)} 0,0" fill="${P.groundDk}" opacity=".7"/>`;
+    };
+    const [x0, y0] = pos(cur), [x1, y1] = pos(sel), mx = (x0 + x1) / 2 + (y1 - y0) * 0.25, my = (y0 + y1) / 2 - (x1 - x0) * 0.25;
+    let svg = `<svg class="chart" viewBox="0 0 420 216">`;
+    for (const r of [...new Set(s.planets.map(orbitR))]) svg += `<ellipse cx="${CX}" cy="${CY}" rx="${r * 1.5}" ry="${r * 0.68}" fill="none" stroke="rgba(241,233,220,.14)" stroke-dasharray="2 5"/>`;
+    svg += `<circle cx="${CX}" cy="${CY}" r="16" fill="#ffb53a" opacity=".25"/><polygon points="${[...Array(10)].map((_, i) => { const a = i * Math.PI / 5, r = i % 2 ? 5 : 11; return `${(CX + Math.sin(a) * r).toFixed(1)},${(CY - Math.cos(a) * r).toFixed(1)}`; }).join(' ')}" fill="#ffd166"/>`;
+    svg += `<path class="route" d="M${x0},${y0} Q${mx},${my} ${x1},${y1}" fill="none" stroke="#ffb53a" stroke-width="2.5" stroke-dasharray="4 6"/>`;
+    for (const pl of s.planets) {
+      const [x, y] = pos(pl), R = pl.id === s.planet ? 15 : 13, shard = s.story.fragments.includes(pl.kind), here = pl.id === s.planet, picked = pl.id === starSel;
+      svg += `<g data-planet="${pl.id}" class="pl${picked ? ' picked' : ''}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">${picked || here ? `<circle r="${R + 6}" fill="none" stroke="${here ? '#3bf3fa' : '#ffb53a'}" stroke-width="2"${here ? ' class="pulse"' : ''}/>` : ''}${ball(pl, R)}
+        ${shard ? `<polygon points="${R - 2},${-R - 6} ${R + 3},${-R - 1} ${R - 2},${-R + 4} ${R - 7},${-R - 1}" fill="#3bf3fa"/>` : ''}<text y="${R + 16}" text-anchor="middle">${pl.name}</text>${here ? `<text class="here" y="${-R - 10}" text-anchor="middle">You are here</text>` : ''}</g>`;
+    }
+    svg += '</svg>';
+    const cost = travelCost(s, sel.id), why = travelProblem(s, sel.id), seen = (s.stats.seen || [0]).includes(sel.id), boss = BOSSES[sel.kind], shard = s.story.fragments.includes(sel.kind);
+    const row = (icon, label, have, need) => `<div class="need ${have >= need ? 'have' : 'short'}"><img src="./icons/${icon}.png" alt=""><span>${label}</span><b>${have} / ${need}</b></div>`;
+    return `${svg}<div class="route-card"><h4>${cur.name} <span>→</span> ${sel.name}</h4><small>${KINDS[sel.kind].label}${seen ? ' · visited' : ''}. ${KINDS[sel.kind].text}</small>
+      ${row('fuel', 'Fuel cells', p.inventory.fuel, cost.fuel)}${row('food', 'Food', held(s, 'food'), cost.food)}<div class="need"><img src="./icons/rocket.png" alt=""><span>Journey</span><b>${cost.days} day${cost.days > 1 ? 's' : ''}</b></div>
+      <div class="need ${shard ? 'have' : ''}"><img src="./icons/war.png" alt=""><span>${boss.name}</span><b>${shard ? 'shard taken' : 'shard waiting'}</b></div>
+      <button class="go" data-act="travel" data-id="${sel.id}" ${why ? 'disabled' : ''}>${why ? why : `Travel to ${sel.name}`}</button></div>`;
+  }
   function drawTalk(s) {
     const t = talkTarget(s), p = s.player;
     if (!t) return setTalk(false);
+    q('.talk').classList.toggle('wide', t.kind === 'rocket');
     const col = t.kind === 'colony' ? s.colonies[t.id] : null;
-    const key = t.kind + (t.id ?? '') + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
+    const key = t.kind + (t.id ?? '') + starSel + s.story.fragments.length + roomForSettler(s) + p.inventory.fuel + ',' + p.inventory.food + s.credits + (col ? col.standing + col.status + col.level + s.relations[col.id].join() : '') + Object.keys(ITEMS).map((k) => p.inventory[k]).join(',');
     if (key === talkKey) return;
     talkKey = key;
     q('.talk .who').textContent = t.name;
@@ -163,11 +277,7 @@ export function createHud(root, state, on) {
       const ties = s.colonies.filter((k) => k !== col && !k.raider).map((k) => { const v = s.relations[col.id][k.id]; return v <= FEUD ? `<b style="color:#ff5a6a">at war with ${k.name}</b>` : v >= PACT ? `<b style="color:#3fe08a">in a pact with ${k.name}</b>` : `${v < -15 ? 'wary of' : v > 15 ? 'friendly with' : 'indifferent to'} ${k.name}`; });
       html += `<small>They are ${ties.join(', ')}.</small>`;
     }
-    if (t.kind === 'rocket') html += `<small>You are on ${planetNow(s).name}, ${KINDS[planetNow(s).kind].label.toLowerCase()}. Your rocket and what you carry go with you; what you built stays and waits.</small>` + s.planets.filter((pl) => pl.id !== s.planet).map((pl) => {
-      const cost = travelCost(s, pl.id), why = travelProblem(s, pl.id), seen = (s.stats.seen || [0]).includes(pl.id);
-      return `<div class="planet"><i style="background:${PALETTES[pl.kind].ground};box-shadow:inset -7px -5px 0 ${PALETTES[pl.kind].mtnDk}"></i><div><b>${pl.name}</b> <em>${KINDS[pl.kind].label}${seen ? ' · visited' : ''}</em><small>${KINDS[pl.kind].text}</small>
-        <span class="${p.inventory.fuel >= cost.fuel ? 'have' : 'need'}"><img src="./icons/fuel.png" alt="">${p.inventory.fuel}/${cost.fuel}</span> <span class="${p.inventory.food >= cost.food ? 'have' : 'need'}"><img src="./icons/food.png" alt="">${p.inventory.food}/${cost.food}</span> <span>${cost.days} day${cost.days > 1 ? 's' : ''}</span></div>
-        <button data-act="travel" data-id="${pl.id}" ${why ? 'disabled' : ''}>${why ? 'Not ready' : 'Launch'}</button></div>`; }).join('');
+    if (t.kind === 'rocket') html += starChart(s) + `<small>Pick a world on the chart. Your rocket and what you carry go with you; what you built stays and waits.</small>`;
     else if (t.kind === 'settler') html += `<small>${t.name} is looking for a home. A settler lives at your shelter, gathers by day and puts what they find in your storage. Each finished shelter houses two. If you do not take them in, they will join another colony.</small>
         <div class="acts"><button data-act="invite" data-id="0" ${roomForSettler(s) ? '' : 'disabled'}>${roomForSettler(s) ? 'Invite to your colony' : 'Needs a finished shelter with room'}</button></div>`;
     else if (col && col.status === 'enemy') html += '<small>They will not trade with an enemy. Gifts can mend it.</small>';
@@ -312,18 +422,27 @@ export function createHud(root, state, on) {
       return `<div class="row"><img src="./icons/${ICON[k]}.png" alt=""><span>${ITEMS[k]?.name || TOOLS[k]}</span><em>carried ${have} · stored ${kept}</em><button data-k="${k}" data-n="999" ${have ? '' : 'disabled'}>Store</button><button data-k="${k}" data-n="-999" ${kept ? '' : 'disabled'}>Take</button></div>`;
     }).join('') || '<div class="row"><em>Nothing to store yet.</em></div>';
   }
+  // ---- crafting: recipes as a grid of tiles on the left, the one you picked on the right with have / need for each material
+  let craftSel = null;
+  const GROUPS = [['Tools and gear', (r) => r.kind === 'tool'], ['Things to carry', (r) => r.kind === 'item'], ['Buildings and vehicles', (r) => r.kind === 'build' || r.kind === 'vehicle']];
   function drawCraft(s) {
     const p = s.player;
     drawStore(s);
-    const key = RECIPES.map((r) => { const c = craftCheck(s, r.id); return r.id + c.ok + c.bench + c.owned + Object.keys(r.cost).map((k) => Math.min(held(s, k), r.cost[k])).join(','); }).join('|');
+    const checks = Object.fromEntries(RECIPES.map((r) => [r.id, craftCheck(s, r.id)]));
+    if (!craftSel || !checks[craftSel]) craftSel = (RECIPES.find((r) => checks[r.id].ok) || RECIPES.find((r) => !checks[r.id].owned) || RECIPES[0]).id;
+    const key = craftSel + RECIPES.map((r) => { const c = checks[r.id]; return r.id + c.ok + c.bench + c.owned + Object.keys(r.cost).map((k) => Math.min(held(s, k), r.cost[k])).join(','); }).join('|');
     if (key === craftKey) return;
     craftKey = key;
-    listEl.innerHTML = RECIPES.map((r) => {
-      const c = craftCheck(s, r.id);
-      const cost = Object.entries(r.cost).map(([k, n]) => `<span class="${held(s, k) >= n ? 'have' : 'need'}" title="${costName(k)}"><img src="./icons/${ICON[k]}.png" alt="">${Math.min(held(s, k), n)}/${n} <u>${costName(k)}</u></span>`).join('');
-      const label = c.owned ? 'Owned' : c.bench ? 'Needs a workbench nearby' : r.kind === 'build' ? `Place · ${BUILD_TIME[r.id] / 60} min` : r.kind === 'vehicle' ? `Build · ${BUILD_TIME[r.id] / 60} min` : 'Craft';
-      return `<div class="recipe${c.ok ? ' ok' : ''}"><img class="big" src="./icons/${r.icon}.png" alt=""><div><b>${recipeName(r)}</b><small>${r.text}</small><div class="cost">${cost}</div></div><button data-id="${r.id}" data-kind="${r.kind}" ${c.ok ? '' : 'disabled'}>${label}</button></div>`;
-    }).join('');
+    const tile = (r) => { const c = checks[r.id], state = c.owned ? 'owned' : c.ok ? 'ok' : Object.keys(c.missing).length ? 'short' : 'bench';
+      return `<div class="tile ${state}${r.id === craftSel ? ' sel' : ''}" data-sel="${r.id}" title="${recipeName(r)}"><img src="./icons/${r.icon}.png" alt=""><span>${recipeName(r)}</span><i></i></div>`; };
+    const r = RECIPES.find((k) => k.id === craftSel), c = checks[r.id];
+    const needs = Object.entries(r.cost).map(([k, n]) => `<div class="need ${held(s, k) >= n ? 'have' : 'short'}"><img src="./icons/${ICON[k]}.png" alt=""><span>${costName(k)}</span><b>${Math.min(held(s, k), 999)} / ${n}</b></div>`).join('');
+    const time = r.kind === 'build' || r.kind === 'vehicle' ? `<em>${BUILD_TIME[r.id] / 60} min</em>` : '';
+    const label = c.owned ? 'Owned' : c.bench ? 'Needs a workbench nearby' : r.kind === 'build' ? 'Place it' : r.kind === 'vehicle' ? 'Build' : 'Craft';
+    listEl.innerHTML = `<div class="cgrid"><div class="tiles">${GROUPS.map(([name, test]) => { const list = RECIPES.filter(test); return list.length ? `<h5>${name}</h5><div class="row">${list.map(tile).join('')}</div>` : ''; }).join('')}</div>
+      <div class="detail"><img class="big" src="./icons/${r.icon}.png" alt=""><b>${recipeName(r)}</b><small>${r.text}</small><h5>Materials</h5>${needs}
+        ${c.bench ? '<small class="warn">Stand within a few steps of your workbench to make this.</small>' : ''}
+        <button class="craftgo" data-id="${r.id}" data-kind="${r.kind}" ${c.ok ? '' : 'disabled'}><span>${label}</span>${time}</button></div></div>`;
   }
   let bannerTimer = 0, objKey = '', hurt = 0, awayText = '';
   const WEATHER_TEXT = {
@@ -379,6 +498,15 @@ export function createHud(root, state, on) {
       if (at.visible) html += `<b class="${h.kill ? 'kill' : h.boss ? 'boss' : ''}" style="left:${(at.x + h.dx).toFixed(0)}px;top:${at.y.toFixed(0)}px;opacity:${Math.min(1, 2.2 - h.t * 2.4).toFixed(2)};transform:translate(-50%,-50%) scale(${(1 + Math.max(0, 0.25 - h.t) * 2).toFixed(2)})">${h.text}</b>`;
     }
     dmgEl.innerHTML = html;
+  }
+  // the colony view's selection: the box being dragged, and what the picked guards will do on a click
+  const selBox = q('.selbox'), selChip = q('.selchip');
+  function drawSelection(ids, box) {
+    selBox.style.display = box ? 'block' : 'none';
+    if (box) Object.assign(selBox.style, { left: Math.min(box.x0, box.x1) + 'px', top: Math.min(box.y0, box.y1) + 'px', width: Math.abs(box.x1 - box.x0) + 'px', height: Math.abs(box.y1 - box.y0) + 'px' });
+    const text = ids.length ? `<b>${ids.length} guard${ids.length > 1 ? 's' : ''} selected</b><span>Click open ground to station them · an enemy colony to attack · your shelter to guard home · Esc to clear</span>` : guardsOf(state).length && root.classList.contains('incolony') ? '<span>Drag a box around your guards to pick them · right-drag turns the view</span>' : '';
+    if (selChip.innerHTML !== text) selChip.innerHTML = text;
+    selChip.style.display = text ? 'grid' : 'none';
   }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
@@ -436,6 +564,7 @@ export function createHud(root, state, on) {
     else if (ev.type === 'ending') showStory('choose');
     else if (ev.type === 'ended') showStory(ev.choice);
     else if (ev.type === 'hit') hits.push({ x: ev.x, z: ev.z, high: ev.high, text: Math.round(ev.amount), kill: ev.kill, boss: ev.boss, t: 0, dx: (Math.random() - 0.5) * 30 });
+    else if (ev.type === 'waypoint') toast('You reached your marker', 'map');
     else if (ev.type === 'respawn') { if (ev.pack) toast('Your backpack waits where you fell', 'backpack'); }
     else if (ev.type === 'pack') toast(`Backpack recovered: ${Object.entries(ev.items).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(', ')}`, 'backpack');
     else if (ev.type === 'swing' && ev.parried) toast('Parried! It is knocked off its stride', 'pickaxe');
@@ -577,6 +706,7 @@ export function createHud(root, state, on) {
     if (bannerTimer > 0 && (bannerTimer -= dt) <= 0) banner.style.display = 'none';
     drawGuide(s, view);
     drawMap(s, view.cam.yaw);
+    if (rm.open) drawRegion(s);
   }
 
   // ---- minimap: terrain colour, a shape per kind of marker, N on the rim, up = where the camera looks
@@ -600,7 +730,7 @@ export function createHud(root, state, on) {
     flag() { ctx.fillRect(-4, -8, 2, 16); ctx.beginPath(); ctx.moveTo(-2, -8); ctx.lineTo(7, -4.5); ctx.lineTo(-2, -1); ctx.closePath(); ctx.fill(); },
   };
   function drawMap(s, yaw) {
-    const W = map.width, R = bigMap ? 150 : 52, k = W / 2 / R, big = bigMap ? 1.6 : 1, p = s.player, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const W = map.width, R = 52, k = W / 2 / R, big = 1, p = s.player, cs = Math.cos(yaw), sn = Math.sin(yaw);
     ctx.clearRect(0, 0, W, W);
     ctx.save();
     ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2 - 3, 0, 6.3); ctx.clip();
@@ -658,6 +788,7 @@ export function createHud(root, state, on) {
     if (altar && (s.known.includes(altar.id) || ['signal', 'prepare', 'assemble'].includes(s.story.step))) pin(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? '#7fe7ff' : '#3bf3fa', 'Signal', 'altar');
     const shelter = s.buildings.find((b) => b.type === 'shelter');
     if (shelter) pin(shelter.x, shelter.z, '#3bf3fa', 'Home', 'home');
+    if (s.waypoint && s.waypoint.planet === s.planet) pin(s.waypoint.x, s.waypoint.z, '#ffb53a', 'Marker', 'flag');
     for (const pk of s.packs) pin(pk.x, pk.z, '#ffffff', 'Backpack', 'pack');
     for (const d of s.drops) if (d.kind === 'meteor') mark(d.x, d.z, '#ffb53a', 'crystal');
     const today = todays(s);
@@ -695,5 +826,5 @@ export function createHud(root, state, on) {
       requestAnimationFrame(() => { el.classList.add('on'); const ship = el.querySelector('.ship'); setTimeout(() => { ship.style.marginLeft = x1 + 'px'; ship.style.marginTop = y1 + 'px'; }, 300); });
       return new Promise((resolve) => setTimeout(resolve, 3400));
     }, toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
-    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), toggleMap };
+    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

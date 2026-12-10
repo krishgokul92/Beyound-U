@@ -14,10 +14,11 @@ export function createInput(canvas) {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  let drag = null, down = null;
+  let drag = null, down = null, box = null, boxMode = false;     // boxMode (the colony view): the left button draws a selection box, the right one turns the camera
   const pointer = { x: 0, y: 0 };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch') { document.body.classList.add('touch-on'); touch.cam = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
+    if (boxMode && e.button === 0) { box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY }; down = { x: e.clientX, y: e.clientY }; grab(canvas, e); return; }
     drag = { x: e.clientX, y: e.clientY };
     down = { x: e.clientX, y: e.clientY };
     grab(canvas, e);
@@ -28,11 +29,15 @@ export function createInput(canvas) {
       return;
     }
     pointer.x = e.clientX; pointer.y = e.clientY;
+    if (box) { box.x1 = e.clientX; box.y1 = e.clientY; st.box = Math.hypot(box.x1 - box.x0, box.y1 - box.y0) > 6 ? { ...box } : null; return; }
     if (!drag) return;
     st.camDX += e.clientX - drag.x; st.camDY += e.clientY - drag.y;
     drag = { x: e.clientX, y: e.clientY };
   });
-  const end = (e) => { if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) { pointer.x = e.clientX; pointer.y = e.clientY; st.pressed.push('Click'); } down = null; drag = null; if (touch.cam && touch.cam.id === e.pointerId) touch.cam = null; };
+  const end = (e) => {
+    if (box && e.type === 'pointerup' && Math.hypot(e.clientX - box.x0, e.clientY - box.y0) >= 6) { st.boxDone = { x0: Math.min(box.x0, e.clientX), y0: Math.min(box.y0, e.clientY), x1: Math.max(box.x0, e.clientX), y1: Math.max(box.y0, e.clientY) }; st.pressed.push('Box'); down = null; }
+    box = null; st.box = null;
+    if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) { pointer.x = e.clientX; pointer.y = e.clientY; st.pressed.push('Click'); } down = null; drag = null; if (touch.cam && touch.cam.id === e.pointerId) touch.cam = null; };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('wheel', (e) => { st.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
@@ -74,9 +79,9 @@ export function createInput(canvas) {
     let y = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     if (touch.stick !== null) { x = touch.sx; y = touch.sy; }
     const out = { x, y, walk: false, sprint: k('ShiftLeft') || k('ShiftRight') || touch.sprint, harvest: k('KeyE') || touch.act, jump: k('Space') || touch.jump,
-      fire: k('KeyF') || touch.fire, camDX: st.camDX, camDY: st.camDY, zoom: st.zoom, use: st.use, pressed: st.pressed, pointer };
-    st.camDX = st.camDY = st.zoom = 0; st.use = []; st.pressed = [];
+      fire: k('KeyF') || touch.fire, camDX: st.camDX, camDY: st.camDY, zoom: st.zoom, use: st.use, pressed: st.pressed, pointer, box: st.box, boxDone: st.boxDone };
+    st.camDX = st.camDY = st.zoom = 0; st.use = []; st.pressed = []; st.boxDone = null;
     return out;
   }
-  return { read, bindTouch, queueUse: (key) => st.use.push(key) };
+  return { read, bindTouch, queueUse: (key) => st.use.push(key), setBoxMode: (on) => { boxMode = on; box = null; st.box = null; } };
 }

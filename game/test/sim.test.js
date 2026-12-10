@@ -1507,3 +1507,15 @@ test('a warden fits its attack to your distance: keep away from the matriarch an
   tick(s, 0.05, { fire: true });
   assert.ok(s.events.some((e) => e.type === 'hit' && e.boss && e.amount === BLASTER.damage), 'each hit is reported for the damage numbers');
 });
+
+test('a marker set on the map leads the guide there and clears itself when reached', () => {
+  const s = newGame(7); quiet(s); still(s); s.stats.distance = 10;
+  s.waypoint = { x: 30, z: 10, planet: 0 };
+  const a = advise(s);
+  assert.equal(a.id, 'waypoint'); assert.equal(a.target.x, 30);
+  s.player.x = 28; s.player.z = 10;
+  run(s, 0.1, {});
+  assert.equal(s.waypoint, null);
+  s.waypoint = { x: 30, z: 10, planet: 2 };
+  assert.notEqual(advise(s).id, 'waypoint', 'a marker on another world is not followed here');
+});

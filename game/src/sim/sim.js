@@ -122,7 +122,7 @@ export function newGame(seed = 1337, { opening = false } = {}) {
       harvest: null, useTimer: 0, fireTimer: 0, fireCooldown: 0, hurtTimer: 0, dead: 0, respawnAt: -1, driving: false, y: 0, vy: 0, jet: 1, scanCd: 0, work: null,
       stamina: 100, winded: false, sprinting: false, safe: 0, swingCd: 0, swingTimer: 0, resting: false },
     story: opening ? newStory() : lateStory(),
-    stats: blankStats(), role: { name: 'Newcomer', level: 1 }, objectivesDone: [], codex: [], perks: {},
+    stats: blankStats(), role: { name: 'Newcomer', level: 1 }, objectivesDone: [], codex: [], perks: {}, waypoint: null,
     ...newWorld(seed), planets: makePlanets(seed), planet: 0, worlds: {}, credits: 0, events: [], rngState: seed ^ 0x9E3779B9,
   };
 }
@@ -170,6 +170,7 @@ export function travel(s, to) {
   if (travelProblem(s, to)) return false;
   const p = s.player, cost = travelCost(s, to), from = s.planet;
   spend(s, { fuel: cost.fuel, food: cost.food });
+  s.waypoint = null;
   const rocket = nearBuilding(s, 'rocket', 8);
   s.buildings.splice(s.buildings.indexOf(rocket), 1);
   s.worlds[from] = { ...Object.fromEntries(WORLD_KEYS.map((k) => [k, s[k]])), leftAt: s.time, leftClock: s.clock };
@@ -835,6 +836,7 @@ export function tick(s, dt, input = {}) {
     updateVitals(s, dt);
     updateCheckpoints(s);
     updateProgress(s);
+    if (s.waypoint && s.waypoint.planet === s.planet && Math.hypot(s.waypoint.x - p.x, s.waypoint.z - p.z) < 5) { s.waypoint = null; s.events.push({ type: 'waypoint' }); }   // your own map marker, reached
   }
   if (s.rover && !(p.driving && s.rover.speed > 0) && !isNight(s)) s.rover.battery = Math.min(100, s.rover.battery + ROVER.charge * dt);
   updateCreatures(s, dt);
