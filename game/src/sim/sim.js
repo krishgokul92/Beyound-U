@@ -384,6 +384,7 @@ export function pushOut(s, x, z, radius, creatures) {
     if (site.type === 'altar') { for (const pl of altarPillars(site)) solve(pl.x, pl.z, SITE_TYPES.altar.pillar); }
     else if (site.type !== 'crate' || true) solve(site.x, site.z, SITE_TYPES[site.type].solid);
   }
+  for (const d of s.drops || []) if (d.kind === 'meteor' && Math.abs(d.x - x) < 3 && Math.abs(d.z - z) < 3) solve(d.x, d.z, 0.8);   // the rock, not its crater
   if (creatures && s.boss && s.boss.state !== 'dead' && !s.boss.under && Math.abs(s.boss.x - x) < 8 && Math.abs(s.boss.z - z) < 8) solve(s.boss.x, s.boss.z, bossDef(s).body);
   if (s.planet === 0 && Math.abs(POD.x - x) < 5 && Math.abs(POD.z - z) < 5) solve(POD.x, POD.z, POD.radius);   // the pod stands only where you first landed
   if (creatures && s.rover && !s.player.driving) solve(s.rover.x, s.rover.z, ROVER.radius);
