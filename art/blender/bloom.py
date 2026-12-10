@@ -34,15 +34,24 @@ BODY = [  # Y, centre Z, half width, half height
 SPINE_M = Rx(-math.pi / 2)                    # loft axis -> +Y; side 5 is the top, side 1 the belly
 BODY_P = Vector((0, 0.15, 2.20))              # body pivot
 STEM_P = Vector((0, -0.30, 2.70))
-FLOWER_P = Vector((0, -0.50, 3.30))
-FLOWER_M = T(FLOWER_P) @ Rx(0.22)             # the flower leans a little forward
+FLOWER_P = Vector((0, -0.52, 3.56))           # the flower stands on a short neck above the body
+FLOWER_TILT = 0.22
+FLOWER_M = T(FLOWER_P) @ Rx(FLOWER_TILT)      # the flower leans a little forward
 F3 = FLOWER_M.to_3x3()
 
-# petals: angle round the flower (0 = +X), inner?, hinge radius, rest opening, length, width scale
+# petals: angle round the flower (0 = +X), inner?
 PETALS = [(-math.pi / 2, False), (math.pi / 6, False), (5 * math.pi / 6, False),
           (math.pi / 2, True), (7 * math.pi / 6, True), (-math.pi / 6, True)]
-PET = {False: dict(R=0.86, a=1.15, L=2.05, w=1.0, close=-1.45, open=0.60),
-       True: dict(R=0.56, a=0.80, L=1.75, w=0.80, close=-1.06, open=0.62)}
+# hinge radius, rest lean out from upright, length, width scale, how far the upper petal curls
+# outward, and the turn that closes (bud) or opens (wide) it from rest
+PET = {False: dict(R=0.80, a=1.05, L=2.10, w=1.0, curl=1.15, close=-1.35, open=0.30),
+       True: dict(R=0.60, a=0.85, L=1.85, w=0.82, curl=1.05, close=-1.13, open=0.40)}
+# petal cross-sections: fraction of its length, half width, cup, thickness, shift along the normal
+PET_ST = [(-0.08, 0.36, 0.00, 0.15, 0.00), (0.22, 0.68, 0.13, 0.09, 0.00), (0.45, 0.84, 0.17, 0.08, 0.02),
+          (0.66, 0.80, 0.11, 0.07, 0.00), (0.84, 0.56, 0.05, 0.06, -0.02)]
+# the collar under the petals, tapering into the stalk: (z along the flower axis, radius)
+COLLAR = [(-1.02, 0.44), (-0.78, 0.48), (-0.55, 0.55), (-0.33, 0.65), (-0.12, 0.77), (0.06, 0.87), (0.20, 0.90),
+          (0.33, 0.80)]
 
 PODS = [(-1.30, 1.25, 1.00), (-0.40, 1.70, 1.15), (0.60, 1.62, 0.95)]     # y, angle from the top, size
 VINES = {  # name: three points (base inside the body, joint, tip), parent
@@ -165,25 +174,52 @@ def petal_frame(ang, inner):
     t = Vector((-math.sin(ang), math.cos(ang), 0))
     B = Matrix((t, -r, Vector((0, 0, 1)))).transposed().to_4x4()
     hinge = r * P['R'] + Vector((0, 0, 0.20))
-    return T(hinge) @ B @ Rx(P['a']), hinge, t
+    lean = P['a'] + FLOWER_TILT * math.sin(ang)        # undo the flower's forward tilt: rear petals open as far
+    return T(hinge) @ B @ Rx(lean), hinge, t
 
 
-def petal_sheet(b, L, wk, band, **kw):
-    """A heavy cupped petal: a crescent cross-section lofted along z, ending in a point.
-    Faces 0-3 are the outer (convex) side, 4-7 the inner side. band(i, k) colours band i, face k."""
+def petal_spine(P, u, steps=48):
+    """Petal space: centre of the petal's midline at fraction u of its length, its direction
+    and its inward normal. The lower third rises straight and cups the shard; above it the
+    petal curls outward, more and more towards the tip, so its pale inside shows from the side."""
+    L, curl = P['L'], P['curl']
+
+    def turn(f):
+        return curl * max(0.0, (f - 0.30) / 0.70) ** 1.35
+    if u <= 0:
+        return Vector((0, 0, u * L)), Vector((0, 0, 1)), Vector((0, 1, 0))
+    y = z = 0.0
+    h = u / steps
+    for i in range(steps):
+        a = turn((i + 0.5) * h)
+        y -= math.sin(a) * h * L
+        z += math.cos(a) * h * L
+    a = turn(u)
+    return Vector((0, y, z)), Vector((0, -math.sin(a), math.cos(a))), Vector((0, math.cos(a), math.sin(a)))
+
+
+def petal_section(P, u, w, cup, t, yo):
+    """The 8 points of a petal cross-section (petal space): edge, outer side, edge, inner side."""
+    c, _, n = petal_spine(P, u)
+    w *= P['w']
+    sec = [(-w, yo + cup)] + [(x * w, yo + cup * x * x - t / 2) for x in (-0.5, 0.0, 0.5)] + [(w, yo + cup)] + \
+        [(x * w, yo + cup * x * x + t / 2) for x in (0.5, 0.0, -0.5)]
+    return [c + Vector((x, 0, 0)) + n * yy for x, yy in sec]
+
+
+def petal_tip(P):
+    c, _, n = petal_spine(P, 1.0)
+    return c - n * 0.03
+
+
+def petal_sheet(b, P, band, **kw):
+    """A heavy cupped petal with a curled-back tip: a crescent cross-section lofted along a
+    curving midline, ending in a point. Faces 0-3 are the outer (convex) side, 4-7 the inner
+    side. band(i, k) colours band i, face k."""
     import bmesh
-    st = [(-0.15, 0.30, 0.00, 0.15, 0.0), (0.25 * L, 0.66, 0.14, 0.09, 0.0), (0.55 * L, 0.84, 0.18, 0.075, 0.02),
-          (0.80 * L, 0.64, 0.10, 0.065, -0.03)]
     tb = bmesh.new()
-    rings = []
-    for z, w, cup, t, yo in st:
-        w *= wk
-        ring = [(-w, yo + cup)]
-        ring += [(x * w, yo + cup * x * x - t / 2) for x in (-0.5, 0.0, 0.5)]
-        ring += [(w, yo + cup)]
-        ring += [(x * w, yo + cup * x * x + t / 2) for x in (0.5, 0.0, -0.5)]
-        rings.append([tb.verts.new((x, y, z)) for x, y in ring])
-    tip = tb.verts.new((0, -0.14, L))                   # the tip curls outward a little
+    rings = [[tb.verts.new(p) for p in petal_section(P, *st)] for st in PET_ST]
+    tip = tb.verts.new(petal_tip(P))
     fc = {}
     for i in range(len(rings) - 1):
         for k in range(8):
@@ -209,18 +245,37 @@ def bow(M, along_local_len, world_dir, amount):
 
 
 def petal_points():
-    """Rest positions of each petal's tip and widest edges (armature space)."""
+    """Rest positions of each petal's tip, edges and outer midline (armature space)."""
     out = []
     for ang, inner in PETALS:
         P = PET[inner]
         M, _, _ = petal_frame(ang, inner)
-        w = 0.84 * P['w']
-        out.append([FLOWER_M @ M @ Vector(q) for q in ((0, -0.14, P['L']), (w, 0.02 + 0.18, 0.55 * P['L']),
-                                                      (-w, 0.02 + 0.18, 0.55 * P['L']), (0, -0.05, 0.8 * P['L']))])
+        pts = [petal_tip(P)]
+        for st in PET_ST[1:]:
+            sec = petal_section(P, *st)
+            pts += [sec[0], sec[2], sec[4]]
+        out.append([FLOWER_M @ M @ q for q in pts])
     return out
 
 
 PETAL_PTS = petal_points()
+
+
+def collar_r(z):
+    for (z0, r0), (z1, r1) in zip(COLLAR, COLLAR[1:]):
+        if z0 <= z <= z1:
+            return r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+    return COLLAR[0][1] if z < COLLAR[0][0] else COLLAR[-1][1]
+
+
+def collar_weights():
+    """The collar's lower part follows the stalk and its top the flower, so it bends between them."""
+    Mi = FLOWER_M.inverted()
+
+    def fn(co):
+        f = kit.smooth(((Mi @ co).z + 0.72) / 0.62)
+        return {'flower': f, 'stem': 1 - f}
+    return fn
 
 
 def vine_names():
@@ -287,27 +342,35 @@ def build(collection):
 
     # ------------------------------------------------ flower stalk, receptacle, petals, shard
     with b.at(bone='stem'):
-        b.loft([(0, -0.26, 2.45, 0.60, 0.57), (0, -0.33, 2.85, 0.52, 0.50), (0, -0.42, 3.10, 0.48, 0.47),
-                (0, -0.50, 3.35, 0.52, 0.52)], C['root'], sides=7,
+        b.loft([(0, -0.26, 2.45, 0.60, 0.57), (0, -0.34, 2.90, 0.52, 0.50), (0, -0.44, 3.25, 0.47, 0.46),
+                (0, -0.52, 3.60, 0.46, 0.46)], C['root'], sides=7,
                band=lambda i, k: C['root_lt'] if k % 2 else C['root'])
+    collar_w = collar_weights()
     with b.at(FLOWER_M, bone='flower'):
-        b.loft([(0, 0, -0.42, 0.42, 0.42), (0, 0, -0.16, 0.86, 0.86), (0, 0, 0.12, 1.10, 1.10), (0, 0, 0.30, 0.98, 0.98)],
-               C['plum'], sides=8, band=lambda i, k: (C['root_dk'], C['plum'], C['petal_dk'])[i])
-        b.loft([(0, 0, 0.27, 0.84, 0.84), (0, 0, 0.33, 0.70, 0.70)], C['mouth'], sides=8)     # throat
-        for j in range(6):                                                 # sepals
-            a = j * math.pi / 3 + math.pi / 6
+        # a tapered collar: the flower's base narrows smoothly into the stalk, bending with it
+        cols = (C['root_dk'], C['root'], C['root'], C['root'], C['plum'], C['plum'], C['petal_dk'])
+        part = b.loft([(0, 0, z, r, r) for z, r in COLLAR], C['plum'], sides=8,
+                      band=lambda i, k: C['root_lt'] if (i in (1, 2, 3) and k % 2) else cols[i])
+        b.weight(part, collar_w)
+        b.loft([(0, 0, 0.28, 0.76, 0.76), (0, 0, 0.37, 0.64, 0.64)], C['mouth'], sides=8)     # throat
+        for j in range(6):              # pointed sepals between the petals, lying along the collar's taper
+            a = j * math.pi / 3
             r = Vector((math.cos(a), math.sin(a), 0))
             t = Vector((-math.sin(a), math.cos(a), 0))
-            pts = [r * 0.55 + t * sx * 0.26 + Vector((0, 0, z)) for sx in (-1, 1) for z in (-0.38, -0.10)]
-            pts += [r * 1.15 + t * sx * 0.24 + Vector((0, 0, -0.40)) for sx in (-1, 1)]
-            pts += [r * 1.50 + Vector((0, 0, -0.75)), r * 1.20 + Vector((0, 0, -0.28))]
-            b.hull(pts, lambda f: C['root_lt'] if f.normal.z > 0.2 else C['root_dk'])
+            z0, z1, z2 = 0.16, -0.02, -0.30
+            pts = [r * (collar_r(z0) - 0.14) + t * sx * 0.18 + Vector((0, 0, z0)) for sx in (-1, 1)]
+            pts += [r * (collar_r(z0) + 0.03) + t * sx * 0.20 + Vector((0, 0, z0 - 0.04)) for sx in (-1, 1)]
+            pts += [r * (collar_r(z1) + 0.06) + t * sx * 0.15 + Vector((0, 0, z1)) for sx in (-1, 1)]
+            pts += [r * (collar_r(z1) - 0.10) + Vector((0, 0, z1)), r * (collar_r(z2) - 0.06) + Vector((0, 0, z2 + 0.05)),
+                    r * (collar_r(z2) + 0.07) + Vector((0, 0, z2))]
+            part = b.hull(pts, lambda f, r=r: C['root_lt'] if f.normal.dot(r) > 0.8 else C['root'])
+            b.weight(part, collar_w)
         for j in range(10):                                                # fangs round the throat
             a = j * math.pi / 5 + math.pi / 10
             r = Vector((math.cos(a), math.sin(a), 0))
-            cone(b, r * 0.74 + Vector((0, 0, 0.16)), -r * 0.6 + Vector((0, 0, 1)), 0.08, 0.40, C['horn'])
+            cone(b, r * 0.72 + Vector((0, 0, 0.20)), -r * 0.6 + Vector((0, 0, 1)), 0.08, 0.40, C['horn'])
         # the signal shard
-        b.loft([(0, 0, 0.10, 0.26, 0.26), (0, 0, 0.95, 0.32, 0.32), (0.05, 0.02, 1.50, 0, 0)], C['shard'], sides=6,
+        b.loft([(0, 0, 0.10, 0.26, 0.26), (0, 0, 0.93, 0.32, 0.32), (0.05, 0.02, 1.45, 0, 0)], C['shard'], sides=6,
                mat='glow_cyan', band=lambda i, k: C['shard_lt'] if (k + i) % 2 else C['shard'])
         for a, tilt, h in ((0.6, 0.45, 0.80), (2.9, 0.5, 0.66), (4.6, 0.4, 0.58)):
             d = Vector((math.cos(a) * math.sin(tilt), math.sin(a) * math.sin(tilt), math.cos(tilt)))
@@ -321,16 +384,17 @@ def build(collection):
 
         def pband(i, k):
             if k >= 4:                                                     # inner face: pale
-                return (C['inner_dk'], C['inner'], C['inner_lt'], C['inner_lt'])[i] if k in (5, 6) else \
-                    (C['inner_dk'], C['inner_dk'], C['inner'], C['inner'])[i]
+                return (C['inner_dk'], C['inner'], C['inner_lt'], C['inner_lt'], C['inner_lt'])[i] if k in (5, 6) else \
+                    (C['inner_dk'], C['inner_dk'], C['inner'], C['inner'], C['inner_lt'])[i]
             if k in (1, 2):
-                return (C['petal_dk'], C['petal'], C['coral'], C['coral_lt'])[i]
-            return (C['petal_dk'], C['petal_dk'], C['petal'], C['coral'])[i]
+                return (C['petal_dk'], C['petal'], C['petal'], C['coral'], C['coral_lt'])[i]
+            return (C['petal_dk'], C['petal_dk'], C['petal'], C['petal'], C['coral'])[i]
         with b.at(FLOWER_M @ M, bone='petal%d' % (j + 1)):
-            petal_sheet(b, P['L'], P['w'], pband)
+            petal_sheet(b, P, pband)
             if not inner:                                                  # thorns on the outer midrib
-                for z, h in ((0.75, 0.26), (1.30, 0.20)):
-                    cone(b, (0, -0.02, z), (0, -1, 0.8), 0.07, h + 0.08, C['horn'], sides=4)
+                for u, h in ((0.34, 0.26), (0.60, 0.20)):
+                    c, d, n = petal_spine(P, u)
+                    cone(b, c - n * 0.02, d * 0.8 - n, 0.07, h + 0.08, C['horn'], sides=4)
 
     # ------------------------------------------------ vine tendrils (two bones each), violet with a thorned bud
     for key, s, n in vine_names():
@@ -468,13 +532,18 @@ def foot_state(phase, w=WALK):
 
 
 def legs(rig, pose, targets, label=''):
-    """targets: name -> (ankle, foot rotation or None, knee lift or None)."""
+    """targets: name -> (ankle, foot rotation or None, knee lift or None). The knee lift may also be
+    a Vector, added to the usual knee direction."""
     world = rig.fk(pose)
     for p, s, n in leg_names():
         ankle, Wf, up = targets[n]
         _, _, _, Ft0, Fs0 = REST[n]
         hip = world['thigh.' + n].translation
-        _, _, Ft, Fs, ok = solve_leg(hip, ankle, pole_for(hip, ankle, s, UP if up is None else up))
+        if isinstance(up, Vector):
+            pole = pole_for(hip, ankle, s) + up
+        else:
+            pole = pole_for(hip, ankle, s, UP if up is None else up)
+        _, _, Ft, Fs, ok = solve_leg(hip, ankle, pole)
         Wt, Ws = Ft @ Ft0.inverted(), Fs @ Fs0.inverted()
         Wf = Wf if Wf is not None else Matrix.Identity(4)
         pose['thigh.' + n] = (rig.delta(world, PARENT[p]).inverted() @ Wt, None)
@@ -489,11 +558,13 @@ def planted():
     return {n: (stance_target(p, s), None, None) for p, s, n in leg_names()}
 
 
-def petals(pose, c, jitter=0.0, t=0.0):
-    """c: -1 closed tight, 0 half open (rest), 1 wide open."""
+def petals(pose, c, jitter=0.0, t=0.0, inner_c=None):
+    """c: -1 closed tight, 0 half open (rest), 1 wide open. inner_c, if given, is the inner whorl's."""
     for j, (ang, inner) in enumerate(PETALS):
         P = PET[inner]
-        d = c * P['open'] if c >= 0 else -c * P['close']
+        cj = inner_c if (inner and inner_c is not None) else c
+        # petals over the body's back open less, so they never fold down onto it
+        d = cj * P['open'] * (1 - 0.65 * max(0.0, math.sin(ang))) if cj >= 0 else -cj * P['close']
         d += jitter * math.sin(37 * t + 1.7 * j)
         axis = F3 @ Vector((-math.sin(ang), math.cos(ang), 0))
         pose['petal%d' % (j + 1)] = (Matrix.Rotation(d, 4, axis), None)
@@ -506,6 +577,45 @@ def vines(pose, front=(0, 0, 0, 0), back=(0, 0, 0, 0)):
         lift_sign = 1 if key == 'FL' else -1        # front tendrils point forward, rear ones back
         pose[n + '1'] = (Rz(s * y1 * lift_sign) @ Rx(-l1 * lift_sign), None)
         pose[n + '2'] = (Rz(s * y2 * lift_sign) @ Rx(-l2 * lift_sign), None)
+
+
+TRAIL_LAG = {1: 0.0, -1: 0.55}                # the right trailing tendril runs a little behind the left
+
+
+def trail(pose, s, y1, l1, y2, l2):
+    """Pose one trailing (rear) tendril. Yaw in world terms (+ swings it towards +X, the same way
+    on both sides), lift raises it; segment 2 is relative to segment 1."""
+    n = 'vine.B%s' % ('L' if s > 0 else 'R')
+    pose[n + '1'] = (Rz(-y1) @ Rx(l1), None)
+    pose[n + '2'] = (Rz(-y2) @ Rx(l2), None)
+
+
+def sway(pose, a, lag, side=1.0, bob=1.0, lift=0.0):
+    """Looping secondary sway of the trailing tendrils: they swing after the body's side-to-side
+    motion (a, one swing per cycle) and its bob (two per cycle), the tip later than the base."""
+    for s in (1, -1):
+        ph = a - lag - TRAIL_LAG[s]
+        trail(pose, s, side * 0.11 * math.sin(ph), lift + bob * 0.05 * math.sin(2 * ph - 0.5),
+              side * 0.19 * math.sin(ph - 0.8), bob * 0.08 * math.sin(2 * ph - 1.4))
+
+
+def follow(drive, T_, w, zeta=0.32, dt=1 / 240):
+    """Follow-through of a two-segment tendril whose base is turned by the angle drive(t):
+    returns each segment's angle relative to its parent. The tendril swings late, overshoots
+    and settles, the tip later and further than the base."""
+    x1 = v1 = x2 = v2 = 0.0
+    h = 1e-3
+    w2 = w * 1.35
+    for i in range(int(round(T_ / dt))):
+        t = i * dt
+        acc = (drive(t + h) - 2 * drive(t) + drive(t - h)) / (h * h)
+        a1 = -w * w * x1 - 2 * zeta * w * v1 - acc
+        a2 = -w2 * w2 * x2 - 2 * zeta * w2 * v2 - 0.8 * (acc + a1)
+        v1 += a1 * dt
+        x1 += v1 * dt
+        v2 += a2 * dt
+        x2 += v2 * dt
+    return x1, x2
 
 
 def aim(rig, pose, bone, parent, direction):
@@ -529,8 +639,8 @@ def idle_pose(rig, t):
         'flower': (Rz(0.05 * math.sin(a - 1.0)) @ Rx(0.03 * math.sin(2 * a - 1.4)), None),
     }
     petals(pose, 0.07 * math.sin(2 * a - 1.0))
-    vines(pose, (0.12 * math.sin(a), 0.08 * math.sin(2 * a), 0.18 * math.sin(a - 0.8), 0.10 * math.sin(2 * a - 0.9)),
-          (0.10 * math.sin(a + 1.5), 0.06 * math.sin(2 * a + 1), 0.16 * math.sin(a + 0.7), 0.08 * math.sin(2 * a + 0.2)))
+    vines(pose, (0.12 * math.sin(a), 0.08 * math.sin(2 * a), 0.18 * math.sin(a - 0.8), 0.10 * math.sin(2 * a - 0.9)))
+    sway(pose, a, 0.9)
     return legs(rig, pose, planted(), 'Idle'), 1 + 0.08 * math.sin(2 * a)
 
 
@@ -546,8 +656,8 @@ def walk_pose(rig, t):
         'flower': (Rz(-0.05 * math.sin(a - 1.0)) @ Rx(0.04 * math.sin(2 * a - 1.6)), None),
     }
     petals(pose, 0.05 * math.sin(2 * a - 1.8))
-    vines(pose, (-0.14 * math.sin(a - 0.6), 0.10 + 0.06 * math.sin(2 * a - 0.8), -0.2 * math.sin(a - 1.2), 0.08 * math.sin(2 * a - 1.4)),
-          (-0.12 * math.sin(a - 0.8), -0.04, -0.18 * math.sin(a - 1.6), 0.05 * math.sin(2 * a - 1.8)))
+    vines(pose, (-0.14 * math.sin(a - 0.6), 0.10 + 0.06 * math.sin(2 * a - 0.8), -0.2 * math.sin(a - 1.2), 0.08 * math.sin(2 * a - 1.4)))
+    sway(pose, a, 1.2, side=1.35, bob=1.3, lift=-0.03)
     targets = {}
     for p, s, n in leg_names():
         f, z, _ = foot_state(t + PHASE[n], w)
@@ -565,7 +675,7 @@ def bloom_pose(rig, t):
     c = curve(T_, [(0, 0), (0.45, -1.0), (ts - 0.16, -1.04), (ts, 1.0), (ts + 0.12, 1.12), (ts + 0.36, 1.0), (1.79, 0)])
     shake = (math.sin(60 * T_) * 0.5 + math.sin(41 * T_)) * kit.smooth((T_ - 0.3) / 0.3) * (1 - kit.smooth((T_ - ts + 0.2) / 0.15))
     z = curve(T_, [(0, 0), (0.6, -0.30), (ts - 0.16, -0.34), (ts + 0.04, 0.12), (ts + 0.4, 0.02), (1.79, 0)]) + 0.012 * shake
-    stem = curve(T_, [(0, 0), (0.6, 0.16), (ts - 0.16, 0.18), (ts, -0.22), (ts + 0.4, -0.12), (1.79, 0)])
+    stem = curve(T_, [(0, 0), (0.6, 0.16), (ts - 0.16, 0.18), (ts, -0.17), (ts + 0.4, -0.09), (1.79, 0)])
     pose = {
         'body': (Rx(0.03 * shake * 0.3), Vector((0.008 * shake, 0, z))),
         'stem': (Rx(stem) @ Rz(0.015 * shake), None),
@@ -604,9 +714,11 @@ def whip_pose(rig, t):
         if key == 'FL':
             pose[n + '1'] = (Rz(lag1 * 1.6) @ Rx(-lift), None)
             pose[n + '2'] = (Rz(lag2 * 2.0) @ Rx(-lift * 0.6), None)
-        else:
-            pose[n + '1'] = (Rz(lag1 * 0.8), None)
-            pose[n + '2'] = (Rz(lag2 * 1.0), None)
+    # the trailing tendrils are flung by the body's turn: late, overshooting, settling by the end
+    fade = 1 - kit.smooth((T_ - 0.98) / 0.23)
+    for s in (1, -1):
+        x1, x2 = follow(whip_yaw, T_, 7.2 if s > 0 else 8.4)
+        trail(pose, s, -0.8 * x1 * fade, 0.55 * abs(x1) * fade, -0.8 * x2 * fade, 0.30 * abs(x2) * fade)   # rises as it swings wide
     targets = planted()
     up = curve(T_, [(0, 0), (0.30, 0.65), (0.50, 0.75), (ts, 0.10), (0.92, 0.18), (1.21, 0)])
     reach = curve(T_, [(0, 0), (0.5, -0.1), (ts, 0.45), (0.92, 0.2), (1.21, 0)])
@@ -628,7 +740,7 @@ def summon_pose(rig, t):
     z = curve(T_, [(0, 0), (0.50, -0.55), (ts - 0.1, -0.60), (ts + 0.15, -0.25), (1.5, 0)])
     pose = {
         'body': (Rx(curve(T_, [(0, 0), (0.5, 0.06), (ts, -0.08), (1.5, 0)])), Vector((0, 0, z))),
-        'stem': (Rx(curve(T_, [(0, 0), (0.5, 0.20), (ts, -0.30), (ts + 0.2, -0.25), (1.5, 0)])), None),
+        'stem': (Rx(curve(T_, [(0, 0), (0.5, 0.20), (ts, -0.20), (ts + 0.2, -0.16), (1.5, 0)])), None),
         'flower': (Rz(0.04 * math.sin(28 * T_) * kit.smooth((T_ - 0.6) / 0.2) * (1 - kit.smooth((T_ - 1.2) / 0.2))), None),
     }
     petals(pose, curve(T_, [(0, 0), (0.5, -0.4), (ts, 0.6), (ts + 0.25, 0.55), (1.5, 0)]))
@@ -640,43 +752,64 @@ def summon_pose(rig, t):
     return legs(rig, pose, planted(), 'Summon'), 1 + pulse
 
 
+ROAR = dict(pitch=0.58, lift=0.50, back=0.42, paw=0.32)   # body rear (rad, m, m), paw stroke period (s)
+
+
+def roar_rear(T_):
+    return curve(T_, [(0, 0), (0.42, 1.0), (1.12, 1.0), (CLIPS['Roar'] / FPS, 0)])
+
+
 def roar_pose(rig, t):
-    """Rear up on the back legs, front root-legs raised, the flower thrown open and shaking."""
+    """Rear up high on the back legs with the front root-legs raised and clawing the air; the flower
+    is thrown back, then flung fully open towards the front and shaken; then settle to the stance."""
     T_ = t * CLIPS['Roar'] / FPS
     end = CLIPS['Roar'] / FPS
-    rear = curve(T_, [(0, 0), (0.45, 1.0), (1.10, 1.0), (end, 0)])
-    shake = math.sin(34 * T_) * kit.smooth((T_ - 0.35) / 0.15) * (1 - kit.smooth((T_ - 1.05) / 0.15))
+    rear = roar_rear(T_)
+    on = kit.smooth((T_ - 0.40) / 0.12) * (1 - kit.smooth((T_ - 1.02) / 0.14))
+    shake = (math.sin(36 * T_) + 0.45 * math.sin(23 * T_ + 1.0)) * on
+    throw = curve(T_, [(0, 0), (0.28, -0.32), (0.52, 0.24), (1.10, 0.18), (end, 0)])   # back, then flung forward
     pose = {
-        'body': (Rx(-0.40 * rear), Vector((0, 0.30 * rear, 0.32 * rear))),
-        'chest': (Rx(-0.08 * rear), None),
-        'stem': (Rx(-0.30 * rear) @ Rz(0.03 * shake), None),
-        'flower': (Rx(-0.12 * rear) @ Rz(0.04 * shake), None),
+        'body': (Rx(-ROAR['pitch'] * rear), Vector((0, ROAR['back'] * rear, ROAR['lift'] * rear))),
+        'chest': (Rx(-0.10 * rear), None),
+        'stem': (Rx(throw) @ Rz(0.05 * shake), None),
+        'flower': (Rx(0.45 * throw) @ Rz(0.09 * shake) @ Ry(0.05 * math.sin(29 * T_) * on), None),
     }
-    petals(pose, curve(T_, [(0, 0), (0.2, -0.3), (0.45, 1.05), (1.10, 1.0), (end, 0)]), jitter=0.05 * abs(shake), t=T_)
-    vines(pose, (0.25 * rear, 0.55 * rear + 0.08 * shake, 0.2 * rear, 0.5 * rear),
-          (0.1 * rear, 0.45 * rear, 0.0, 0.35 * rear))
+    # the whole flower is flung open; the inner whorl a little less, clear of the raised knees
+    petals(pose, curve(T_, [(0, 0), (0.24, -0.45), (0.50, 1.15), (1.10, 1.05), (end, 0)]), jitter=0.07 * abs(shake), t=T_,
+           inner_c=curve(T_, [(0, 0), (0.24, -0.45), (0.50, 0.75), (1.10, 0.68), (end, 0)]))
+    vines(pose, (0.30 * rear, 0.30 * rear + 0.10 * shake, 0.2 * rear, 0.4 * rear))
+    # trailing tendrils: lifted clear of the ground as the body tips back, lagging its rise and fall
+    fade = 1 - kit.smooth((T_ - (end - 0.30)) / 0.30)
+    for s in (1, -1):
+        x1, x2 = follow(lambda u: -ROAR['pitch'] * roar_rear(u), T_, 7.0 if s > 0 else 8.0)
+        trail(pose, s, 0.07 * shake, 0.62 * rear + x1 * fade, 0.06 * shake, 0.40 * rear + x2 * fade)
     targets = planted()
+    lift = curve(T_, [(0, 0), (0.10, 0), (0.42, 1.0), (1.12, 1.0), (1.42, 0), (end, 0)])
     for p, s, n in leg_names():
         if p != 1:
             continue
-        lift = curve(T_, [(0, 0), (0.12, 0), (0.45, 1.0), (1.10, 1.0), (1.45, 0), (end, 0)])
-        tg = stance_target(p, s)
-        paw = math.sin(2 * math.pi * (T_ - 0.45) / 0.65 + (0 if s > 0 else math.pi)) * kit.smooth((T_ - 0.4) / 0.15) * \
-            (1 - kit.smooth((T_ - 0.95) / 0.15))
-        tg += Vector((-s * 0.35, -0.45, 1.25)) * lift + Vector((0, -0.15, 0.22)) * paw
-        targets[n] = (tg, kit.swing(-0.5 * lift), None)
-    pod = 1 + 0.25 * rear
+        # each raised foot rakes the air: forward and up, then down and back, the two out of step
+        ph = 2 * math.pi * (T_ - 0.42) / ROAR['paw'] + (0 if s > 0 else math.pi)
+        rake, dip = math.sin(ph) * on, math.cos(ph) * on
+        tg = stance_target(p, s) + Vector((s * 0.55, -0.65, 3.15)) * lift + Vector((0, -0.40 * rake, 0.45 * dip))
+        claw = 0.55 * lift + 0.50 * on * (0.5 - 0.5 * math.cos(ph + 0.6))       # toes curl down on the stroke
+        targets[n] = (tg, Rx(claw), Vector((s * 1.5, 0, -0.5)) * lift)    # raised knees swing out, clear of the petals
+    pod = 1 + 0.30 * rear + 0.05 * abs(shake)
     return legs(rig, pose, targets, 'Roar'), pod
 
 
 DEATH = dict(drop=-1.08, roll=0.08)
 
 
+def death_z(T_):
+    return curve(T_, [(0, 0), (0.25, 0.08), (0.85, DEATH['drop'] + 0.02), (1.05, DEATH['drop'] + 0.12),
+                      (1.35, DEATH['drop']), (2.0, DEATH['drop'])])
+
+
 def death_pose(rig, t):
     """The root-legs give way and splay, the body thuds onto the ground, the flower wilts forward."""
     T_ = t * CLIPS['Death'] / FPS
-    z = curve(T_, [(0, 0), (0.25, 0.08), (0.85, DEATH['drop'] + 0.02), (1.05, DEATH['drop'] + 0.12), (1.35, DEATH['drop']),
-                   (2.0, DEATH['drop'])])
+    z = death_z(T_)
     r = kit.smooth((T_ - 0.3) / 0.9)
     droop = kit.smooth((T_ - 0.7) / 1.0)
     pose = {
@@ -714,16 +847,25 @@ def death_pose(rig, t):
                 mid = (lo + hi) / 2
                 lo, hi = (lo, mid) if lowest(mid) >= 0.06 else (mid, hi)
             pose[name] = (Matrix.Rotation(-hi, 4, axis) @ D0, None)
-    # tendrils fall to the ground: aim them along it
+    # tendrils fall to the ground: aim them along it. The trailing pair lag the body's drop, are
+    # flung up as it falls, slap down when it lands, bounce once and settle.
     fall = kit.smooth((T_ - 0.4) / 1.0)
+    fade = 1 - kit.smooth((T_ - 1.55) / 0.40)
+    up = Vector((0, 0, 1))
     for key, s, n in vine_names():
         A, B, Cp = vine_pts(key, s)
         par = VINES[key][1]
         d1r, d2r = (B - A).normalized(), (Cp - B).normalized()
         flat1 = Vector((d1r.x * 1.6, d1r.y, -0.12)).normalized()
         flat2 = Vector((d2r.x * 1.4, d2r.y, -0.02)).normalized()
-        aim(rig, pose, n + '1', par, d1r.lerp(flat1, fall))
-        aim(rig, pose, n + '2', n + '1', d2r.lerp(flat2, fall))
+        d1, d2 = d1r.lerp(flat1, fall), d2r.lerp(flat2, fall)
+        if key == 'BL':
+            x1, x2 = follow(lambda u: death_z(u) / 1.3, T_, 7.0 if s > 0 else 8.0, zeta=0.28)
+            x1, x12 = max(0.0, x1) * fade, max(0.0, x1 + x2) * fade       # lifted, never pressed into the ground
+            d1 = Matrix.Rotation(x1, 3, d1.cross(up).normalized()) @ d1
+            d2 = Matrix.Rotation(x12, 3, d2.cross(up).normalized()) @ d2
+        aim(rig, pose, n + '1', par, d1)
+        aim(rig, pose, n + '2', n + '1', d2)
     return pose, pod_s
 
 
