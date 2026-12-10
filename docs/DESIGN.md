@@ -1,15 +1,15 @@
 # Beyound-U — design decisions
 
 Working name: **Beyound-U**. Solo developer project.
-Status: planning. Nothing here is built yet except the art test in `art/`.
+Status: in development. Phases 0 to 5 are built and playable, with the Silent Signal story, places to discover and the engagement work. The master goal below (decided 2026-12-10) sets the next phases.
 
 ## The game in one paragraph
 
-You land on an exoplanet and have to stay alive: air, food, water, temperature,
-creatures. You gather, hunt, craft and trade until you can build vehicles,
-equipment, weapons and an army. You then hold territory, defend it, take it from
-others, and travel to other planets, where the environment and the dangers are
-different. The world keeps running when you are away.
+Earth is dying and its people have fled into space. You crash on an exoplanet and have to stay alive: air, food, water,
+temperature, creatures. You gather, hunt, craft and trade until you can build vehicles, equipment, weapons and an army.
+You beat the warden that guards each planet, take its shard and with it control of the planet, and defend it against
+rival factions who want it too. The powers of the shards, together, can bring Earth back to life: revive it, rule it,
+and hold it against everyone who comes for it. The world keeps running when you are away.
 
 ## Decided
 
@@ -18,7 +18,7 @@ different. The world keeps running when you are away.
 | World | Continuous and endless. It keeps running while the player is offline |
 | Offline defence | A base can be attacked while its owner is away. The owner protects it with a shield (bought or earned) or with a standing defence force that fights automatically |
 | New players | Protected for 48 hours by default |
-| Death | Carried items vanish. The player restarts from the last checkpoint, or picks one of their 3 saved checkpoints |
+| Death | Tools stay with you; what you carried drops in a backpack where you fell. The player wakes at a safe checkpoint (changed 2026-12-10) |
 | Planets | All generated, none hand-designed. Generation must produce planets that are strategically interesting, each with its own ecosystem |
 | Roles | Not chosen from a menu. Earned from what the player actually does |
 | Scale | No player limit. Planets can be any size. One strong player holding a whole planet is allowed |
@@ -27,7 +27,7 @@ different. The world keeps running when you are away.
 | Look | Chunky low-poly 3D, following `MODELING_GUIDE.md`. Close camera for survival, zoomed-out camera for colony and strategy |
 | Assets | Made with Blender scripts only. Every model must pass `integrity.py` |
 | Platforms | PC first, tested in the browser. Phones work with touch controls, held sideways |
-| Release | Single-player first, on Steam (decided 2026-12-09; see Release plan). Multiplayer later |
+| Release | Single-player on Steam. First launch: four planets and Earth (decided 2026-12-10). Multiplayer is not planned for now: it is costly |
 | Engine | Three.js in the browser, as long as performance and results hold up. Wrapped as a desktop app for Steam |
 | Price | Free. In-app purchases may be added later; nothing is designed around them yet |
 | Checkpoints | The game keeps the player's 3 most recent checkpoints, made automatically |
@@ -52,6 +52,47 @@ different. The world keeps running when you are away.
    (hunting, trading, building, fighting, exploring) and grants role titles and
    bonuses from those counts.
 
+## The master goal: revive Earth (decided 2026-12-10)
+
+Earth has become unliveable and its people have left for the planets. Each group, you among them, is after the same thing:
+the shards held by the planets' wardens. A shard gives control of its planet and a power; all the powers together can
+revive Earth. Reviving Earth and ruling it is the final goal, and it makes you the winner, but then Earth has to be defended.
+
+- **A warden's shard is control of its planet.** Beat the warden, take the shard: the planet is yours. Each shard also
+  gives a power, an ability you can use (to be designed; for example Heat from the ember world, Water from frost, Life from
+  verdant, Energy from ash). A power works only while you hold its planet.
+- **Rival factions** (other groups from Earth, run by the computer) hunt wardens too, race you to unclaimed planets, and
+  attack planets you hold. They grow stronger over time, so you must keep improving your defence.
+- **Earth** is a planet of its own. With all four powers it can be revived in stages, each one visible on the planet
+  (warmth, then water, then life, then energy and air). Once revived, everyone comes for it: a final siege, then ruling it,
+  with attacks to hold off from time to time.
+- **The Silent Signal becomes this story.** The Halcyon was one of the ships that left Earth; its logs tell what happened.
+  The current ending (call the fleet or stay silent) is replaced by Earth.
+
+### Losing and taking planets: fair and competitive
+
+- **Every attack is announced** when the attackers set out: who, how strong, which planet, and when they arrive. The time
+  to arrive is the travel time between the planets (the same days a journey costs you), and never less than one game day,
+  so the defender always has time to prepare: build, train guards, raise a shield, or fly there.
+- **Control is never lost while you are offline.** Attackers who arrive while you are away wait in orbit; when you come back
+  you are told, and the warning time starts again. (Raids on stored goods still happen while you are away and are fought by
+  your standing defences, as now.)
+- **A siege is won at the altar.** Attackers must hold the altar ring for 60 seconds with none of your defenders standing near
+  it. Turrets, walls, guards and the shield all count, and you can fight there yourself.
+- **Losing a planet** gives its shard to the rival. What you built there stays standing but stops working until you take it
+  back.
+- **Taking it back** works the same way in reverse: you announce the attack, they get the same warning time.
+- **Fair limits:** a planet you have just claimed is protected for a while; a faction attacks only one of your planets at a
+  time; attacks go for your weakest planet, so defence everywhere matters. Exact numbers are tuned in play-tests.
+
+### Travel and the galaxy
+
+- Travel is not instant. Journeys take time and pass through jumps and wormholes, with a flight sequence (launch, the jump,
+  the wormhole, arrival). Each jump is kept short (about 30 to 60 seconds) and can be skipped once you have flown that route;
+  routes offer choices (a wormhole that saves fuel but has its risks).
+- The map of space is a 3D galaxy you can zoom through, from the galaxy to a star system to a planet. At first launch one
+  star system (four planets and Earth) can be visited; the rest of the galaxy is there to see, for later phases.
+
 ## Phases
 
 | Phase | Result |
@@ -62,8 +103,12 @@ different. The world keeps running when you are away.
 | 3. Living world | Traders, settlers, raiders and rival colonists; trading and money; real-hour timers; catch-up after time away. Built so far: 3 rival colonies of named colonists who harvest, grow their base, fight stalkers and talk; standing, gifts, alliance and enemy status; credits and trading; a wandering trader. Colonies now deal, quarrel, go to war and raid each other on their own; a raider band attacks the richest colony or (after two days of protection) the player's shelter; stalkers hunt colonists. Settlers land and either join you (two per finished shelter, gathering into your storage) or the richest colony. Building takes real time and continues while the game is closed (workbench 2 min, rover 15 min, shelter 30 min; tunable). Phase 3 is complete |
 | 4. Colony and conflict | Strategy camera, territory, army, offline defence, shields, 48-hour protection, roles, alliances and war with rival colonists. Built so far: colony view from above with its panel and click-to-place building; territory 22 m around each finished shelter; turrets; a shield raised for 8 real hours at a time; 48 real hours of new-colony protection; raids resolved while away from turrets and armed settlers. Guards are trained at a shelter (three each, five real minutes) and ordered as a squad to guard home, follow the player or attack an enemy colony. A colony with nobody left standing and your people on its land surrenders: it becomes a vassal, pays tribute in crystals, opens its shelters to you, and its land counts as your territory. Finished 2026-12-10: each guard can take its own order (guard, follow, attack, or hold a spot clicked on the ground); colonies at war with you march on your shelter; a colony fights harder on its own land, calls its people home when attacked, gets a turret at level 3, and surrenders only after its land is held empty for 20 seconds; settlers and guards each eat one food a day from storage and leave after two hungry days. Phase 4 is complete |
 | 5. More planets | Planet generator with different environments; travel that costs fuel, food and time. Built: each game has a system of four planets (ember, verdant, frost, ash) generated from the seed, each with its own terrain, climate, resources, stalkers, colonies and look; fuel cells; a rocket (20 real minutes to build; it was an hour until 2026-12-10); a star map; journeys that cost fuel and food and take game days. What you build stays on its planet and is kept. Rebuilt 2026-12-09 so that no planet shares its terrain generator, plants, materials, herd animal, hunter or danger with another (see the table below). Finished 2026-12-10: a planet you return to has carried on (colonies grew, settlers gathered and ate, raids were resolved, with a report on landing); launch, journey and landing are shown; the landing pod stands only on the first planet, the rocket is home elsewhere. Phase 5 is complete. More than four planets is a content task: each needs its own terrain, plants, animals and hunter |
-| 6. Steam release (single-player) | Desktop build, settings and pause menu, saves in the right place, Steam store page and achievements, controller support |
-| 7. Multiplayer (later, if the release does well) | Server, accounts, shared world, player trading |
+| 6. Planet control and rivals | A warden's shard is control of its planet. Rival factions that hunt wardens and attack your planets with announced, fair sieges; retaking planets. The colony work this needs: building upgrades, walls and the other base buildings, a resource bar, a diplomacy screen per faction |
+| 7. Powers and the new opening | Shards give powers (abilities). The opening and the logs retold as the Earth exodus. The old ending replaced |
+| 8. Galaxy and travel | The 3D galaxy map (galaxy, system, planet), jumps and wormholes, the flight sequence |
+| 9. Earth | Earth as a planet of its own: revival in stages with the four powers, the final siege, ruling it |
+| 10. Steam release (single-player) | Desktop build, settings and pause menu, saves in the right place, Steam store page and achievements, controller support. First launch: four planets and Earth |
+| Later | More stars and planets (each one unique). Multiplayer is not planned for now |
 
 ## Planets: each one is its own place
 
@@ -84,6 +129,9 @@ Any gem or ore works for ordinary recipes, so you can settle anywhere. The speci
 cryo crystal and amber resin, so it rewards travelling.
 
 ## The Silent Signal: what pulls you through
+
+Built 2026-12-10. To be retold as the Earth story in phase 7 (see the master goal); the shards, wardens and altars stay.
+
 
 - **Crash opening.** The pod comes down hard and your suit leaks. You patch it at the pod (hold E), fix the radio with 2 ore and a gem, and survive the first night beside the pod while stalkers circle. At dawn the pod's locker gives you a medkit.
 - **Main story.** The radio picks up a signal from an alien altar. Each planet has one altar with a shard, guarded by a warden boss: the Ridgeback Matriarch (ember), the Rime Wyrm (frost), the Bloom Mother (verdant) and the Magma Colossus (ash). Wardens telegraph attacks with red ground, enrage below half health, and go back to sleep and heal if you run. With all four shards you join the beacon at your pod and choose: call the colony fleet (Beacon Keeper) or stay silent and rule (Founder).
@@ -118,8 +166,9 @@ The same play-test afterwards, on two seeds: no deaths in 90 minutes, a blaster 
 
 ## Release plan
 
-Decided 2026-12-09: the single-player game is released on Steam first. Multiplayer is a later version, decided after seeing how the first release does.
-Phase 6 is therefore "Steam release (single-player)"; multiplayer becomes phase 7.
+Decided 2026-12-09: the single-player game is released on Steam first.
+Decided 2026-12-10: the first launch has four planets and Earth, with the master goal complete (phases 6 to 9), then the
+Steam work (phase 10). More stars and planets come in a later phase. Multiplayer is not planned for now: it is costly.
 
 ## Open questions
 
@@ -129,4 +178,6 @@ None blocking phase 1. To settle before the phase that needs them:
    a checkpoint saves the place only (tools stay with you; carried items drop in a backpack you can recover; buildings stay); one is saved every
    2 minutes while the player is healthy and not being hunted, and at once on reaching a shelter; the 3 most recent
    are kept; on death the player has 8 seconds to pick one, otherwise the latest is used.
-2. What in-app purchases may sell, and whether they may affect combat. Needed before phase 6.
+2. What in-app purchases may sell, and whether they may affect combat. Needed before the Steam release (phase 10).
+3. For the master goal (before phase 6 starts): how many rival factions, and where they come from; what each power does;
+   how long a newly claimed planet is protected; what Earth is like (its own terrain, plants and creatures, as every planet).
