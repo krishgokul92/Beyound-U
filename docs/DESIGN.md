@@ -26,8 +26,8 @@ different. The world keeps running when you are away.
 | Timers | Real hours, as in most online games |
 | Look | Chunky low-poly 3D, following `MODELING_GUIDE.md`. Close camera for survival, zoomed-out camera for colony and strategy |
 | Assets | Made with Blender scripts only. Every model must pass `integrity.py` |
-| Platforms | PC first, tested in the browser. Mobile later |
-| Release | Single-player first, to avoid server costs. Multiplayer and a Steam release later |
+| Platforms | PC first, tested in the browser. Phones work with touch controls, held sideways |
+| Release | Single-player first, on Steam (decided 2026-12-09; see Release plan). Multiplayer later |
 | Engine | Three.js in the browser, as long as performance and results hold up. Wrapped as a desktop app for Steam |
 | Price | Free. In-app purchases may be added later; nothing is designed around them yet |
 | Checkpoints | The game keeps the player's 3 most recent checkpoints, made automatically |

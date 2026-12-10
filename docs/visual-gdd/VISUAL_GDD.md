@@ -269,24 +269,24 @@ Storage Tank, Landing Pad, Defence Turret, Rover Bay, Low Wall.
 
 ---
 
-## Status against this document (2026-12-09)
+## Status against this document (updated 2026-12-10)
 
 | Item | Status |
 |---|---|
-| Icon set, cut from the sheet | Done (30 icons in `game/public/icons`) |
+| Icon set | Done (56 icons in `game/public/icons`; newer ones rendered from our own models) |
 | Minimap with terrain, marker shapes, N marker | Done |
 | Bracket reticle and prompt card beside the target | Done |
-| Hotbar: 8 slots on PC, 5 on phone | Done: 4 usable items, crystal, ore, pickaxe, blaster with its charge |
+| Hotbar: 9 slots on PC | Done: 4 usable items, flares, gem, ore, pickaxe, blaster with its charge |
 | Role badge and objective tracker | Done (5 roles, 13 objectives) |
 | Effects: harvest burst, crystal shatter, footstep dust, flee trail, item swirl, checkpoint beam, role ring, low-oxygen vignette | Done |
 | Effects: hit flash, blaster bolt, build preview and build ring | Done |
-| Effects: shield dome | Waiting for phase 4 |
+| Effects: shield dome | Done (colony mode) |
 | Astronaut clips: Harvest, Use item, Death | Done |
 | Astronaut clips: Mine, Shoot (with held pickaxe and blaster) | Done |
 | Astronaut clips: Hit react, Carry, Jetpack, Wave | Not started |
 | Grazer clips: Flee, Graze | Done |
 | Capped glowing oxy bloom | Done |
-| Phone layout | Done. Thumb buttons are Use, Craft, Map and Fire. Run was dropped: pushing the stick further already runs |
+| Phone layout | Done, held sideways (a phone held upright is asked to turn). Thumb buttons: Harvest, Use, Craft, Map, Fire, Jump, Scan, Sprint, Flare |
 | Planet travel map | Done as a list in the rocket's panel (planet, kind, cost, launch); the sheet's drawn star chart is not started |
 | Region map | Not started (the M key enlarges the minimap) |
 | Crafting menu | Done (a list panel; the sheet's grid layout comes when there are more recipes) |
