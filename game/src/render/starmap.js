@@ -6,6 +6,18 @@ import { spaceRenderer, starShell, pointCloud, sprite, makeWorld, ringTexture, s
 import { rng } from '../sim/noise.js';
 import { FACTIONS, ownerOf } from '../sim/factions.js';
 import { wormholes, wormholeState, jumpsBetween } from '../sim/travel.js';
+import { vaelOf, EARTH } from '../sim/world.js';
+import { STAGES } from '../sim/earth.js';
+/** A word for how Earth is doing, for its label on the map. */
+export function earthState(s) {
+  const e = s.earth, own = ownerOf(s, EARTH);
+  if (!e || !e.landed) return 'dying';
+  if (typeof own === 'number') return `held by ${FACTIONS[own].name}`;
+  if (e.ruled) return 'yours';
+  if (e.siege) return 'the final siege';
+  if (e.work) return `${STAGES[e.work.stage].name.toLowerCase()}: the Engine works`;
+  return e.stage ? `${e.stage} of 4 stages` : 'dying';
+}
 import { DAY_LENGTH } from '../sim/sim.js';
 
 const C = (hex) => new THREE.Color(hex);
@@ -54,8 +66,8 @@ function buildGalaxy(low) {
     g.add(sprite(st.color, st.size, st.uncharted ? 0.55 : 1)); g.add(sprite(st.color, st.size * 0.3, 1));
     if (!st.uncharted) { const ring = sprite(st.id === 'home' ? '#3bf3fa' : '#ffb53a', st.size * 0.55, 0.8, ringTexture()); g.add(ring); g.userData.ring = ring; }
     if (st.id === 'sol') {                                   // Earth beside its sun, small and brown
-      const earth = makeWorld('earth', 2.4, 3, 3); earth.position.set(9, 1, 3); g.add(earth); g.userData.earth = earth;
-      g.add(new THREE.PointLight(C('#fff1c8'), 900, 0, 1.6)); scene.add(new THREE.AmbientLight(C('#8a90b8'), 0.35));
+      const earth = makeWorld('earth', 2.4, 3, 3); earth.position.set(8.5, 1, -5.5); g.add(earth); g.userData.earth = earth;
+      g.add(new THREE.PointLight(C('#fff1c8'), 900, 0, 1.6)); scene.add(new THREE.AmbientLight(C('#8a90b8'), 0.7));   // Earth sits to the side of Sol as you first see it: half in light
     }
     scene.add(g); stars.set(st.id, g);
   }
@@ -85,7 +97,7 @@ function buildSystem(s, low) {
     for (let i = 0; i < (low ? 500 : 1400); i++) { const a = r() * Math.PI * 2, rr = 25.5 + (r() + r() - 1) * 1.6; pos.push(Math.cos(a) * rr, (r() - 0.5) * 0.6, Math.sin(a) * rr); const k = 0.25 + r() * 0.3; col.push(k, k * 0.92, k * 0.85); size.push(0.6 + r() * 0.9); }
     const belt = pointCloud(pos, col, size, 220); scene.add(belt);
   }
-  const worlds = s.planets.map((pl) => {
+  const worlds = vaelOf(s.planets).map((pl) => {
     const g = makeWorld(pl.kind, WORLD_R, pl.seed, low ? 3 : 4);
     const own = sprite('#ffffff', WORLD_R * 3.3, 0, ringTexture()), here = sprite('#3bf3fa', WORLD_R * 4.4, 0, ringTexture()), pick = sprite('#ffb53a', WORLD_R * 5.2, 0, ringTexture());
     const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: C('#3bf3fa') }));
@@ -198,15 +210,15 @@ export function createStarmap(host, { low = false } = {}) {
     }
     for (const a of s.attacks.filter((k) => k.state !== 'done')) {
       const fid = a.by === 'you' ? a.faction : a.by, color = a.by === 'you' ? '#3bf3fa' : FACTIONS[fid].color;
-      const from = a.by === 'you' ? worlds[s.planet].position : worlds[s.factions[fid].home].position, to = worlds[a.target].position;
-      if (from === to) continue;
+      const from = (a.by === 'you' ? worlds[s.planet] : worlds[s.factions[fid].home])?.position, to = worlds[a.target]?.position;
+      if (!from || !to || from === to) continue;                                     // Earth is not in this system: its armies are on the galaxy map
       const curve = arc(from.clone(), to.clone(), 5);
       const tube = flowTube(curve, color, 0.12, 0.9); tube.userData = { flow: true, attack: a }; routes.add(tube);
       const k = Math.max(0, Math.min(1, (s.time - (a.launched ?? s.time)) / Math.max(1, a.arrivesAt - (a.launched ?? s.time))));
       const ship = sprite(color, 2.2, 1); ship.position.copy(curve.getPoint(k)); ship.userData = { attackShip: a }; routes.add(ship);
     }
     routes.userData.route = null;
-    if (sel.planet !== null && sel.planet !== s.planet && sel.level === 'planet') {              // the jump route to the world you picked
+    if (sel.planet !== null && sel.planet !== s.planet && sel.level === 'planet' && worlds[s.planet]) {              // the jump route to the world you picked
       const A = worlds[s.planet].position, B = worlds[sel.planet].position, n = jumpsBetween(s.planets, s.planet, sel.planet), curve = arc(A.clone(), B.clone(), 6);
       const line = flowTube(curve, '#ffb53a', 0.1, 0.9); line.userData = { flow: true }; routes.add(line);
       for (let i = 1; i < n; i++) { const d = sprite('#ffd27a', 1.6, 1); d.position.copy(curve.getPoint(i / n)); routes.add(d); }
@@ -234,7 +246,13 @@ export function createStarmap(host, { low = false } = {}) {
       for (const st of STARS) {
         const g = galaxy.userData.stars.get(st.id);
         if (g.userData.ring) g.userData.ring.material.opacity = (st.id === sel.star ? 0.95 : 0.35) * (0.75 + 0.25 * Math.sin(spin * 3));
-        if (g.userData.earth) { const e = g.userData.earth; e.rotation.y += dt * 0.3; e.visible = cam.dist < 200; if (e.visible) place(tag('earth', 'Earth<small>dying</small>', 'sol'), e.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 3.4, 0))); }
+        if (g.userData.earth) {
+          if (s.earth && s.earth.stage >= 3 && g.userData.earth.userData.kind !== 'earthAlive') {       // Earth, green again
+            const old = g.userData.earth, e = makeWorld('earthAlive', 2.4, 3, 3); e.position.copy(old.position); g.remove(old); g.add(e); g.userData.earth = e;
+          }
+          const e = g.userData.earth; e.rotation.y += dt * 0.3; e.visible = cam.dist < 200;
+          if (e.visible) place(tag('earth', `Earth<small>${s.planet === EARTH ? 'you are here' : earthState(s)}</small>`, 'sol'), e.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 3.4, 0)));
+        }
         const near = cam.dist < 320 || !st.uncharted;
         if (near) place(tag('st' + st.id, st.uncharted ? `${st.name}<small>uncharted</small>` : st.id === 'home' ? `${st.name}<small>your worlds</small>` : `${st.name}<small>Earth</small>`, st.uncharted ? 'far' : st.id === 'home' ? 'home' : 'sol'), new THREE.Vector3(...st.at).add(new THREE.Vector3(0, 6, 0)));
       }
@@ -271,7 +289,7 @@ export function createStarmap(host, { low = false } = {}) {
 
   return {
     /** Open on your system with this world picked, or on a level and id you name. */
-    open(s, level = 'system', id = null) { state = s; dressed = ''; if (!system || systemFor !== s) { system = buildSystem(s, low); systemFor = s; } sel.planet = id ?? s.planet; focus(level, level === 'planet' ? sel.planet : level === 'galaxy' ? id || 'home' : null, true); if (level === 'planet') { cam.target.copy(worldAt(s, s.planets[sel.planet])); } },
+    open(s, level = 'system', id = null) { state = s; dressed = ''; if (!system || systemFor !== s) { system = buildSystem(s, low); systemFor = s; } sel.planet = level === 'planet' ? id ?? s.planet : s.planet === EARTH ? null : s.planet; focus(level, level === 'planet' ? sel.planet : level === 'galaxy' ? id || 'home' : null, true); if (level === 'planet') { cam.target.copy(worldAt(s, s.planets[sel.planet])); } },
     focus, update, sel, onChange: (f) => listeners.push(f),
     clear() { for (const el of tags.values()) el.remove(); tags.clear(); },
   };

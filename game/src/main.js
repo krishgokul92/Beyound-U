@@ -33,9 +33,12 @@ async function fly(id, kind = 'jump') {
   sound.handle({ type: 'launch' }, state);
   await view.launch(rocketHere(state));
   flying = true;
-  const flight = await space.fly({ from: from.id, to: id, fromName: from.name, toName: to.name, fromKind: from.kind, toKind: to.kind, fromSeed: from.seed, toSeed: to.seed,
+  const look = (pl) => (pl.kind === 'earth' && state.earth && state.earth.stage >= 3 ? 'earthAlive' : pl.kind);     // Earth from space: green again once Life has run
+  const flight = await space.fly({ from: from.id, to: id, fromName: from.name, toName: to.name, fromKind: look(from), toKind: look(to), fromSeed: from.seed, toSeed: to.seed,
     kind, jumps: route.jumps, canSkip: flown(state, from.id, id, kind), trip: state.stats.travels || 0 });
   if (!travel(state, id, kind, flight)) { flying = false; cinematic = false; space.hide(); return false; }
+  const landedEv = state.events.find((e) => e.type === 'landed');
+  state.firstVisit = !!(landedEv && landedEv.first);
   state.arrival = state.events.splice(0).filter((e) => e.type !== 'landed');      // what happened back there is told after landing
   state.justLanded = true;
   save();
@@ -104,7 +107,8 @@ if (state.justLanded) {
   cinematic = true;
   const arrival = state.arrival || []; delete state.arrival;
   const flight = state.lastFlight; delete state.lastFlight;
-  view.landing().then(() => { cinematic = false; state.events.push({ type: 'landed', planet: state.planet, flight }, ...arrival); });
+  const first = !!state.firstVisit; delete state.firstVisit;
+  view.landing().then(() => { cinematic = false; state.events.push({ type: 'landed', planet: state.planet, flight, first }, ...arrival); });
   setTimeout(() => sound.handle({ type: 'launch', landing: true }, state), 300);
 }
 document.getElementById('loading').classList.add('done');

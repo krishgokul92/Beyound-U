@@ -167,6 +167,8 @@ export const CODEX = {
   shellback: ['Shellback', 'Ash world. Too armoured to run: it curls into its shell and waits for the danger to pass.'],
   spitter: ['Spitter', 'Ash world. Keeps its distance and spits fire where you stand. Watch for the ring and step out.'],
   colossus: ['Magma Colossus', 'Warden of the ash shard. Pounds the ground into lava and breathes fire in a line.'],
+  scarab: ['Scarab', 'Earth. A dune beetle that outlived everything. Herds walk in single file behind one leader, and dig into the dust when startled.'],
+  scrapjaw: ['Scrapjaw', 'Earth. Folds itself into a heap that looks like scrap steel and waits. It wakes when you come close, or start mining beside it. A scan shows which heaps are alive.'],
 };
 export const CODEX_REWARD = { creature: 25, warden: 100, all: 500 };
 const WARDEN_KINDS = ['matriarch', 'wyrm', 'bloom', 'colossus'];          // the wardens' kinds, as in story.js BOSSES

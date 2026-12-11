@@ -141,6 +141,8 @@ export function makeWorld(kind, radius, seed = 1, detail = 3) {
     if (kind === 'ash' && h < -0.02 && n > 0.58) c.copy(lava);
     if (kind === 'verdant' && h < -0.026) c.copy(C('#2f7fa0'));
     if (kind === 'earth' && h < -0.022) c.copy(water).lerp(C('#4a4038'), 0.75);              // the seas are mostly gone
+    if (kind === 'earthAlive' && h < -0.012) c.copy(water);                                    // brought back: blue seas again
+    if (kind === 'earthAlive' && lat > 0.8) c.copy(ice);
     c.offsetHSL(0, 0, (n - 0.5) * 0.06);
     for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
   }

@@ -57,6 +57,9 @@ MATERIALS = {  # name: (roughness, emission hex, strength)
     'glow_cyan': (0.4, '#3BF3FA', 4.0), 'glow_magenta': (0.3, '#C81FB4', 0.55), 'glow_leaf': (0.5, '#2BD0F0', 1.6),
     'glow_amber': (0.4, '#FFB53A', 5.0),
     'glow_red': (0.4, '#FF3A4A', 3.0),
+    # the Earth Engine's four shards, lit one by one in the game: large surfaces, so a low strength keeps their colour
+    'glow_heat': (0.6, '#FF8A3A', 0.8), 'glow_water': (0.6, '#7FD8FF', 0.6),
+    'glow_life': (0.6, '#5AD17B', 0.7), 'glow_energy': (0.6, '#FFD166', 0.6),
 }
 _mats = {}
 

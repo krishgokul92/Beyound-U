@@ -7,6 +7,7 @@ const STYLE = {
   frost: { root: 52, scale: [0, 2, 4, 6, 7, 9, 11], chords: [[0, 2, 4], [1, 3, 5], [4, 6, 1], [3, 5, 0]], bar: 11, pluck: 0.35, wave: 'sine', bright: 2400 },       // E lydian: glassy, slow
   verdant: { root: 55, scale: [0, 2, 4, 7, 9], chords: [[0, 1, 2], [3, 4, 1], [2, 3, 0], [1, 2, 4]], bar: 6, pluck: 0.8, wave: 'triangle', bright: 1800 },          // G pentatonic: lively
   ash: { root: 45, scale: [0, 1, 3, 5, 7, 8, 10], chords: [[0, 2, 4], [1, 3, 5], [5, 0, 2], [6, 1, 3]], bar: 9, pluck: 0.4, wave: 'sawtooth', bright: 900 },       // A phrygian: dark, heavy
+  earth: { root: 48, scale: [0, 2, 3, 5, 7, 8, 10], chords: [[0, 2, 4], [5, 0, 2], [3, 5, 0], [6, 1, 3]], bar: 10, pluck: 0.45, wave: 'triangle', bright: 1100 },  // C aeolian: home, and a long way gone
 };
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
@@ -137,15 +138,16 @@ export function createAmbience(ctx, out, noise, files) {
       playFile(file);
       const synth = file ? 0.35 : 1;                                  // with a recording, the generated wind only adds storms and lava
       // wind: every planet has some; frost has the most, and a blizzard howls
-      const windLevel = ({ ember: 0.16, frost: 0.26, verdant: 0.08, ash: 0.12 }[k]) * night * (storm && k === 'frost' ? 3.2 : 1) * synth + (storm && k === 'frost' && file ? 0.15 : 0);
+      const windLevel = ({ ember: 0.16, frost: 0.26, verdant: 0.08, ash: 0.12, earth: 0.2 }[k] ?? 0.14) * night * (storm && (k === 'frost' || k === 'earth') ? 3.2 : 1) * synth + (storm && (k === 'frost' || k === 'earth') && file ? 0.15 : 0);
       wind.gain.setTargetAtTime(windLevel, t, 1.5); depth.gain.setTargetAtTime(windLevel * 0.6, t, 1.5);
-      band.frequency.setTargetAtTime(k === 'frost' ? (storm ? 900 : 650) : k === 'ash' ? 300 : 480, t, 2);
+      band.frequency.setTargetAtTime(k === 'frost' ? (storm ? 900 : 650) : k === 'ash' ? 300 : k === 'earth' ? (storm ? 700 : 420) : 480, t, 2);
       rumble.gain.setTargetAtTime(k === 'ash' ? (0.35 + 0.9 * mood.nearLava + (storm ? 0.6 : 0)) * synth : 0, t, 1);
       if (file || t < nextCritter) return;
       // little life: insects on verdant, crackling rock on ash, ice ticking on frost, distant calls on ember
       if (k === 'verdant') { const n = mood.night ? 3 : 1; for (let i = 0; i < n; i++) { const f = 3200 + Math.random() * 2600; for (let j = 0; j < 3; j++) chirp(t + i * 0.3 + j * 0.06, f, f * 1.05, 0.04, 0.03); } nextCritter = t + 0.6 + Math.random() * (mood.night ? 1 : 3); }
       else if (k === 'ash') { for (let i = 0; i < 4; i++) crackle(t + Math.random() * 0.8, 0.05 + 0.15 * mood.nearLava); nextCritter = t + 0.8 + Math.random() * 1.5; }
       else if (k === 'frost') { chirp(t, 5200 + Math.random() * 1500, 4000, 0.03, 0.02); nextCritter = t + 2 + Math.random() * 5; }
+      else if (k === 'earth') { for (let i = 0; i < 3; i++) crackle(t + Math.random() * 0.6, 0.03); nextCritter = t + 4 + Math.random() * 6; }   // grit and loose metal in the wind
       else { const f = 160 + Math.random() * 60; chirp(t, f, f * 0.7, 1.1, 0.035 * night); nextCritter = t + 9 + Math.random() * 14; }
     },
   };

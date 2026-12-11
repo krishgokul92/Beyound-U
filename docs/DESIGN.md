@@ -1,7 +1,7 @@
 # Beyound-U — design decisions
 
 Working name: **Beyound-U**. Solo developer project.
-Status: in development. Phases 0 to 5 are built and playable, with the Silent Signal story, places to discover and the engagement work. The master goal below (decided 2026-12-10) sets the next phases.
+Status: in development. Phases 0 to 9 are built and playable: survival, the colony, the rival factions and the powers, the galaxy and its flights, and the master goal through to reviving and ruling Earth. Phase 10, the Steam release, is next.
 
 ## The game in one paragraph
 
@@ -91,7 +91,7 @@ revive Earth. Reviving Earth and ruling it is the final goal, and it makes you t
   the wormhole, arrival). Each jump is kept short (about 30 to 60 seconds) and can be skipped once you have flown that route;
   routes offer choices (a wormhole that saves fuel but has its risks).
 - The map of space is a 3D galaxy you can zoom through, from the galaxy to a star system to a planet. At first launch the
-  Vael system (four planets) can be visited, and Earth at Sol once phase 9 opens the way; the rest of the galaxy is there to
+  Vael system (four planets) can be visited, and Earth at Sol by the crossing once the Earth Engine is built; the rest of the galaxy is there to
   see, for later phases.
 
 ## Phases
@@ -107,7 +107,7 @@ revive Earth. Reviving Earth and ruling it is the final goal, and it makes you t
 | 6. Planet control and rivals | A warden's shard is control of its planet. Rival factions that hunt wardens and attack your planets with announced, fair sieges; retaking planets. The colony work this needs: building upgrades, walls and the other base buildings, a resource bar, a diplomacy screen per faction. Built 2026-12-10: three factions (Ardent Covenant, Meridian Concord, Thornwell Union) that take their own worlds on days 4, 7 and 10 unless you get there first; attacks announced with at least a day's warning and held while you are offline; sieges at the altar (troops hold the ring a minute), decided by your standing defence on worlds you are not on; shields turn attacks away; lost worlds stop your buildings; assaults to take them back; walls, oxygen generator, solar array, landing pad; upgrades for shelters, turrets and shield generators; resource bar, build bar and building panel in the colony view; faction screen with barter, gifts, pact, truce and war. The storage tank and rover bay from the visual plan were left out |
 | 7. Powers and the new opening | Shards give powers (abilities). The opening and the logs retold as the Earth exodus. The old ending replaced. Built 2026-12-10: Heat, Water, Life and Energy, each a passive and an ability (keys 5 to 8) that works while you hold its world; four title cards before the crash; the Halcyon's logs retold; the four shards build the Earth Engine at your pod (the road to Earth follows in phases 8 and 9) |
 | 8. Galaxy and travel | The 3D galaxy map (galaxy, system, planet), jumps and wormholes, the flight sequence. Built 2026-12-11: a star map (J, or T at the rocket) you zoom through from the galaxy (Vael, your star; Sol, Earth's; eight uncharted stars; the Halcyon's course) to the Vael system (who holds each world, the jump routes, two wormholes with their open and closed times, armies on their way) to one world with its routes and what each needs. The jump route is one jump per orbit apart, a day each, and always works; the two wormholes (one always joins the two worlds furthest apart) take a quarter of a day and 3 fuel but open only two days in three and are rough. Flights are flown: leaving orbit, the jump tunnel, a field of rock with salvage canisters at each jump point and a gate to the next jump, or one run down the wormhole dodging rifts, then the new world filling the sky. Hull lost hurts you and keeps the rocket in repair (6 real seconds a point); a route flown once can be skipped (clean on the jump route, an average beating in a wormhole). Armies never use wormholes, so the warning before an attack is always the whole jump route |
-| 9. Earth | Earth as a planet of its own: revival in stages with the four powers, the final siege, ruling it |
+| 9. Earth | Earth as a planet of its own: revival in stages with the four powers, the final siege, ruling it. Built 2026-12-11: Earth is the fifth planet, at Sol, reached only by the crossing (three long jumps, two days, 12 fuel cells and 4 food, gold jump tunnels) once the Earth Engine is built; armies take the crossing too, so an attack on Earth is always announced two days ahead. Earth has its own ground (a dry sea floor with dunes, dry riverbeds and ruined city towers), its own things (air cells, seed tins, dew traps, sea glass, scrap steel), its own animals (scarabs, scrapjaws), its own records of the people who left (six, in its wrecks and outposts) and no warden. The Engine comes down with you to the plaza of the old city and runs four stages there, each started with E, needing its power's world held and Earth's scrap and glass plus a material from that world, and taking 8 to 11 real minutes that carry on while you are away: Warmth (no more freezing nights), Water (rain; the seabed and riverbeds fill, and wading refills your water), Life (green ground, saplings everywhere, everything regrows twice as fast) and Energy and air (the air is good to breathe and the dust storms end). Each stage is seen happening: the sky, the light and the ground change, the sea rises, the trees grow, a shard lights on the Engine. When Earth breathes, every faction not in a pact with you sets out for it at once (anything else they had planned is called off), landing two game days later, 45 seconds apart; they fight each other as well as you. Hold the Engine and you rule Earth: the ending card, the title Ruler of Earth, 80 credits a day while you hold it, and attacks from time to time after. Lose it and Earth stays alive but theirs, until an assault takes it back. If every faction is in a pact with you, nobody comes and Earth is yours in peace |
 | 10. Steam release (single-player) | Desktop build, settings and pause menu, saves in the right place, Steam store page and achievements, controller support. First launch: four planets and Earth |
 | Later | More stars and planets (each one unique). Multiplayer is not planned for now |
 
@@ -116,15 +116,15 @@ revive Earth. Reviving Earth and ruling it is the final goal, and it makes you t
 Decided 2026-12-09: a planet is never a recolour of another. Each has its own terrain shape, plants, materials, creatures (with their own behaviour) and danger.
 All creatures in the game keep six limbs; everything else differs.
 
-| | Ember (start) | Frost | Verdant | Ash |
-|---|---|---|---|---|
-| Terrain | Rolling plains inside a mountain ring | Flat ice sheets on stepped levels, cut by sharp crevasse ridges | Close-packed round hills and basins with flat mesas | Crater field with raised rims and lava channels |
-| Air / food / water | Oxy bloom, Ember bulb, Aqua pod | Frost lichen, Snowberry, Melt-ice | Air spore, Honey gourd, Dew vine | Vent moss, Cinder root, Steam cap |
-| Gem / ore | Crystal, Ore | Cryo crystal, Iron-ice | Amber resin, Heartwood | Obsidian, Sulfur |
-| Herd animal | Grazer: flees | Woolback: slow, huddles; standing with the herd keeps you warm | Hopper: small, big swarms, scatters in hops | Shellback: armoured, curls up instead of fleeing |
-| Predator | Stalker: night hunter from a lair | Burrower: lies buried and bursts out when you walk over it | Lurkers: packs of three that surround you, day and night | Spitter: keeps its distance and spits fire you can sidestep |
-| Danger | Cold nights | Blizzards: you freeze unless sheltered, in the rover or among woolbacks | Night spores: air runs out much faster after dark | Lava underfoot, and ember-fall during eruptions |
-| Only made from here | | Cryo capacitor: blaster holds twice the charge | Resin stim: heals far more than a medkit | Obsidian plating: you take less damage |
+| | Ember (start) | Frost | Verdant | Ash | Earth (at Sol) |
+|---|---|---|---|---|---|
+| Terrain | Rolling plains inside a mountain ring | Flat ice sheets on stepped levels, cut by sharp crevasse ridges | Close-packed round hills and basins with flat mesas | Crater field with raised rims and lava channels | A dry sea floor: the old seabed white with salt, long dunes driven by one wind, dry riverbeds, ruined city towers. The seabed and rivers fill again at the Water stage |
+| Air / food / water | Oxy bloom, Ember bulb, Aqua pod | Frost lichen, Snowberry, Melt-ice | Air spore, Honey gourd, Dew vine | Vent moss, Cinder root, Steam cap | Air cell, Seed tin, Dew trap (left behind in the ruins) |
+| Gem / ore | Crystal, Ore | Cryo crystal, Iron-ice | Amber resin, Heartwood | Obsidian, Sulfur | Sea glass, Scrap steel |
+| Herd animal | Grazer: flees | Woolback: slow, huddles; standing with the herd keeps you warm | Hopper: small, big swarms, scatters in hops | Shellback: armoured, curls up instead of fleeing | Scarab: walks in single file behind one leader; when startled it digs into the dust and waits |
+| Predator | Stalker: night hunter from a lair | Burrower: lies buried and bursts out when you walk over it | Lurkers: packs of three that surround you, day and night | Spitter: keeps its distance and spits fire you can sidestep | Scrapjaw: lies folded among the ruins looking like a scrap heap; it wakes when you come close or mine beside it; a scan shows which heaps are alive |
+| Danger | Cold nights | Blizzards: you freeze unless sheltered, in the rover or among woolbacks | Night spores: air runs out much faster after dark | Lava underfoot, and ember-fall during eruptions | The dying world itself: freezing nights, thin air, dust storms that clog your filters. The Engine's stages lift them one by one |
+| Only made from here | | Cryo capacitor: blaster holds twice the charge | Resin stim: heals far more than a medkit | Obsidian plating: you take less damage | Nothing to craft: Earth's scrap and glass pay for the Engine's stages |
 
 Any gem or ore works for ordinary recipes, so you can settle anywhere. The special recipes need that planet's own material, and the Thermal suit needs both
 cryo crystal and amber resin, so it rewards travelling.
@@ -156,7 +156,7 @@ The same play-test afterwards, on two seeds: no deaths in 90 minutes, a blaster 
 - **Exploring builds the rocket.** It needs 16 ore, 16 gems and 3 rocket parts, found in wrecks and outposts.
 - **Something new each day** (from day 2, each morning): a meteor shower (break the meteorites before they crumble), a ship coming down in flames
   (a rich wreck with a rocket part and a log), a stranded settler (save them in time and they join you, or pay you back), or the trader's caravan with off-world minerals, flares and rocket parts.
-- **Collecting.** Scanning a creature kind for the first time adds it to the codex (+25 credits, a warden +100). All twelve: +500 and a scanner that recharges twice as fast.
+- **Collecting.** Scanning a creature kind for the first time adds it to the codex (+25 credits, a warden +100). All fourteen (Earth's scarab and scrapjaw joined the twelve in phase 9): +500 and a scanner that recharges twice as fast.
   All twelve Halcyon logs: the captain's last message, +400 credits, and a blaster that hits a quarter harder.
 
 - **Combat feel.** A hard hit (a kill, a parry, a big blow to you, a warden falling) freezes the world for a few frames; damage numbers rise where hits land; the camera shakes on kills and hard hits.
@@ -182,3 +182,4 @@ None blocking phase 1. To settle before the phase that needs them:
 2. What in-app purchases may sell, and whether they may affect combat. Needed before the Steam release (phase 10).
 3. For the master goal (before phase 6 starts): how many rival factions, and where they come from; what each power does;
    how long a newly claimed planet is protected; what Earth is like (its own terrain, plants and creatures, as every planet).
+   Settled in phases 6 to 9: three factions, the four powers, an hour of protection, and Earth as described in the planet table.

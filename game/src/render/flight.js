@@ -86,7 +86,7 @@ export function createFlight(host, { low = false, materials = null, sound = () =
           vec3 c = mix(a, b, streak) * (glow + streak * 2.2);
           gl_FragColor = vec4(c * fade, fade * (glow + streak)); }`,
     });
-    const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 420, 24, 1, true), tunnelMat('#3bb8ff', '#ffffff'));
+    const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 420, 24, 1, true), plan.kind === 'crossing' ? tunnelMat('#ffb53a', '#fff1c8') : tunnelMat('#3bb8ff', '#ffffff'));   // the crossing runs past the core: gold
     tunnel.rotation.x = Math.PI / 2; tunnel.position.z = -170; tunnel.visible = false; scene.add(tunnel);
     const worm = new THREE.Mesh(new THREE.CylinderGeometry(TUNNEL + 1.6, TUNNEL + 1.6, 420, 28, 1, true), tunnelMat('#8a3bff', '#ff4fd8'));
     worm.rotation.x = Math.PI / 2; worm.position.z = -170; worm.visible = false; scene.add(worm);
@@ -140,7 +140,8 @@ export function createFlight(host, { low = false, materials = null, sound = () =
 
     let hull = 100, salvage = 0, t = 0, legI = 0, legT = 0, shake = 0, spawnT = 0, canT = 1.2, fov = 62, last = performance.now();
     const say = (text) => { q('.fleg').textContent = text; };
-    const legName = (l) => ({ depart: `Leaving ${plan.fromName}`, jump: `Jump ${l.n} of ${jumps}`, cruise: l.last ? `Jump point ${l.n} of ${jumps} · ${plan.toName} ahead` : `Jump point ${l.n} of ${jumps}`, wormhole: 'Through the wormhole', arrive: `Arriving at ${plan.toName}` })[l.kind];
+    const cross = plan.kind === 'crossing';
+    const legName = (l) => ({ depart: `Leaving ${plan.fromName}`, jump: cross ? `The crossing: jump ${l.n} of ${jumps}` : `Jump ${l.n} of ${jumps}`, cruise: l.last ? `Jump point ${l.n} of ${jumps} · ${cross ? (plan.toName === 'Earth' ? 'Sol and Earth' : 'Vael and ' + plan.toName) : plan.toName} ahead` : cross ? `Across the core · jump point ${l.n} of ${jumps}` : `Jump point ${l.n} of ${jumps}`, wormhole: 'Through the wormhole', arrive: `Arriving at ${plan.toName}` })[l.kind];
     say(legName(legs[0]));
     sound('flaunch');
 

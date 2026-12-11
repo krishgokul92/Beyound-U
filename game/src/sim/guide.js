@@ -9,7 +9,11 @@ import { craftCheck, isClass, CLASS_NAME } from './sim.js';
 import { siteOpen } from './story.js';
 import { todays, DAILY } from './events.js';
 import { activeAttack, ownerOf, planetDefence, planetShielded, FACTIONS, SIEGE } from './factions.js';
-import { DAY_LENGTH } from './sim.js';
+import { DAY_LENGTH, temperature } from './sim.js';
+import { heartOf } from './world.js';
+import { onEarth, nextStage, stageProblem, stageLeft, costText, FREEZE, STAGES } from './earth.js';
+import { hasPower, POWERS } from './powers.js';
+import { routesTo } from './travel.js';
 /** Game seconds as a clock: m:ss, or h:mm:ss for long waits. */
 const clockOf = (t) => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
 export { clockOf };
@@ -65,12 +69,12 @@ export function advise(s, opts = {}) {
     return { level: 'danger', id: 'boss', title: `${def.name}${b.enraged ? ' (enraged)' : ''}: ${pct}%`, text: p.tools.blaster ? 'Step out of the red zones before they flash, then keep firing (F). Run far away to escape.' : 'You have no blaster: run! Sprint (Shift). It will not follow you far from the altar.', target: p.tools.blaster ? null : toHome(s) };
   }
   // ---- the planet itself is under attack, or you are taking it
-  const atk = activeAttack(s), altarHere = sites(s.seed).find((k) => k.type === 'altar');
+  const atk = activeAttack(s), altarHere = heartOf(s.seed), heart = onEarth(s) ? 'Engine' : 'Altar', heartWord = onEarth(s) ? 'Engine' : 'altar';
   if (atk && atk.target === s.planet && altarHere) {
-    const name = FACTIONS[atk.by === 'you' ? atk.faction : atk.by].name, left = atk.arrivesAt - s.time, at = { x: altarHere.x, z: altarHere.z, label: 'Altar' };
+    const name = FACTIONS[atk.by === 'you' ? atk.faction : atk.by].name, left = atk.arrivesAt - s.time, at = { x: altarHere.x, z: altarHere.z, label: heart };
     if (atk.by !== 'you') {
-      if (atk.state === 'siege') return { level: 'danger', id: 'siege', title: `${name} are taking the altar: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: 'Get to the altar and stand your ground: while you or your guards are near it they cannot take it. Drive them off (F).', target: at };
-      if (left < DAY_LENGTH * 0.3) return { level: 'danger', id: 'attack-here', title: `${name} land in ${clockOf(left)}`, text: 'They will march on the altar. Be there, with guards stationed beside it (V), turrets and walls round it, or your shield raised.', target: at };
+      if (atk.state === 'siege') return { level: 'danger', id: 'siege', title: `${name} are taking the ${heartWord}: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: `Get to the ${heartWord} and stand your ground: while you or your guards are near it they cannot take it. Drive them off (F).`, target: at };
+      if (left < DAY_LENGTH * 0.3) return { level: 'danger', id: 'attack-here', title: `${name} land in ${clockOf(left)}`, text: `They will march on the ${heartWord}. Be there, with guards stationed beside it (V), turrets and walls round it, or your shield raised.`, target: at };
     } else if (s.time >= atk.arrivesAt) return { level: 'danger', id: 'assault', title: `Take the altar: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: `Clear ${name}'s troops from the altar and stand in the ring. It is yours after a minute with none of them near it.`, target: at };
   }
   if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
@@ -99,6 +103,9 @@ export function advise(s, opts = {}) {
     return { level: 'danger', id: 'blizzard', title: 'Blizzard: you are freezing', text: 'Get into a shelter or your rover, or stand right among the woolbacks: their warmth protects you.', target: toHome(s) || (herd && { x: herd.x, z: herd.z, label: 'Woolbacks' }) };
   }
   if (s.weather.storm && env.hazard === 'lava') return { level: 'warn', id: 'eruption', title: 'Eruption: embers are falling', text: 'Keep moving and step out of any red ring on the ground. A shelter keeps you safe.', target: toHome(s) };
+  if (onEarth(s) && temperature(s) < FREEZE.below && !sheltered(s) && !p.driving && !p.tools.thermal && !hasPower(s, 'ember'))
+    return { level: 'danger', id: 'freezing', title: 'Earth\'s night is killing cold', text: 'Get into a shelter or your rover, or wear a thermal suit. The Engine\'s Warmth stage ends these nights for good.', target: toHome(s) };
+  if (s.weather.storm && env.hazard === 'dust' && !sheltered(s) && !p.driving) return { level: 'warn', id: 'dust', title: 'Dust storm: your filters clog', text: 'Air runs out twice as fast out here. Carry air cells, or wait it out in a shelter or the rover.', target: toHome(s) };
   if (s.weather.storm && env.hazard === 'spores' && !sheltered(s)) return { level: 'warn', id: 'spores', title: 'Night spores: your air runs out fast', text: 'Carry spare air plants, or wait for dawn in your shelter.', target: toHome(s) };
 
   const attack = s.raids.find((r) => r.to === 'player');
@@ -118,8 +125,8 @@ export function advise(s, opts = {}) {
     if (here || left < DAY_LENGTH * 0.5) {
       const def = planetDefence(s, atk.target), shield = planetShielded(s, atk.target);
       return { level: 'warn', id: 'attack', title: `${name} attack ${s.planets[atk.target].name} in ${clockOf(left)}`,
-        text: shield ? 'Your shield there is up: they will be turned away.' : here ? `Your standing defence by the altar: ${def} against their ${atk.strength}. Build turrets and walls by the altar, station guards there (V), or be there yourself.` : `Your standing defence there: ${def} against their ${atk.strength}. Go there, or raise its shield, before they land.`,
-        target: here && altarHere ? { x: altarHere.x, z: altarHere.z, label: 'Altar' } : null };
+        text: shield ? 'Your shield there is up: they will be turned away.' : here ? `Your standing defence by the ${heartWord}: ${def} against their ${atk.strength}. Build turrets and walls by it, station guards there (V), or be there yourself.` : `Your standing defence there: ${def} against their ${atk.strength}. Go there, or raise its shield, before they land.`,
+        target: here && altarHere ? { x: altarHere.x, z: altarHere.z, label: heart } : null };
     }
   }
   const phase = dayPhase(s);
@@ -157,8 +164,8 @@ export function advise(s, opts = {}) {
       : { level: 'danger', id: 'night1', title: 'The floodlight is out!', text: 'The stalkers are coming in. Hold E at the pod to crank the light back on, or throw a flare (G).', target: { x: POD.x, z: POD.z, label: 'Pod' } };
   }
   const holder = ownerOf(s);
-  if (typeof holder === 'number' && !(atk && atk.by === 'you' && atk.target === s.planet)) return { level: 'goal', id: 'held', title: `${FACTIONS[holder].name} hold this world`, text: 'They beat its warden and keep its shard at the altar. To take it back, declare an assault from your rocket\'s star chart (T at the rocket).', target: null };
-  if (atk && atk.by === 'you' && atk.target === s.planet && s.time < atk.arrivesAt) return { level: 'goal', id: 'assault-wait', title: `Your assault opens in ${clockOf(atk.arrivesAt - s.time)}`, text: `${FACTIONS[atk.faction].name} have been warned and are reinforcing the altar. Get ready: medkits, a full blaster, guards to follow you.`, target: altarHere ? { x: altarHere.x, z: altarHere.z, label: 'Altar' } : null };
+  if (typeof holder === 'number' && !(atk && atk.by === 'you' && atk.target === s.planet)) return { level: 'goal', id: 'held', title: `${FACTIONS[holder].name} hold this world`, text: onEarth(s) ? 'They took the Engine. To take Earth back, declare an assault from the star map (J).' : 'They beat its warden and keep its shard at the altar. To take it back, declare an assault from the star map (J).', target: null };
+  if (atk && atk.by === 'you' && atk.target === s.planet && s.time < atk.arrivesAt) return { level: 'goal', id: 'assault-wait', title: `Your assault opens in ${clockOf(atk.arrivesAt - s.time)}`, text: `${FACTIONS[atk.faction].name} have been warned and are reinforcing the ${heartWord}. Get ready: medkits, a full blaster, guards to follow you.`, target: altarHere ? { x: altarHere.x, z: altarHere.z, label: heart } : null };
   if (st.step === 'signal' || (st.step === 'prepare' && p.tools.blaster)) {
     const altar = sites(s.seed).find((k) => k.type === 'altar'), here = kindOf(s.seed), have = st.fragments.includes(here);
     if (!have && b && b.state === 'dead') return { level: 'goal', id: 'shard', title: 'Take the signal shard', text: 'The warden is down. Walk into the altar ring and hold E.', target: { x: altar.x, z: altar.z, label: 'Altar' } };
@@ -172,6 +179,10 @@ export function advise(s, opts = {}) {
     if (s.planet === 0) return { level: 'goal', id: 'assemble', title: 'All four shards: go home to your pod', text: 'Hold E at the pod to join the shards into the Earth Engine.', target: { x: POD.x, z: POD.z, label: 'Pod' } };
     return { level: 'goal', id: 'assemble', title: 'All four shards: fly home', text: `Your pod is on ${s.planets[0].name}. Stand at your rocket and press T.`, target: null };
   }
+
+  // ---- Earth: take the Engine there, bring it back to life, hold it
+  const earth = earthGoal(s, p);
+  if (earth) return earth;
 
   // ---- the first steps
   if (s.stats.distance < 6 && s.played < 120 && !st.opening)
@@ -187,9 +198,42 @@ export function advise(s, opts = {}) {
     text: need ? need.text : goal.hint ? goal.hint(s) : '', target: need ? need.target : goal.where ? goal.where(s) : null };
 }
 
+/** What to do about Earth, once the Engine is built: fly it there, run its stages, hold the plaza, rule. */
+function earthGoal(s, p) {
+  const e = s.earth;
+  if (!e || s.story.ending !== 'engine') return null;
+  if (!onEarth(s)) {
+    if (e.ruled || e.alive) return null;
+    const rocket = s.buildings.find((k) => k.type === 'rocket'), route = routesTo(s, 4)[0], fuel = p.inventory.fuel, food = held(s, 'food');
+    const short = fuel < route.fuel ? `${route.fuel - fuel} more fuel cells (C)` : food < route.food ? `${route.food - food} more food` : '';
+    return { level: 'goal', id: 'earth-go', title: e.landed ? 'Back to Earth' : 'Take the Engine to Earth',
+      text: `Open the star map (J), pick Sol, and fly the crossing from your rocket: ${route.jumps} long jumps, ${route.fuel} fuel cells, ${route.food} food.${short ? ` You still need ${short}.` : ''}`,
+      target: rocket ? { x: rocket.x, z: rocket.z, label: 'Rocket' } : null };
+  }
+  const plaza = heartOf(s.seed), at = plaza && { x: plaza.x, z: plaza.z, label: 'Engine' };
+  if (e.siege) {
+    const next = s.attacks.filter((a) => a.final && a.state === 'enroute').sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
+    if (next) return { level: 'warn', id: 'final', title: `The final siege: ${FACTIONS[next.by].name} land in ${clockOf(next.arrivesAt - s.time)}`, text: 'Every faction is coming for Earth. Ring the Engine with turrets and walls, station your guards there (V), raise a shield, and be there when they land.', target: at };
+    return null;
+  }
+  if (e.ruled) return null;
+  const st = nextStage(s);
+  if (!st) return null;
+  if (e.work) return { level: 'goal', id: 'earth-work', title: `The Engine is working: ${STAGES[e.work.stage].name} · ${clockOf(stageLeft(s))}`, text: 'It carries on while you explore, and while you are away. Meanwhile gather what the next stage needs, and search the wrecks for the records of the people who left.', target: null };
+  const why = stageProblem(s), n = e.stage + 1;
+  if (!why) return { level: 'goal', id: 'earth-stage', title: `Wake the Engine: ${st.name} (stage ${n} of 4)`, text: `Walk to the Engine in the old plaza and hold E. ${st.text}`, target: at };
+  if (!hasPower(s, st.power)) return { level: 'goal', id: 'earth-power', title: `${st.name} needs the power of ${POWERS[st.power].name}`, text: `${why}. A faction holds that world now: take it back with an assault from the star map (J).`, target: null };
+  const missing = Object.entries(st.cost).filter(([k, c]) => held(s, k, true) < c), [key] = missing[0] || [];
+  if (!key) return null;
+  const local = ITEMS[key].kind === 'earth', from = s.planets.find((k) => k.kind === ITEMS[key].kind);
+  return { level: 'goal', id: 'earth-cost', title: `${st.name} (stage ${n} of 4): ${costText(Object.fromEntries(missing.map(([k, c]) => [k, c - held(s, k, true)])))} still needed`,
+    text: local ? `Stage ${n} needs ${costText(st.cost)}. ${ITEMS[key].cls === 'ore' ? 'Mine' : 'Collect'} ${ITEMS[key].name.toLowerCase()} here: hold E beside it.` : `Stage ${n} needs ${costText(st.cost)}. ${ITEMS[key].name} comes from ${from ? from.name : 'another world'}: bring it in your pack.`,
+    target: local ? nearestOf(s, ITEMS[key].cls) : at };
+}
+
 /** Every control, for the help screen. */
 export const CONTROLS = [
-  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building'],
+  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building · wake the Engine on Earth'],
   ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['J', 'Star map: the galaxy, your worlds, the routes and wormholes between them'], ['5 6 7 8', 'Powers of the worlds you hold: fire wave, frost lock, renewal, overcharge'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
   ['R', 'Get in or out of the rover'], ['V', 'Colony view · drag a box to pick guards, click to send them, right-drag to turn'], ['M', 'Map · click it to set a marker the guide leads you to'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
 ];

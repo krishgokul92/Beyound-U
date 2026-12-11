@@ -800,12 +800,13 @@ test('a version 8 save gains the training queue and orders', () => {
 
 // ---- phase 5: other planets
 
-test('a system has four planets, one of each kind, the same for the same seed', () => {
+test('a system has four planets, one of each kind, the same for the same seed; Earth is at Sol', () => {
   const a = makePlanets(7), b = makePlanets(7);
   assert.deepEqual(a, b);
   assert.equal(a[0].kind, 'ember');
-  assert.deepEqual(a.map((p) => p.kind).sort(), ['ash', 'ember', 'frost', 'verdant']);
-  assert.equal(new Set(a.map((p) => p.name)).size, 4);
+  assert.deepEqual(a.slice(0, 4).map((p) => p.kind).sort(), ['ash', 'ember', 'frost', 'verdant']);
+  assert.equal(new Set(a.map((p) => p.name)).size, 5);
+  assert.deepEqual([a[4].name, a[4].kind, a[4].star, a.filter((p) => p.star === 'sol').length], ['Earth', 'earth', 'sol', 1]);
   for (const p of a) assert.equal(kindOf(p.seed), p.kind);
   assert.equal(kindOf(seedFor('frost', 123)), 'frost');
 });
@@ -826,7 +827,7 @@ test('every planet has its own plants, materials, animals and hunters: nothing i
     assert.equal(w.colonies.filter((c) => !c.raider && !c.player).length, 3, 'every planet has its own colonies');
     for (const n of w.nodes) assert.ok(!lavaAt(w.seed, n.x, n.z), 'nothing grows in lava');
   }
-  assert.equal(seen.node.size, 20);
+  assert.equal(seen.node.size, 25);
 });
 
 test('each planet has its own shape of ground', () => {
@@ -1044,7 +1045,7 @@ test('a version 9 save gains the star system and fuel', () => {
   old.version = 9; delete old.planets; delete old.planet; delete old.worlds; delete old.player.inventory.fuel; delete old.storage.fuel;
   const back = deserialize(JSON.stringify(old), 1000);
   assert.equal(back.version, VERSION);
-  assert.equal(back.planets.length, 4);
+  assert.equal(back.planets.length, 5);
   assert.equal(back.player.inventory.fuel, 0);
   assert.equal(envOf(back.seed), KINDS.ember);
   live(back, 30);
@@ -1851,4 +1852,160 @@ test('armies take the jump route: an attack lands no sooner than the jumps betwe
   const a = s.attacks.find((k) => k.by === f.id);
   assert.ok(a, 'they set out');
   assert.ok(a.arrivesAt - s.time >= jumpsBetween(s.planets, f.home, 0) * DAY_LENGTH - 1, 'the whole journey of warning');
+});
+
+// ---- phase 9: Earth
+
+import { CROSSING, daysBetween } from '../src/sim/travel.js';
+import { STAGES, CLIMATE, FINAL, FREEZE, stageProblem, startStage, wetAt, climate } from '../src/sim/earth.js';
+import { EARTH, SEA_LEVEL, seabedAt, heartOf, standable } from '../src/sim/world.js';
+/** A game with the Engine built and all four worlds held, standing at a rocket with fuel and food. */
+const engineGame = () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s);
+  s.story.step = 'done'; s.story.ending = 'engine';
+  for (const id of [0, 1, 2, 3]) s.control[id] = { owner: 'you', since: 0, safeUntil: 1e12 };
+  s.buildings.push({ id: 900, type: 'rocket', x: 0, z: -9, rot: 0 });
+  Object.assign(s.player, { x: 0, z: -6 }); s.player.inventory.fuel = 40; s.player.inventory.food = 20;
+  return s;
+};
+const toEarth = () => { const s = engineGame(); assert.ok(travel(s, EARTH, 'crossing')); quiet(s); still(s); return s; };
+const stuff = (s) => Object.assign(s.player.inventory, { scrap: 60, seaglass: 40, crystal: 10, cryo: 10, resin: 10, heartwood: 10, obsidian: 10 });
+const runStage = (s) => { assert.equal(stageProblem(s), null); assert.ok(startStage(s)); s.clock = s.earth.work.doneAt + 0.01; run(s, 0.1, {}); };
+
+test('Earth is at Sol: the crossing needs the Earth Engine, takes three long jumps and two days, and armies take it too', () => {
+  const s = engineGame();
+  s.story.ending = null;
+  assert.equal(routesTo(s, EARTH)[0].kind, 'crossing');
+  assert.match(travelProblem(s, EARTH, 'crossing'), /Earth Engine/);
+  s.story.ending = 'engine';
+  assert.equal(travelProblem(s, EARTH, 'crossing'), null);
+  assert.ok(wormholes(s.planets).every((w) => w.a < 4 && w.b < 4), 'no wormhole goes to Sol');
+  assert.equal(jumpsBetween(s.planets, 2, EARTH), CROSSING.jumps); assert.equal(daysBetween(s.planets, EARTH, 3), CROSSING.days);
+  const t0 = s.time, fuel = s.player.inventory.fuel;
+  assert.ok(travel(s, EARTH, 'crossing', { hull: 90, salvage: 2 }));
+  assert.equal(s.planet, EARTH); assert.equal(kindOf(s.seed), 'earth'); assert.ok(s.earth.landed);
+  assert.equal(s.time - t0, CROSSING.days * DAY_LENGTH); assert.equal(fuel - s.player.inventory.fuel, CROSSING.fuel);
+  assert.ok(flown(s, 0, EARTH, 'crossing'));
+  assert.equal(routesTo(s, 1)[0].kind, 'crossing', 'and the same way back to any world of Vael');
+});
+
+test('Earth is its own world: a dry seabed with nothing in it, no warden, the Engine plaza, scarabs and scrapjaws', () => {
+  const s = toEarth();
+  assert.equal(s.boss, null, 'no warden on Earth');
+  const plaza = heartOf(s.seed);
+  assert.equal(plaza.type, 'engine'); assert.ok(standable(s.seed, plaza.x, plaza.z));
+  assert.ok(!sites(s.seed).some((k) => k.type === 'altar' || k.type === 'ruin' || k.type === 'geyser'), 'no alien altar or ruins on Earth');
+  let bed = 0; for (let x = -200; x <= 200; x += 5) for (let z = -200; z <= 200; z += 5) if (Math.hypot(x, z) < 200 && seabedAt(s.seed, x, z)) bed++;
+  assert.ok(bed > 150, 'an old seabed');
+  for (const n of s.nodes) assert.ok(heightAt(s.seed, n.x, n.z) > SEA_LEVEL, 'nothing is placed on the seabed');
+  // scarabs walk in single file behind a leader
+  const herd = s.creatures.filter((c) => c.herd === 1);
+  run(s, 60, {});
+  const gaps = herd.slice(1).map((c, i) => Math.hypot(c.x - herd[i].x, c.z - herd[i].z));
+  assert.ok(gaps.every((g) => g < 6), 'each one keeps close behind the one ahead: ' + gaps.map((g) => g.toFixed(1)).join(' '));
+  // ... and dig into the dust when startled, then come back up
+  const c = herd[0]; s.player.x = c.x + 3; s.player.z = c.z;
+  run(s, 3, {});
+  assert.ok(['dig', 'hidden'].includes(c.state), 'it digs in: ' + c.state);
+  s.player.x = c.x + 60; run(s, 25, {});
+  assert.ok(!['dig', 'hidden'].includes(c.state), 'and comes back up when it is safe');
+  // a scrapjaw lies folded like scrap, unseen by the blaster; it wakes when you mine beside it
+  const s2 = toEarth(), jaw = s2.predators[0];
+  for (const k of s2.predators) if (k !== jaw) { k.state = 'gone'; k.respawnAt = 1e9; }
+  jaw.state = 'buried';
+  assert.equal(HUNTERS[jaw.kind].name, 'Scrapjaw');
+  const scrap = s2.nodes.find((n) => n.type === 'scrap');
+  Object.assign(jaw, { x: scrap.x + 5, z: scrap.z, lairX: scrap.x + 5, lairZ: scrap.z });
+  s2.player.x = scrap.x - 1.2; s2.player.z = scrap.z; s2.player.tools.pickaxe = true;
+  run(s2, 0.3, {});
+  assert.equal(jaw.state, 'buried', 'it lets you walk by at a distance');
+  run(s2, 1.2, { harvest: true });
+  assert.ok(['emerge', 'chase', 'attack'].includes(jaw.state), 'the sound of mining wakes it: ' + jaw.state);
+});
+
+test('the Engine brings Earth back in four stages, each needing its power and its materials', () => {
+  const s = toEarth(), plaza = heartOf(s.seed);
+  assert.match(stageProblem(s), /Needs 10 scrap steel/);
+  stuff(s);
+  s.control[0] = { owner: 1, since: 0, safeUntil: 0 };
+  assert.match(stageProblem(s), /power of Heat/, 'Warmth needs the ember world held');
+  s.control[0] = { owner: 'you', since: 0, safeUntil: 1e12 };
+  // stage 0: freezing nights; you need warmth
+  s.time = Math.ceil(s.time / DAY_LENGTH) * DAY_LENGTH; s.player.tools.thermal = false; s.control[0].owner = 2;
+  assert.ok(temperature(s) < FREEZE.below);
+  Object.assign(s.player, { x: plaza.x + 20, z: plaza.z, health: 100 }); run(s, 10, {});
+  assert.ok(s.player.health < 97, 'the dead world\'s night hurts');
+  s.control[0].owner = 'you';
+  Object.assign(s.player, { x: plaza.x + 3.5, z: plaza.z, health: 100 });
+  runStage(s);
+  assert.equal(s.earth.stage, 1); assert.ok(temperature(s) > 5, 'warm nights');
+  runStage(s);
+  assert.equal(s.earth.stage, 2);
+  let wet = null; for (let x = -200; x <= 200 && !wet; x += 3) for (let z = -200; z <= 200 && !wet; z += 3) if (seabedAt(s.seed, x, z)) wet = [x, z];
+  assert.ok(wetAt(s, ...wet), 'the seas are back');
+  Object.assign(s.player, { x: wet[0], z: wet[1], water: 40 }); run(s, 3, {});
+  assert.ok(s.player.water > 45, 'you drink as you wade');
+  runStage(s);
+  assert.equal(s.earth.stage, 3); assert.ok(climate(s).life);
+  const n = s.nodes.find((k) => k.type === 'aircell'); Object.assign(s.player, { x: n.x + 1, z: n.z });
+  run(s, 2, { harvest: true });
+  assert.ok(n.readyAt - s.time < 0.55 * KINDS.earth.nodes.aircell.respawn * (hasPower(s, 'verdant') ? 0.5 : 1) + 5, 'life: everything regrows twice as fast');
+  s.weather.storm = true;
+  Object.assign(s.player, { x: plaza.x + 3.5, z: plaza.z });
+  const before = CLIMATE[3].drain.o2;
+  runStage(s);
+  assert.equal(s.earth.stage, 4); assert.ok(CLIMATE[4].drain.o2 < before / 2, 'the air is good again'); assert.equal(s.weather.storm, false, 'no more dust storms');
+  assert.equal(stageProblem(s), 'Earth breathes: the Engine has done its work');
+});
+
+test('when Earth breathes every faction not in a pact comes for it at once, two days ahead; hold the Engine and you rule Earth', () => {
+  const s = toEarth(); stuff(s);
+  s.factions[1].status = 'pact'; s.factions[1].standing = 80;
+  Object.assign(s.player, { x: heartOf(s.seed).x + 3.5, z: heartOf(s.seed).z });
+  for (let i = 0; i < 4; i++) runStage(s);
+  assert.ok(s.earth.alive && s.earth.siege); assert.equal(ownerOf(s, EARTH), 'you');
+  const final = s.attacks.filter((a) => a.final);
+  assert.deepEqual(final.map((a) => a.by).sort(), [0, 2], 'the faction in a pact stays away');
+  assert.ok(final.every((a) => a.arrivesAt - s.time >= FINAL.days * DAY_LENGTH - 1), 'announced two game days ahead');
+  // you go home; a strong standing defence at the Engine holds it while you are away
+  s.player.x = 0; s.player.z = -6;
+  assert.ok(travel(s, 0, 'crossing'));
+  s.worlds[EARTH].buildings.push(...Array.from({ length: 12 }, (_, i) => ({ id: 800 + i, type: 'turret', x: heartOf(s.worlds[EARTH].seed).x + Math.sin(i) * 6, z: heartOf(s.worlds[EARTH].seed).z + Math.cos(i) * 6, rot: 0, level: 3 })));
+  s.time = Math.max(...final.map((a) => a.arrivesAt)) + 1; run(s, 0.2, {});
+  assert.ok(s.earth.ruled, 'every army driven off: you rule Earth');
+  assert.ok(s.events.some((e) => e.type === 'ending' && e.what === 'earth') || s.role.name === 'Ruler of Earth');
+  const credits = s.credits; s.time += DAY_LENGTH + 1; run(s, 0.2, {});
+  assert.ok(s.credits >= credits + FINAL.tribute, 'Earth pays tribute');
+});
+
+test('lose the final siege and Earth is theirs, with its stages kept; take it back with an assault and you rule it', () => {
+  const s = toEarth(); stuff(s);
+  Object.assign(s.player, { x: heartOf(s.seed).x + 3.5, z: heartOf(s.seed).z });
+  for (let i = 0; i < 4; i++) runStage(s);
+  s.player.x = 0; s.player.z = -6;
+  assert.ok(travel(s, 0, 'crossing'));                                  // nobody left at the Engine
+  s.time = Math.max(...s.attacks.filter((a) => a.final).map((a) => a.arrivesAt)) + 1; run(s, 0.2, {});
+  const holder = ownerOf(s, EARTH);
+  assert.equal(typeof holder, 'number', 'a faction took Earth');
+  assert.ok(!s.earth.siege && !s.earth.ruled && s.earth.stage === 4, 'Earth stays alive');
+  assert.ok(declareAssault(s, EARTH));
+  const a = s.attacks.find((k) => k.by === 'you' && k.target === EARTH);
+  assert.ok(a.arrivesAt - s.time >= SIEGE.warnDays * DAY_LENGTH - 1, 'they are warned as you would be');
+  claim(s, EARTH); run(s, 0.2, {});
+  assert.ok(s.earth.ruled, 'taken back: you rule Earth');
+  assert.ok(!s.story.fragments.includes('earth'), 'Earth has no shard');
+});
+
+test('a version 14 save gains Earth, untouched', () => {
+  const s = newGame(7);
+  const old = JSON.parse(serialize(s, 1000));
+  old.version = 14; old.planets = old.planets.slice(0, 4); delete old.control[4]; delete old.earth;
+  for (const k of ['aircell', 'seedtin', 'dewtrap', 'seaglass', 'scrap']) { delete old.player.inventory[k]; delete old.storage[k]; }
+  const back = deserialize(JSON.stringify(old), 1000);
+  assert.equal(back.version, VERSION);
+  assert.equal(back.planets.length, 5); assert.equal(back.planets[4].kind, 'earth');
+  assert.deepEqual(back.control[4], { owner: null, since: 0, safeUntil: 0 });
+  assert.equal(back.earth.stage, 0);
+  assert.equal(back.player.inventory.scrap, 0, 'Earth\'s things are in the pack, none yet'); assert.equal(back.storage.seaglass, 0);
+  live(back, 30);
 });

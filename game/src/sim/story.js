@@ -6,6 +6,7 @@ import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, items
 import { dropTargets, catalogue, checkLogs, PERKS } from './events.js';
 import { claim, ownerOf } from './factions.js';
 import { hasPower } from './powers.js';
+import { onEarth, nextStage, stageProblem, startStage, ENGINE } from './earth.js';
 
 // ---------------------------------------------------------------- the story
 /** Steps of the opening and the main quest, in order. */
@@ -31,6 +32,16 @@ export const LORE = [
   ['Halcyon, day 61', 'The ship is breaking up. Lifepods away. If you are reading this: Earth can still be saved. Take the shards.'],
   ['Pillar carving', 'Six marks round a circle. Four circles joined by lines, and between them a fifth, drawn as a world on fire.'],
   ['Pillar carving', 'A warden curled round a shard, and small figures kneeling. Then the same figures carrying four shards to a burning world, and the world turning green.'],
+];
+
+// Records found in Earth's wrecks and outposts: how Earth was left, told by the people who left it (or stayed).
+export const EARTH_LOGS = [
+  ['Evacuation notice', 'Seed vaults sealed. The last ships lift at dawn. Take water, not things. Earth will keep what you leave.'],
+  ['Harbour master', 'The sea pulled back another hundred metres this year. The boats lie on their sides in the salt.'],
+  ['A child\'s note', 'Dad says the sky was blue when he was little. I drew it blue anyway.'],
+  ['Grid control', 'Last turbine down. The dust gets into everything. We go dark one district at a time.'],
+  ['Vault keeper', 'Ten thousand kinds of seed, asleep under the plaza. Wake them when there is rain to wake them into.'],
+  ['Final broadcast', 'To whoever comes back: the plaza, the old vault. Bring heat, then water, then life, then light.'],
 ];
 
 // ---------------------------------------------------------------- gear
@@ -98,7 +109,7 @@ export function scan(s) {
   catalogue(s, range);
   const found = sites(s.seed).filter((site) => siteOpen(s, site) && Math.hypot(site.x - p.x, site.z - p.z) < range).map((site) => site.id);
   for (const id of found) if (!s.known.includes(id)) s.known.push(id);
-  const buried = deep ? s.predators.filter((c) => c.state === 'buried' && Math.hypot(c.x - p.x, c.z - p.z) < range).map((c) => c.id) : [];
+  const buried = s.predators.filter((c) => c.state === 'buried' && (deep || HUNTERS[c.kind].folds) && Math.hypot(c.x - p.x, c.z - p.z) < range).map((c) => c.id);   // a scan shows which scrap heaps are scrapjaws
   s.events.push({ type: 'scan', x: p.x, z: p.z, range, found, buried, until: s.time + SCAN.show });
   return true;
 }
@@ -131,13 +142,17 @@ function openSite(s, site) {
   s.opened[site.id] = s.time;
   if (!s.known.includes(site.id)) s.known.push(site.id);
   s.stats.opened = (s.stats.opened || 0) + 1;
-  let log = null;
-  if (lore) {                                                        // ship logs in order, carvings from the end of the list
+  let log = null, record = null;
+  if (lore && onEarth(s)) {                                          // on Earth: the records of the people who left it
+    s.story.records = s.story.records || [];
+    const left = EARTH_LOGS.map((l, i) => i).filter((i) => !s.story.records.includes(i));
+    if (left.length) { record = left[0]; s.story.records.push(record); }
+  } else if (lore) {                                                 // ship logs in order, carvings from the end of the list
     const pool = LORE.map((l, i) => i).filter((i) => !s.story.lore.includes(i) && (lore === 'carving' ? LORE[i][0] === 'Pillar carving' : LORE[i][0] !== 'Pillar carving'));
     if (pool.length) { log = pool[0]; s.story.lore.push(log); }
   }
   if (site.type === 'ruin') reveal(s, site.x, site.z, 120);           // the carvings are a map of the land around
-  s.events.push({ type: 'loot', site: site.id, kind: site.type, x: site.x, z: site.z, got, credits, rarity, log });
+  s.events.push({ type: 'loot', site: site.id, kind: site.type, x: site.x, z: site.z, got, credits, rarity, log, record });
   checkLogs(s);
 }
 
@@ -150,7 +165,7 @@ export function interactTarget(s) {
   let best = null, bd = Infinity;
   const offer = (t, d) => { if (d < bd) { bd = d; best = t; } };
   for (const site of sites(s.seed)) {
-    if (site.type === 'altar') continue;
+    if (site.type === 'altar' || site.type === 'engine') continue;
     const d = Math.hypot(site.x - p.x, site.z - p.z) - SITE_TYPES[site.type].solid;
     if (d < REACH && siteOpen(s, site)) offer({ key: 'site' + site.id, label: `${SITE_TYPES[site.type].verb} the ${SITE_TYPES[site.type].name.toLowerCase()}`, time: site.type === 'crate' ? 0.8 : 1.6, x: site.x, z: site.z, run: () => openSite(s, site) }, d);
   }
@@ -163,6 +178,11 @@ export function interactTarget(s) {
   const altar = sites(s.seed).find((k) => k.type === 'altar'), b = s.boss;
   if (altar && b && b.state === 'dead' && ownerOf(s) === null && !s.story.fragments.includes(kindOf(s.seed)) && Math.hypot(altar.x - p.x, altar.z - p.z) < 3)
     offer({ key: 'shard', label: 'Take the signal shard', time: 1.2, x: altar.x, z: altar.z, run: () => takeShard(s) }, 0);
+  const engine = onEarth(s) && sites(s.seed).find((k) => k.type === 'engine'), stage = nextStage(s);
+  if (engine && stage && !stageProblem(s)) {                              // the Earth Engine: run the next stage
+    const d = Math.hypot(engine.x - p.x, engine.z - p.z) - SITE_TYPES.engine.solid;
+    if (d < ENGINE.reach) offer({ key: 'stage' + s.earth.stage, label: `Wake the Engine: ${stage.name}`, time: 2.5, x: engine.x, z: engine.z, run: () => startStage(s) }, d);
+  }
   if (s.planet === 0) {
     const d = Math.hypot(POD.x - p.x, POD.z - p.z) - POD.radius, st = s.story.step;
     if (d < REACH) {
@@ -275,7 +295,7 @@ export const WAKE = 26, LEASH = 60;
 const RANGE = { charge: [6, 26], slam: [0, 10], spines: [9, 30], erupt: [0, 30], spray: [0, 20], bloom: [0, 30], whip: [0, 11], pound: [0, 12], breath: [0, 17] };
 function makeBoss(seed) {
   const altar = sites(seed).find((k) => k.type === 'altar'), def = BOSSES[kindOf(seed)];
-  if (!altar) return null;
+  if (!altar || !def) return null;                                        // Earth has no warden
   return { kind: def.kind, x: altar.x + 2, z: altar.z + 2, yaw: 0, hp: def.hp, state: 'dormant', t: 0, cd: 3, attack: null, speed: 0, enraged: false, under: false, step: 0 };
 }
 export const bossDef = (s) => BOSSES[kindOf(s.seed)];

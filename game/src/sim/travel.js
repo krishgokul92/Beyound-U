@@ -3,20 +3,29 @@
 // only two days in three and the flight through is rough. What a flight does to you (hull lost, salvage picked up) is
 // decided by how it was flown; a flight you skip comes through clean on the jump route and takes an average beating in
 // a wormhole. Attacks never use wormholes: an army takes the jump route, so its warning time is always the full journey.
+// Earth is at Sol, across the galaxy: the only way there is the crossing, three long jumps the Earth Engine makes possible.
 import { rng } from './noise.js';
 import { DAY_LENGTH, itemsFor, isClass } from './sim.js';
+import { atSol, vaelOf } from './world.js';
 
 export const JUMP = { fuel: 4, fuelEach: 3, food: 2, foodEach: 2 };            // fuel 4 + 3 a jump; food 2 + 2 a jump
 export const WORMHOLE = { period: 3, open: 2, days: 0.25, fuel: 3, food: 1 };  // open 2 days in every 3
+/** Between Vael and Sol, either way: three jumps across the core, two game days. Only with the Earth Engine aboard. */
+export const CROSSING = { jumps: 3, days: 2, fuel: 12, food: 4 };
 /** How a flight lands on you. hurt: health lost for each point of hull lost. repair: real seconds of repairs for each point. */
 export const FLIGHT = { hurt: 0.4, repair: 6, minDamage: 5, skipWormhole: [45, 85],
   salvage: [['ore', 2, 30], ['gem', 2, 30], ['fuel', 1, 20], ['flare', 1, 10], ['medkit', 1, 10]] };   // [what, how many, weight]
 
-/** Jumps between two worlds: one for each orbit apart, at least one. */
-export const jumpsBetween = (planets, a, b) => Math.max(1, Math.abs(planets[a].orbit - planets[b].orbit));
+/** Is the way between these two worlds the crossing between the stars? */
+export const crossing = (planets, a, b) => atSol(planets[a]) !== atSol(planets[b]);
+/** Jumps between two worlds: one for each orbit apart, at least one; the crossing to Sol is three. */
+export const jumpsBetween = (planets, a, b) => (crossing(planets, a, b) ? CROSSING.jumps : Math.max(1, Math.abs(planets[a].orbit - planets[b].orbit)));
+/** Game days a journey takes by the way an army flies it (never a wormhole). */
+export const daysBetween = (planets, a, b) => (crossing(planets, a, b) ? CROSSING.days : jumpsBetween(planets, a, b));
 
 /** The system's two wormholes. One always joins the two worlds furthest apart; the other joins a pair two orbits apart. */
 export function wormholes(planets) {
+  planets = vaelOf(planets);
   const r = rng(planets[0].seed + 9191), pairs = [];
   for (let a = 0; a < planets.length; a++) for (let b = a + 1; b < planets.length; b++) pairs.push([a, b, Math.abs(planets[a].orbit - planets[b].orbit)]);
   const far = Math.max(...pairs.map((p) => p[2])), first = pairs.find((p) => p[2] === far);
@@ -33,6 +42,7 @@ export const wormholeBetween = (s, a, b) => wormholes(s.planets).find((w) => (w.
 
 /** The ways to fly from here to `to`: always the jump route, and a wormhole if one joins the two. */
 export function routesTo(s, to, from = s.planet) {
+  if (crossing(s.planets, from, to)) return [{ kind: 'crossing', ...CROSSING }];
   const jumps = jumpsBetween(s.planets, from, to);
   const list = [{ kind: 'jump', jumps, days: jumps, fuel: JUMP.fuel + JUMP.fuelEach * jumps, food: JUMP.food + JUMP.foodEach * jumps }];
   const w = wormholeBetween(s, from, to);

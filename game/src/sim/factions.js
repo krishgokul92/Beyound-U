@@ -1,10 +1,10 @@
 // The rival factions from Earth, and who holds which planet. A warden's shard is control of its planet.
 // Factions race you to the wardens, attack the planets you hold (always announced, always with time to prepare),
 // and hold the altars they take until you take them back. Game rules only: no drawing.
-import { sites, kindOf, POD } from './world.js';
+import { heartOf, kindOf, POD } from './world.js';
 import { DAY_LENGTH, roll, ready, BUILDINGS } from './sim.js';
 import { FEUD } from './society.js';
-import { jumpsBetween } from './travel.js';
+import { daysBetween as journeyDays } from './travel.js';
 
 /** The three groups that left Earth with you, each landed on a world of its own. */
 export const FACTIONS = [
@@ -33,8 +33,8 @@ export const factionOf = (s, id) => (typeof id === 'number' ? { ...FACTIONS[id],
 export const heldBy = (s, owner) => s.planets.filter((p) => ownerOf(s, p.id) === owner).map((p) => p.id);
 /** The days a journey between two planets takes (as travel does): the gap between their orbits, at least one. */
 // an army flies the jump route (never a wormhole), so the warning is the whole journey, and never less than a day
-const daysBetween = (s, a, b) => Math.max(SIEGE.warnDays, jumpsBetween(s.planets, a, b));
-const altarOf = (seed) => sites(seed).find((k) => k.type === 'altar');
+const daysBetween = (s, a, b) => Math.max(SIEGE.warnDays, journeyDays(s.planets, a, b));
+const altarOf = (seed) => heartOf(seed);                     // the altar, or on Earth the Engine
 const worldOf = (s, planet) => (planet === s.planet ? s : s.worlds[planet]);
 
 // ---------------------------------------------------------------- claiming
@@ -44,7 +44,7 @@ export function claim(s, planet = s.planet) {
   const w = worldOf(s, planet);
   if (w) for (const b of w.buildings) delete b.seized;
   const kind = s.planets[planet].kind;
-  if (!s.story.fragments.includes(kind)) s.story.fragments.push(kind);
+  if (s.planets[planet].star !== 'sol' && !s.story.fragments.includes(kind)) s.story.fragments.push(kind);      // Earth has no shard: holding it is the prize
   s.events.push({ type: 'claimed', planet, count: s.story.fragments.length });
 }
 
@@ -130,6 +130,22 @@ function launch(s, fid, target) {
   s.events.push({ type: 'attackannounced', faction: fid, name: FACTIONS[fid].name, target, planet: s.planets[target].name, arrivesAt: a.arrivesAt, strength: a.strength });
   return a;
 }
+/**
+ * Earth breathes and every faction not in a pact with you sets out for it at once: the final siege. Announced now, landing
+ * `after` game seconds from now (never less than the crossing takes), one army `gap` seconds after another. Returns the attacks.
+ */
+export function launchFinal(s, target, after, gap) {
+  const coming = s.factions.filter((f) => f.status !== 'pact');
+  for (const a of s.attacks) if (a.by !== 'you' && a.state === 'enroute') a.state = 'done';          // everything else is called off: Earth is what matters now
+  const days = Math.max(after / DAY_LENGTH, ...coming.map((f) => daysBetween(s, f.home, target)));
+  return coming.map((f, i) => {
+    const a = { id: (s.attacks.reduce((m, k) => Math.max(m, k.id), -1) + 1), by: f.id, target, strength: Math.round(f.strength * 1.25) + 2, launched: s.time,
+      arrivesAt: s.time + days * DAY_LENGTH + i * gap, state: 'enroute', progress: 0, t: 0, final: true, wave: i };
+    s.attacks.push(a); f.attacks++;
+    f.nextAttack = Math.max(f.nextAttack, a.arrivesAt + SIEGE.cooldown * DAY_LENGTH);
+    return a;
+  });
+}
 /** You declare an assault on a planet a faction holds. They are warned as you would be, and reinforce. */
 export function declareAssault(s, target) {
   const fid = ownerOf(s, target);
@@ -188,6 +204,7 @@ function updateAttack(s, a, dt) {
     return;
   }
   // the siege at the altar
+  if (ownerOf(s, a.target) !== 'you') { a.state = 'done'; return; }                       // someone else took it first (the final siege on Earth)
   if (a.target !== s.planet) return finish(s, a, planetDefence(s, a.target) >= a.strength, 'defence');   // you left mid-fight
   const col = troopsOf(s, a.by), altar = altarOf(s.seed), troops = armed(s, col);
   a.t += dt;
@@ -243,7 +260,7 @@ export const activeAttack = (s) => s.attacks.filter((a) => a.state !== 'done').s
 
 /** Coming back after time away: nothing lands while you were gone. Attackers that arrived wait, and the warning starts again. */
 export function holdWhileAway(s) {
-  for (const a of s.attacks || []) if (a.state === 'enroute' && a.by !== 'you' && a.arrivesAt <= s.time) { a.arrivesAt = s.time + SIEGE.warnDays * DAY_LENGTH; s.events.push({ type: 'attackwaiting', faction: a.by, name: FACTIONS[a.by].name, planet: s.planets[a.target].name, arrivesAt: a.arrivesAt }); }
+  for (const a of s.attacks || []) if (a.state === 'enroute' && a.by !== 'you' && a.arrivesAt <= s.time) { a.arrivesAt = s.time + SIEGE.warnDays * DAY_LENGTH + (a.final ? a.wave * 45 : 0); s.events.push({ type: 'attackwaiting', faction: a.by, name: FACTIONS[a.by].name, planet: s.planets[a.target].name, arrivesAt: a.arrivesAt }); }
 }
 export { FEUD, POD, BUILDINGS, kindOf, roll };
 

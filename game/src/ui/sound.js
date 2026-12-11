@@ -88,7 +88,8 @@ export function createSound() {
     spit: (v) => { hiss(900, 0.35, 0.4 * v, 0, 2); tone(500, 160, 0.35, 0.2 * v, 'sawtooth'); },
     emberfall: (v) => tone(1800, 400, 1.5, 0.06 * v, 'sine'),
     splash: (v) => { hiss(220, 0.4, 0.6 * v, 0, 0.8); tone(140, 50, 0.4, 0.3 * v); },
-    emerge: (v) => { hiss(1400, 0.5, 0.6 * Math.max(v, 0.5), 0, 0.8); tone(80, 220, 0.3, 0.3, 'sawtooth'); },
+    emerge: (v, ev) => { if (ev.kind === 'scrapjaw') { tone(1100, 320, 0.4, 0.2 * Math.max(v, 0.5), 'square'); tone(640, 180, 0.5, 0.16 * Math.max(v, 0.5), 'sawtooth', 0.06); hiss(2600, 0.3, 0.3 * Math.max(v, 0.5), 0, 3); return; }   // steel unfolding
+      hiss(1400, 0.5, 0.6 * Math.max(v, 0.5), 0, 0.8); tone(80, 220, 0.3, 0.3, 'sawtooth'); },
     burrow: (v) => hiss(700, 0.6, 0.35 * v, 0, 0.8),
     weather: (v, ev) => { if (ev.on) for (let i = 0; i < 2; i++) tone(520, 390, 0.5, 0.22, 'triangle', i * 0.5); else chime([523, 659], 0.14); },
     landed: () => chime([392, 494, 587, 784], 0.2, 0.16),
@@ -142,6 +143,11 @@ export function createSound() {
     bossdown: () => { tone(160, 40, 2.6, 0.5, 'sawtooth'); chime([392, 523, 659, 784], 0.22, 0.25, 'sine'); },
     shard: () => { for (const f of [523, 659, 784, 988]) tone(f, f, 2.4, 0.12, 'sine'); tone(1568, 1568, 2.4, 0.06, 'triangle', 0.3); },
     ending: () => { for (const f of [262, 392, 523, 659]) tone(f, f, 4, 0.1, 'sine'); },
+    earthwork: () => { tone(60, 120, 2.4, 0.35, 'sawtooth'); hiss(300, 2, 0.4, 0.2, 1.5); chime([262, 392], 0.5, 0.12, 'sine'); },
+    earthstage: () => { tone(80, 40, 2.8, 0.4, 'sine'); for (const [i, f] of [392, 523, 659, 784].entries()) tone(f, f, 2.6, 0.1, 'sine', 0.3 + i * 0.18); },
+    earthalive: () => { for (const [i, f] of [262, 330, 392, 523, 659, 784].entries()) tone(f, f, 4.5, 0.09, 'sine', i * 0.22); tone(110, 82, 3, 0.25, 'sawtooth', 1.6); },
+    tribute: () => chime([784, 988], 0.14, 0.08, 'sine'),
+    dig: (v) => hiss(700, 0.8, 0.25 * v, 0, 1.5),
     jump: () => hiss(900, 0.12, 0.2, 0, 1),
     land: (v, ev) => { if (ev.hard) { hiss(200, 0.25, 0.4, 0, 0.8); tone(100, 50, 0.2, 0.3); } },
     alert: () => { tone(880, 880, 0.12, 0.22, 'square'); tone(660, 660, 0.16, 0.22, 'square', 0.15); },
@@ -187,7 +193,7 @@ export function createSound() {
       ambience.set({ kind, night, storm, nearLava });
       music.update(); ambience.update();
       // footsteps: crunching snow, soft moss, gritty ash, dusty ground
-      const STEP = { ember: [700, 1.2, 0.16], frost: [2400, 0.8, 0.2], verdant: [380, 1.5, 0.12], ash: [1300, 2.5, 0.18] }[kind];
+      const STEP = { ember: [700, 1.2, 0.16], frost: [2400, 0.8, 0.2], verdant: [380, 1.5, 0.12], ash: [1300, 2.5, 0.18], earth: [1000, 1.8, 0.17] }[kind] || [700, 1.2, 0.16];
       if (p.thrusting && now - lastStep > 0.06) { lastStep = now; hiss(1400 + Math.random() * 400, 0.1, 0.18, 0, 0.9); }
       else if (p.driving && state.rover.speed > 1) { if (now - lastStep > 0.11) { lastStep = now; hiss(90 + state.rover.speed * 12, 0.12, 0.22, 0, 2); } }
       else if (p.speed > 0 && p.dead <= 0 && now - lastStep > (p.speed > 2 ? 0.3 : 0.52)) { lastStep = now; if (!recordedCue('step_' + kind, 0.5)) hiss(STEP[0] * (0.9 + Math.random() * 0.2), 0.09, STEP[2], 0, STEP[1]); }

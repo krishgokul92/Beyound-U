@@ -1,6 +1,6 @@
 // The on-screen display, built to docs/visual-gdd/VISUAL_GDD.md sections 1, 2 and 4. Plain HTML over the 3D view.
 import { BUILD_TIME, BUILDINGS, ready, buildLeft, ITEMS, TOOLS, RECIPES, BLASTER, HUNTERS, CLASS_NAME, isClass, held, itemsFor, chargeMax, recipeName, craftCheck, sheltered, nearRover, harvestTime, dayPhase, temperature, nodeReady, openObjectives, goalText, DAY_LENGTH } from '../sim/sim.js';
-import { heightAt, REGION_HALF, kindOf, KINDS, envOf, nodeDef, lavaAt, LAVA_LEVEL } from '../sim/world.js';
+import { heightAt, REGION_HALF, kindOf, KINDS, envOf, nodeDef, lavaAt, LAVA_LEVEL, SEA_LEVEL } from '../sim/world.js';
 import { PALETTES } from '../render/palette.js';
 import { advise, homeTarget, CONTROLS } from '../sim/guide.js';
 import { BOSSES } from '../sim/story.js';
@@ -13,6 +13,13 @@ import { POWERS, ORDER as POWER_ORDER, hasPower } from '../sim/powers.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
 import { sites, SITE_TYPES } from '../sim/world.js';
 import { CODEX, PERKS, DAILY, todays } from '../sim/events.js';
+import { STAGES, FINAL, onEarth } from '../sim/earth.js';
+import { EARTH_LOGS } from '../sim/story.js';
+import { EARTH } from '../sim/world.js';
+/** Where a world is held from: the altar, or on Earth the Engine. */
+const heartWord = (planet) => (planet === EARTH ? 'the Engine' : 'the altar');
+/** A stage's shard, named by its world: "Ysolde's shard". */
+const shardOf = (s, kind) => { const pl = s.planets.find((k) => k.kind === kind); return pl ? `${pl.name}'s shard` : `the ${kind} shard`; };
 import { SPRINT } from '../sim/sim.js';
 import { POD } from '../sim/world.js';
 import { travelCost, travelProblem, planetNow } from '../sim/sim.js';
@@ -41,7 +48,7 @@ const CLS_COLOR = { air: '#3bf3fa', food: '#3fe08a', water: '#4aa8ff', gem: '#e2
 const CLS_SHAPE = { air: 'plant', food: 'plant', water: 'water', gem: 'crystal', ore: 'ore' };
 const costName = (k) => (isClass(k) ? 'any ' + CLASS_NAME[k] : (ITEMS[k]?.name || k).toLowerCase());
 
-function terrainTexture(seed) {
+function terrainTexture(seed, stage = 0) {
   const N = 220, cv = document.createElement('canvas');
   cv.width = cv.height = N;
   const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N), look = PALETTES[kindOf(seed)];
@@ -55,6 +62,7 @@ function terrainTexture(seed) {
     if (fbm(x * 0.012, z * 0.012, seed + 21, 2) > 0.6) c = dust;
     const m = Math.min(1, Math.max(0, (h - 7) / 14));
     if (hot && h < LAVA_LEVEL) c = [255, 120, 30];
+    if (kindOf(seed) === 'earth' && h < SEA_LEVEL) c = stage >= 2 ? [46, 110, 138] : [214, 204, 182];      // Earth's seabed: salt, or the sea again
     const o = (j * N + i) * 4;
     for (let n = 0; n < 3; n++) img.data[o + n] = c[n] + (mtn[n] - c[n]) * m;
     img.data[o + 3] = 255;
@@ -128,7 +136,8 @@ export function createHud(root, state, on) {
   for (const [k, el] of Object.entries(slots)) el.addEventListener('pointerdown', () => { if (['air', 'food', 'water', 'heal', 'flare'].includes(k)) onUse(k); });
   const reticle = { style: {} }, card = q('.tcard'), toasts = q('.toasts'), banner = q('.banner'), clock = q('#clock');
   const roleEl = q('.rolename'), objEl = q('.olist'), vignette = q('.vignette');
-  const map = q('#minimap'), mctx = map.getContext('2d'), terrain = terrainTexture(state.seed);
+  const map = q('#minimap'), mctx = map.getContext('2d');
+  let terrain = terrainTexture(state.seed, state.earth ? state.earth.stage : 0);
   let ctx = mctx;                                              // the map shapes draw on whichever map is being drawn
   const craftEl = q('.craft'), listEl = q('.craft .list'), hpEl = q('.hpbars');
   let craftOpen = false, craftKey = '';
@@ -189,7 +198,7 @@ export function createHud(root, state, on) {
     const mark = (x, z, color, shape, scale = sz) => { if (!seen(x, z)) return; const X = sx(x), Y = sy(z); if (X < -20 || Y < -20 || X > W + 20 || Y > W + 20) return; c.save(); c.translate(X, Y); c.scale(scale, scale); c.fillStyle = 'rgba(12,14,22,.6)'; c.translate(1, 1.5); SHAPES[shape](); c.translate(-1, -1.5); c.fillStyle = color; SHAPES[shape](); c.restore(); };
     const label = (x, z, text, color) => { if (!seen(x, z)) return; c.font = 'bold 14px system-ui, sans-serif'; c.textAlign = 'center'; const X = sx(x), Y = sy(z) + 22, tw = c.measureText(text).width; c.fillStyle = 'rgba(12,14,22,.8)'; c.fillRect(X - tw / 2 - 4, Y - 13, tw + 8, 18); c.fillStyle = color; c.fillText(text, X, Y); };
     if (show.nodes && rm.zoom > 1.3) for (const n of s.nodes) if (nodeReady(s, n)) { const cls = ITEMS[n.type].cls; mark(n.x, n.z, CLS_COLOR[cls], CLS_SHAPE[cls], sz * 0.8); }
-    if (show.places) for (const site of sites(s.seed)) if (site.type !== 'altar' && s.known.includes(site.id)) mark(site.x, site.z, siteOpen(s, site) ? SITE_COLOR[site.type] : 'rgba(160,160,170,.8)', SITE_SHAPE[site.type]);
+    if (show.places) for (const site of sites(s.seed)) if (site.type !== 'altar' && site.type !== 'engine' && s.known.includes(site.id)) mark(site.x, site.z, siteOpen(s, site) ? SITE_COLOR[site.type] : 'rgba(160,160,170,.8)', SITE_SHAPE[site.type]);
     if (show.animals) for (const cr of s.creatures) mark(cr.x, cr.z, '#ffb53a', 'creature');
     if (show.hunters) for (const h of s.predators) if (h.state !== 'dead' && h.state !== 'gone' && h.state !== 'buried' && Math.hypot(h.x - p.x, h.z - p.z) < 60) mark(h.x, h.z, '#ff5a6a', 'threat');
     if (show.people) { for (const cl of s.colonists) if (cl.state !== 'down' && cl.state !== 'away') mark(cl.x, cl.z, s.colonies[cl.colony].status === 'enemy' ? '#ff5a6a' : s.colonies[cl.colony].color, 'person'); mark(s.trader.x, s.trader.z, '#ffb53a', 'person'); }
@@ -198,6 +207,8 @@ export function createHud(root, state, on) {
     if (s.planet === 0) { mark(POD.x, POD.z, '#ffb53a', 'pod', sz * 1.3); label(POD.x, POD.z, 'Landing pod', '#ffb53a'); }
     const altar = sites(s.seed).find((a) => a.type === 'altar');
     if (altar && (s.known.includes(altar.id) || ['signal', 'prepare', 'assemble'].includes(s.story.step))) { const was = show.fog; show.fog = false; mark(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? '#7fe7ff' : '#3bf3fa', 'altar', sz * 1.4); label(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? 'Altar (warden down)' : 'Signal altar', '#3bf3fa'); show.fog = was; }
+    const engineSite = onEarth(s) && sites(s.seed).find((a) => a.type === 'engine');
+    if (engineSite) { const was = show.fog; show.fog = false; mark(engineSite.x, engineSite.z, '#ffd166', 'altar', sz * 1.4); label(engineSite.x, engineSite.z, 'Earth Engine', '#ffd166'); show.fog = was; }
     for (const pk of s.packs) { mark(pk.x, pk.z, '#ffffff', 'pack', sz * 1.3); label(pk.x, pk.z, 'Backpack', '#ffffff'); }
     const today = todays(s);
     if (today) { const was = show.fog; show.fog = false; mark(today.x, today.z, today.kind === 'stranded' ? '#ff5a6a' : '#ffb53a', today.kind === 'meteor' ? 'crystal' : today.kind === 'wreck' ? 'wreck' : 'person', sz * 1.4); label(today.x, today.z, today.kind === 'stranded' ? today.name : DAILY[today.kind].name, '#ffb53a'); show.fog = was; }
@@ -290,7 +301,7 @@ export function createHud(root, state, on) {
         const at = view.project(site.x, view.groundAt(site.x, site.z) + 4, site.z), d = Math.round(Math.hypot(site.x - p.x, site.z - p.z));
         if (at.visible) html += `<div class="scantag" style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px"><span>◆ ${SITE_TYPES[site.type].name} · ${d} m</span></div>`;
       }
-      for (const id of lastScan.buried) { const c = s.predators[id]; if (!c || c.state !== 'buried') continue; const at = view.project(c.x, view.groundAt(c.x, c.z) + 1, c.z); if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:#ff5a6a"><span>▼ Buried burrower</span></div>`; }
+      for (const id of lastScan.buried) { const c = s.predators[id]; if (!c || c.state !== 'buried') continue; const at = view.project(c.x, view.groundAt(c.x, c.z) + 1, c.z); if (at.visible) html += `<div style="left:${at.x.toFixed(0)}px;top:${at.y.toFixed(0)}px;color:#ff5a6a"><span>▼ ${c.kind === 'scrapjaw' ? 'Scrapjaw, folded' : 'Buried burrower'}</span></div>`; }
     }
     const tag = (c, title, color) => {
       if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 > 38 * 38 || c.state === 'down' || c.state === 'away') return;
@@ -533,6 +544,7 @@ export function createHud(root, state, on) {
     blizzard: ['Blizzard', 'You are freezing. Get to a shelter, into your rover, or among a woolback herd.', 'The blizzard has passed'],
     spores: ['Night spores', 'The air is thick with spores: your oxygen runs down far faster until dawn. A shelter is safe.', 'Dawn: the spores have settled'],
     eruption: ['Eruption', 'Embers are falling. Step out of the red rings, or get to a shelter.', 'The eruption is over'],
+    dust: ['Dust storm', 'The dust clogs your suit\'s filters: air runs out twice as fast outside. A shelter or the rover is safe.', 'The dust storm has passed'],
   };
   const weatherChip = q('#weather');
 
@@ -565,7 +577,10 @@ export function createHud(root, state, on) {
     storyEl.className = 'story open';
     if (kind === 'engine') storyEl.innerHTML = `<h2>The Earth Engine is whole</h2><p>Four shards, joined: heat, water, life and energy in one machine. Pointed at a dead world, it can make that world breathe. It was made for Earth, and the way home is long.</p>
       <p class="stats">${Math.floor(s.time / DAY_LENGTH) + 1 === 1 ? '1 day' : (Math.floor(s.time / DAY_LENGTH) + 1) + ' days'} · ${s.deaths} deaths · ${s.stats.wardens || 0} wardens · ${(s.stats.retaken || 0)} worlds taken back · ${Math.round(explored(s) * 100)}% of this world explored</p>
-      <p>Hold all four worlds: the Engine needs every power. The road to Earth is the next part of the journey.</p><div class="acts"><button data-end="continue">Keep playing</button></div>`;
+      <p>Take it home. Open the star map (J), find Sol, and fly the crossing from your rocket. On Earth, the Engine runs in four stages, and each needs its power: hold all four worlds.</p><div class="acts"><button data-end="continue">Keep playing</button></div>`;
+    else if (kind === 'earth' || kind === 'earthpeace') storyEl.innerHTML = `<h2>${kind === 'earthpeace' ? 'Earth is yours, in peace' : 'You rule Earth'}</h2><p>Rain on the plaza, grass over the dust, a blue sky above the old city. The Engine hums under all of it. Earth is alive again${kind === 'earthpeace' ? ', and no army came for it: every faction keeps its pact with you.' : ', and every army that came for it has been driven off.'}</p>
+      <p class="stats">${Math.floor(s.time / DAY_LENGTH) + 1} days · ${s.deaths} deaths · ${s.stats.wardens || 0} wardens · ${(s.stats.repelled || 0)} attacks held · ${(s.story.records || []).length} of ${EARTH_LOGS.length} Earth records · ${s.codex.length} creatures in the codex</p>
+      <p>Hold it. The factions have not given up, and attacks will still come from time to time. Earth's people pay you ${FINAL.tribute} credits every day you hold it.</p><div class="acts"><button data-end="continue">Keep playing</button></div>`;
     else if (kind === 'choose') storyEl.innerHTML = `<h2>The beacon is whole</h2><p>Four shards, joined. It hums in your hands, louder than the pod's engines ever were. It can call the colony fleet the Halcyon was waiting for, or you can keep its voice silent and the worlds to yourself.</p>
       <div class="acts"><button data-end="rescue">Call the fleet</button><button data-end="stay">Stay silent and rule</button></div>`;
     else storyEl.innerHTML = `<h2>${kind === 'rescue' ? 'The fleet is coming' : 'The worlds are yours'}</h2>
@@ -606,11 +621,11 @@ export function createHud(root, state, on) {
     threatEl.style.borderColor = FACTIONS[fid].color;
     threatEl.classList.toggle('here', here && a.by !== 'you');
     threatEl.textContent = a.by === 'you' ? (left > 0 ? `Assault on ${s.planets[a.target].name} opens in ${clockOf(left)}` : `Assault on ${s.planets[a.target].name} is open`)
-      : a.state === 'siege' ? `${name} are at the altar` : `${name} → ${s.planets[a.target].name} · ${clockOf(left)}`;
+      : a.state === 'siege' ? `${name} are at ${heartWord(a.target)}` : `${name} → ${s.planets[a.target].name} · ${clockOf(left)}`;
     if (here && a.state === 'siege' || (a.by === 'you' && here && left <= 0)) {
       siegebar.style.display = 'grid';
       siegebar.classList.toggle('ours', a.by === 'you');
-      siegebar.querySelector('b').textContent = a.by === 'you' ? `Taking the altar from ${name}` : `${name} are taking the altar`;
+      siegebar.querySelector('b').textContent = a.by === 'you' ? `Taking ${heartWord(a.target)} from ${name}` : `${name} are taking ${heartWord(a.target)}`;
       siegebar.querySelector('i').style.width = Math.min(100, a.progress / SIEGE.hold * 100) + '%';
     }
   }
@@ -675,7 +690,7 @@ export function createHud(root, state, on) {
     else if (ev.type === 'built') toast(`Building started: ${BUILDINGS[ev.id].name} (${Math.round(BUILD_TIME[ev.id] / 60)} min)`, 'build');
     else if (ev.type === 'finished') toast(`${ev.id === 'rover' ? 'Rover' : BUILDINGS[ev.id].name} is ready`, 'build');
     else if (ev.type === 'spotted') toast(`A ${HUNTERS[ev.kind].name.toLowerCase()} has seen you`, 'war');
-    else if (ev.type === 'emerge') toast('A burrower bursts out of the snow!', 'war');
+    else if (ev.type === 'emerge') toast(ev.kind === 'scrapjaw' ? 'That scrap heap is alive: a scrapjaw!' : 'A burrower bursts out of the snow!', 'war');
     else if (ev.type === 'kill') toast('Hunter driven off', 'blaster');
     else if (ev.type === 'weather') { if (ev.on) showBanner(WEATHER_TEXT[ev.kind][0] + `<small>${WEATHER_TEXT[ev.kind][1]}</small>`, 6, 'red'); else toast(WEATHER_TEXT[ev.kind][2]); }
     else if (ev.type === 'hurt') { hurt = 1; }
@@ -691,6 +706,7 @@ export function createHud(root, state, on) {
     }
     else if (ev.type === 'training') toast(`Guard training started (${GUARD.time / 60} min)`, 'shield');
     else if (ev.type === 'conquered') showBanner('Colony taken<small>It now pays you tribute, and its land and shelters are yours to use.</small>', 6, 'gold');
+    else if (ev.type === 'landed' && ev.planet === EARTH && ev.first) showBanner(`Earth<small>Home, as the people who left it remember it: dry seas, dead cities, thin air. The Earth Engine comes down with you to the plaza of the old city. Find it (marked on your map) and wake it, one stage at a time.${flightNote(ev.flight)}</small>`, 12, 'gold');
     else if (ev.type === 'landed') showBanner(`Landed on ${planetNow(state).name}<small>${KINDS[planetNow(state).kind].label}. ${KINDS[planetNow(state).kind].text}${flightNote(ev.flight)}</small>`, ev.flight && !ev.flight.skipped ? 10 : 8, 'gold');
     else if (ev.type === 'shield') toast('Shield raised over your colony', 'shield');
     else if (ev.type === 'scan') { lastScan = ev; toast(ev.found.length ? `Scanner: ${ev.found.length} place${ev.found.length > 1 ? 's' : ''} found within ${ev.range} m` : 'Scanner: nothing new nearby', 'scanner'); }
@@ -699,6 +715,7 @@ export function createHud(root, state, on) {
       const parts = Object.entries(ev.got).map(([k, n]) => `+${n} ${ITEMS[k].name}`); if (ev.credits) parts.push(`+${ev.credits} credits`);
       const t = toast(parts.join(', '), 'crate'); t.style.borderColor = RARITY[ev.rarity]; t.style.color = ev.rarity === 'common' ? '' : RARITY[ev.rarity];
       if (ev.log !== null && ev.log !== undefined) setTimeout(() => showBanner(`${LORE[ev.log][0]}<small>${LORE[ev.log][1]}</small>`, 9, 'lore'), 700);
+      if (ev.record !== null && ev.record !== undefined) setTimeout(() => showBanner(`${EARTH_LOGS[ev.record][0]}<small>${EARTH_LOGS[ev.record][1]}</small>`, 9, 'lore'), 700);
     }
     else if (ev.type === 'story') {
       const S = { leak: ['Your suit is breached', 'Air is leaking fast. Get to the pod and patch it.', 'red'], beacon: ['Suit patched', 'Now get the pod\'s radio working: it needs 2 ore and a gem.', 'gold'],
@@ -713,14 +730,21 @@ export function createHud(root, state, on) {
     else if (ev.type === 'bossreset') toast(`${ev.name} returns to its altar and heals`, 'war');
     else if (ev.type === 'bossdown') showBanner(`${ev.name} falls<small>The shard is free. Take it from the altar.</small>`, 7, 'gold');
     else if (ev.type === 'shard') showBanner(`Signal shard ${ev.count} of 4<small>${ev.count < 4 ? 'The others lie on the other worlds of this system.' : 'All four. Take them home.'}</small>`, 7, 'gold');
-    else if (ev.type === 'ending') showStory(ev.what === 'engine' ? 'engine' : 'choose');
+    else if (ev.type === 'ending') showStory(ev.what === 'engine' ? 'engine' : ev.what === 'earth' ? (ev.peace ? 'earthpeace' : 'earth') : 'choose');
+    else if (ev.type === 'earthwork') showBanner(`The Engine wakes: ${ev.name}<small>${STAGES[ev.stage].text} It takes ${clockOf(ev.doneAt - state.clock)}, and carries on while you are away.</small>`, 8, 'gold');
+    else if (ev.type === 'earthstage' && ev.here && ev.stage === 2) { terrain = terrainTexture(state.seed, 2); showBanner(`${STAGES[1].name}<small>${STAGES[1].text} Next: ${STAGES[2].name} (it needs ${shardOf(state, STAGES[2].power)}).</small>`, 10, 'gold'); }
+    else if (ev.type === 'earthstage') showBanner(`${ev.here ? '' : 'On Earth: '}${STAGES[ev.stage - 1].name}<small>${STAGES[ev.stage - 1].text}${ev.stage < STAGES.length ? ` Next: ${STAGES[ev.stage].name} (it needs ${shardOf(state, STAGES[ev.stage].power)}).` : ''}</small>`, 10, 'gold');
+    else if (ev.type === 'earthalive') showBanner(`Earth breathes<small>${ev.coming.length ? `And everyone comes for it: ${ev.coming.map((c) => c.name).join(', ')}. The first land in ${clockOf(ev.coming[0].arrivesAt - state.time)}. Hold the Engine: turrets and walls round it, guards stationed there, a shield, and you.` : 'No faction comes against you: every one of them is in a pact with you.'}</small>`, 12, ev.coming.length ? 'red' : 'gold');
+    else if (ev.type === 'tribute') toast(`Earth's tribute: +${ev.credits} credits`, 'credits');
     else if (ev.type === 'ended') showStory(ev.choice);
+    else if (ev.type === 'claimed' && ev.planet === EARTH) showBanner('Earth is yours again<small>The Engine is back in your hands.</small>', 8, 'gold');
     else if (ev.type === 'claimed') { const P = POWERS[state.planets[ev.planet].kind]; showBanner(`${state.planets[ev.planet].name} is yours: the power of ${P.name}<small>${P.passive} Press ${P.key}: ${P.ability}. ${P.text} It is yours while you hold this world: protected for an hour of play, then rival factions may come for it.</small>`, 10, 'gold'); }
     else if (ev.type === 'factionclaim') showBanner(`${ev.name} took ${ev.world}<small>They beat its warden and hold its shard. You can take it from them: declare an assault from the star map (J).</small>`, 8, 'red');
-    else if (ev.type === 'attackannounced') showBanner(`${ev.name} are coming for ${ev.planet}<small>They land in ${clockOf(ev.arrivesAt - state.time)} with a strength of ${ev.strength}. Prepare the altar: turrets, walls, guards, or your shield.</small>`, 8, 'red');
+    else if (ev.type === 'attackannounced') showBanner(`${ev.name} are coming for ${ev.planet}<small>They land in ${clockOf(ev.arrivesAt - state.time)} with a strength of ${ev.strength}. Prepare ${heartWord(ev.target)}: turrets, walls, guards, or your shield.</small>`, 8, 'red');
     else if (ev.type === 'attackwaiting') showBanner(`${ev.name} wait in orbit over ${ev.planet}<small>They arrived while you were away. Nothing is taken while you are gone: they land in ${clockOf(ev.arrivesAt - state.time)}.</small>`, 8, 'red');
-    else if (ev.type === 'siegestart') showBanner(`${ev.name} have landed<small>They are marching on the altar. Stand by it: while you or your guards are near, they cannot take it.</small>`, 6, 'red');
+    else if (ev.type === 'siegestart') showBanner(`${ev.name} have landed<small>They are marching on ${heartWord(state.planet)}. Stand by it: while you or your guards are near, they cannot take it.</small>`, 6, 'red');
     else if (ev.type === 'repelled') showBanner(`${ev.planet} held<small>${ev.how === 'shield' ? 'Your shield turned them away.' : ev.how === 'defence' ? 'Your defences there drove them off.' : ev.how === 'gaveup' ? 'They could not take the altar and gave up.' : `You drove ${ev.name} off.`}</small>`, 6, 'gold');
+    else if (ev.type === 'planetlost' && ev.planet === EARTH) showBanner(`${ev.name} took Earth<small>They hold the Engine. Earth stays alive, but it is theirs until you take it back: declare an assault from the star map (J).</small>`, 9, 'red');
     else if (ev.type === 'planetlost') showBanner(`${ev.name} took ${state.planets[ev.planet].name}<small>Its shard is theirs, the power of ${POWERS[state.planets[ev.planet].kind].name} is lost to you, and what you built there has stopped working. Take it back: declare an assault from the star map (J).</small>`, 9, 'red');
     else if (ev.type === 'assaultdeclared') showBanner(`Assault on ${ev.planet} declared<small>${ev.name} have been warned. The assault opens in ${clockOf(ev.opensAt - state.time)}: be at their altar.</small>`, 7, 'red');
     else if (ev.type === 'assaultopen') showBanner(`The assault on ${ev.planet} is open<small>Clear ${ev.name}'s troops from the altar ring and hold it for a minute.</small>`, 6, 'red');
@@ -933,7 +957,7 @@ export function createHud(root, state, on) {
     for (const c of s.creatures) mark(c.x, c.z, '#ffb53a', 'creature');
     for (const cp of s.checkpoints) mark(cp.x, cp.z, '#3bf3fa', 'flag');
     for (const site of sites(s.seed)) {                                // places you have found: bright until searched, grey after
-      if (site.type === 'altar' || !s.known.includes(site.id)) continue;
+      if (site.type === 'altar' || site.type === 'engine' || !s.known.includes(site.id)) continue;
       mark(site.x, site.z, siteOpen(s, site) ? SITE_COLOR[site.type] : 'rgba(160,160,170,.7)', SITE_SHAPE[site.type]);
     }
     const pin = (x, z, color, label, shape) => {          // always on the map: inside it as a marker, or on the rim with how far it is
@@ -952,6 +976,8 @@ export function createHud(root, state, on) {
     if (rocket) pin(rocket.x, rocket.z, '#ffb53a', 'Rocket', 'pod');
     const altar = sites(s.seed).find((k) => k.type === 'altar');
     if (altar && (s.known.includes(altar.id) || ['signal', 'prepare', 'assemble'].includes(s.story.step))) pin(altar.x, altar.z, s.boss && s.boss.state === 'dead' ? '#7fe7ff' : '#3bf3fa', 'Signal', 'altar');
+    const engine = onEarth(s) && sites(s.seed).find((k) => k.type === 'engine');
+    if (engine) pin(engine.x, engine.z, '#ffd166', 'Engine', 'altar');
     const shelter = s.buildings.find((b) => b.type === 'shelter');
     if (shelter) pin(shelter.x, shelter.z, '#3bf3fa', 'Home', 'home');
     if (s.waypoint && s.waypoint.planet === s.planet) pin(s.waypoint.x, s.waypoint.z, '#ffb53a', 'Marker', 'flag');

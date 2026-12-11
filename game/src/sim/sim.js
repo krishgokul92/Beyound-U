@@ -6,11 +6,12 @@ import { newDaily, updateDaily, PERKS } from './events.js';
 import { newFactions, newControl, updateFactions, applyControl, holdWhileAway, youHold, SIEGE } from './factions.js';
 import { hasPower, usePower, updatePowers } from './powers.js';
 import { routesTo, rocketHere, applyFlight, routeKey } from './travel.js';
+import { newEarth, updateEarth, climate, engineBuilt, wetAt, FREEZE, onEarth, ENGINE_AT_POD, engineAtPod } from './earth.js';
 import { clockOf } from './guide.js';
 import { sites, SITE_TYPES, altarPillars } from './world.js';
 import { makeSociety, updateSociety, colonyBuildings, hitColonist, stalkerKilledNear, landOwner, colonyShelterNear, hostileToPlayer, addPlayerColony, awayRaids, updateDefence } from './society.js';
 
-export const VERSION = 14;
+export const VERSION = 15;
 export const DAY_LENGTH = 720;            // seconds of play for one planet day
 export const HARVEST_TIME = 1.4;
 export const HARVEST_REACH = 2.4;
@@ -109,6 +110,8 @@ export const HUNTERS = {
   burrower: { name: 'Burrower', hp: 50, bite: 18, walk: 1.0, run: 4.5, reach: 2.1, seeDay: 7, seeNight: 7, leash: [45, 45], roam: [0, 0], body: 0.6, buries: true, maxChase: 9 },
   lurker: { name: 'Lurker', hp: 30, bite: 8, walk: 1.1, run: 4.6, reach: 1.8, seeDay: 18, seeNight: 21, leash: [70, 80], roam: [20, 30], body: 0.4, pack: true },
   spitter: { name: 'Spitter', hp: 80, bite: 0, spit: 10, walk: 1.0, run: 1.7, reach: 0, seeDay: 20, seeNight: 20, leash: [60, 60], roam: [12, 12], body: 0.7 },
+  // Earth: lies folded up among the ruins, looking like a heap of scrap, and unfolds when you come close or start mining near it
+  scrapjaw: { name: 'Scrapjaw', hp: 70, bite: 16, walk: 1.1, run: 4.2, reach: 2.2, seeDay: 4.5, seeNight: 4.5, leash: [40, 40], roam: [0, 0], body: 0.7, buries: true, folds: true, maxChase: 14, mining: 7 },
 };
 export const STALKER = HUNTERS.stalker;
 /** Can this hunter be seen and shot? Not when dead, gone, or buried under the snow. */
@@ -143,7 +146,7 @@ export function newGame(seed = 1337, { opening = false } = {}) {
       stamina: 100, winded: false, sprinting: false, safe: 0, swingCd: 0, swingTimer: 0, resting: false },
     story: opening ? newStory() : lateStory(),
     stats: blankStats(), role: { name: 'Newcomer', level: 1 }, objectivesDone: [], codex: [], perks: {}, waypoint: null,
-    ...newWorld(seed), planets, planet: 0, worlds: {}, factions: newFactions(planets), control: newControl(planets), attacks: [], credits: 0, events: [], rngState: seed ^ 0x9E3779B9,
+    ...newWorld(seed), planets, planet: 0, worlds: {}, factions: newFactions(planets), control: newControl(planets), attacks: [], earth: newEarth(), credits: 0, events: [], rngState: seed ^ 0x9E3779B9,
   };
 }
 
@@ -158,6 +161,7 @@ export function travelProblem(s, to, kind = 'jump') {
   const p = s.player, cost = s.planets[to] && to !== s.planet ? travelCost(s, to, kind) : null;
   if (!s.planets[to] || to === s.planet) return 'You are already here';
   if (!cost) return 'No wormhole goes there';
+  if (cost.kind === 'crossing' && !engineBuilt(s)) return 'The crossing to Sol needs the Earth Engine';
   if (p.dead > 0 || p.driving) return 'Not now';
   const rocket = rocketHere(s);
   if (!rocket) return 'Stand at your finished rocket';
@@ -217,13 +221,14 @@ export function travel(s, to, kind = 'jump', flight = null) {
   if (flight && !flight.skipped) s.stats.routes = [...new Set([...(s.stats.routes || []), routeKey(from, to, kind)])];
   const result = applyFlight(s, cost, flight, rocketNow, () => rand(s));
   s.lastFlight = { ...result, from, to };
+  if (onEarth(s) && !s.earth.landed) s.earth.landed = true;                   // the Engine comes down with you, to the old city's plaza
   s.events.push({ type: 'landed', planet: to, first: !known, flight: s.lastFlight });
   return true;
 }
 
 export const dayPhase = (s) => (s.time / DAY_LENGTH) % 1;                     // 0 = midnight, 0.5 = noon
 export const isNight = (s) => { const p = dayPhase(s); return p < 0.23 || p > 0.77; };
-export const temperature = (s) => { const [base, swing] = envOf(s.seed).temp; return base + swing * Math.sin((dayPhase(s) - 0.29) * 2 * Math.PI); };
+export const temperature = (s) => { const [base, swing] = (climate(s) || envOf(s.seed)).temp; return base + swing * Math.sin((dayPhase(s) - 0.29) * 2 * Math.PI); };
 export const nodeReady = (s, n) => s.time >= n.readyAt;
 export const turn = (from, to, k) => from + ((((to - from + Math.PI * 3) % (Math.PI * 2)) - Math.PI)) * Math.min(1, k);
 export const alive = (c) => c.state !== 'dead' && c.state !== 'gone';
@@ -435,10 +440,11 @@ export function pushOut(s, x, z, radius, creatures) {
   for (const d of s.drops || []) if (d.kind === 'meteor' && Math.abs(d.x - x) < 3 && Math.abs(d.z - z) < 3) solve(d.x, d.z, 0.8);   // the rock, not its crater
   if (creatures && s.boss && s.boss.state !== 'dead' && !s.boss.under && Math.abs(s.boss.x - x) < 8 && Math.abs(s.boss.z - z) < 8) solve(s.boss.x, s.boss.z, bossDef(s).body);
   if (s.planet === 0 && Math.abs(POD.x - x) < 5 && Math.abs(POD.z - z) < 5) solve(POD.x, POD.z, POD.radius);   // the pod stands only where you first landed
+  if (engineAtPod(s) && Math.abs(ENGINE_AT_POD.x - x) < 5 && Math.abs(ENGINE_AT_POD.z - z) < 5) solve(ENGINE_AT_POD.x, ENGINE_AT_POD.z, ENGINE_AT_POD.radius);
   if (creatures && s.rover && !s.player.driving) solve(s.rover.x, s.rover.z, ROVER.radius);
   for (const col of s.colonies) if (Math.abs(col.x - x) < 16 && Math.abs(col.z - z) < 16) for (const b of colonyBuildings(col)) solve(b.x, b.z, BUILDINGS[b.type].radius);
   if (creatures) {
-    for (const c of s.creatures) if (Math.abs(c.x - x) < 5 && Math.abs(c.z - z) < 5) solve(c.x, c.z, HERD[c.kind].body * c.scale);
+    for (const c of s.creatures) if (c.state !== 'hidden' && Math.abs(c.x - x) < 5 && Math.abs(c.z - z) < 5) solve(c.x, c.z, HERD[c.kind].body * c.scale);
     for (const c of s.predators) if (targetable(c) && Math.abs(c.x - x) < 4 && Math.abs(c.z - z) < 4) solve(c.x, c.z, HUNTERS[c.kind].body);
   }
   return [x, z];
@@ -451,7 +457,8 @@ function movePlayer(s, dt, input) {
   if (mag < 0.08) { p.speed = 0; return; }
   const sprint = input.sprint && !input.walk && mag >= 0.55 && !p.winded && p.stamina > 0 && (p.y || 0) < 0.25;
   p.sprinting = sprint;
-  const speed = (sprint ? SPRINT.speed : (input.walk || mag < 0.55) ? WALK_SPEED : RUN_SPEED) * (lavaAt(s.seed, p.x, p.z) && !p.tools.heatboots && !hasPower(s, 'ember') && !((p.y || 0) > 0.25) ? 0.5 : 1) * ((p.y || 0) > 0.25 ? 1.2 : 1);
+  const speed = (sprint ? SPRINT.speed : (input.walk || mag < 0.55) ? WALK_SPEED : RUN_SPEED) * (lavaAt(s.seed, p.x, p.z) && !p.tools.heatboots && !hasPower(s, 'ember') && !((p.y || 0) > 0.25) ? 0.5 : 1) * ((p.y || 0) > 0.25 ? 1.2 : 1)
+    * (wetAt(s, p.x, p.z) && (p.y || 0) < 0.25 ? 0.55 : 1);                                       // wading through Earth's refilled seas
   const dx = input.mx / mag, dz = input.mz / mag;
   const nx = p.x + dx * speed * dt, nz = p.z + dz * speed * dt;
   const rise = heightAt(s.seed, nx + dx * 0.6, nz + dz * 0.6) - heightAt(s.seed, p.x, p.z);
@@ -464,21 +471,26 @@ function movePlayer(s, dt, input) {
 }
 
 function updateVitals(s, dt) {
-  const p = s.player, safe = sheltered(s), env = envOf(s.seed), heat = hasPower(s, 'ember'), suit = p.tools.thermal || heat, water = hasPower(s, 'frost');
+  const p = s.player, safe = sheltered(s), heat = hasPower(s, 'ember'), suit = p.tools.thermal || heat, water = hasPower(s, 'frost');
+  const env = { ...envOf(s.seed), ...(climate(s) || {}) };                 // Earth's climate changes as it comes back
   const effort = p.sprinting ? 1.7 : p.speed > WALK_SPEED + 0.1 && !p.driving ? 1.35 : 1;
   const rest = p.resting ? 0.35 : 1;                          // asleep, you burn far less
   const cosy = safe || suit || warmed(s);                    // a woolback herd is as good as a fire
   const cold = temperature(s) < 8 && !cosy ? 1.3 : 1, hot = temperature(s) > 34 && !safe && !suit ? 1.3 : 1;
   const storm = s.weather.storm, blizzard = storm && env.hazard === 'blizzard' && !cosy && !p.driving, spores = storm && env.hazard === 'spores' && !safe;
+  const dust = storm && env.hazard === 'dust' && !safe && !p.driving;      // a dust storm clogs the suit's filters
+  const freezing = onEarth(s) && temperature(s) < FREEZE.below && !cosy && !p.driving;   // the dead world's nights
   const piped = !safe && s.buildings.some((b) => b.type === 'o2gen' && ready(s, b)) && inTerritory(s, p.x, p.z);    // an oxygen generator: air anywhere on your land
-  if (safe) p.o2 = Math.min(100, p.o2 + 6 * dt); else if (piped) p.o2 = Math.min(100, p.o2 + 2.5 * dt); else p.o2 = Math.max(0, p.o2 - DRAIN.o2 * env.drain.o2 * (spores ? 1.8 : 1) * effort * leakFactor(s) * (p.tools.o2tank ? 0.6 : 1) * dt);
+  if (safe) p.o2 = Math.min(100, p.o2 + 6 * dt); else if (piped) p.o2 = Math.min(100, p.o2 + 2.5 * dt); else p.o2 = Math.max(0, p.o2 - DRAIN.o2 * env.drain.o2 * (spores ? 1.8 : dust ? 2 : 1) * effort * leakFactor(s) * (p.tools.o2tank ? 0.6 : 1) * dt);
   p.water = Math.max(0, p.water - DRAIN.water * env.drain.water * hot * effort * rest * (water ? 0.5 : 1) * dt);
+  if (wetAt(s, p.x, p.z) && !p.driving) p.water = Math.min(100, p.water + 4 * dt);          // Earth's seas and rivers again: drink as you wade
   p.food = Math.max(0, p.food - DRAIN.food * env.drain.food * cold * (blizzard ? 1.5 : 1) * rest * dt);
   const empty = (p.o2 <= 0) + (p.water <= 0) + (p.food <= 0);
   if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && !heat && (p.y || 0) < 0.25) { p.health = Math.max(0, p.health - 14 * dt); if (p.hurtTimer <= 0) { p.hurtTimer = 0.5; s.events.push({ type: 'hurt', amount: 0, x: p.x, z: p.z, lava: true }); } }
   if (blizzard) p.health = Math.max(0, p.health - 0.9 * dt);  // freezing
+  if (freezing) p.health = Math.max(0, p.health - FREEZE.damage * dt);
   if (empty) p.health = Math.max(0, p.health - (p.o2 <= 0 ? 6 : 1.5) * empty * dt);
-  else if (p.o2 > 30 && p.water > 30 && p.food > 30 && !blizzard) p.health = Math.min(100, p.health + (safe ? 3 : 0.6) * (water ? 2 : 1) * dt);
+  else if (p.o2 > 30 && p.water > 30 && p.food > 30 && !blizzard && !freezing) p.health = Math.min(100, p.health + (safe ? 3 : 0.6) * (water ? 2 : 1) * dt);
   if (p.health <= 0) die(s);
 }
 
@@ -578,7 +590,7 @@ function updateHarvest(s, dt, input) {
     const def = nodeDef(s.seed, node.type), mined = !!def.mined;
     const amount = def.yield[0] + Math.floor(rand(s) * (def.yield[1] - def.yield[0] + 1)) + (mined && p.tools.drill ? 2 : mined && p.tools.pickaxe ? 1 : 0);
     p.inventory[node.type] += amount;
-    node.readyAt = s.time + def.respawn * (hasPower(s, 'verdant') ? 0.5 : 1);
+    node.readyAt = s.time + def.respawn * (hasPower(s, 'verdant') ? 0.5 : 1) * (climate(s)?.life ? 0.5 : 1);
     p.harvest = null;
     s.stats[node.type] = (s.stats[node.type] || 0) + 1; s.stats.got[def.cls]++;
     s.events.push({ type: 'harvest', item: node.type, amount, x: node.x, z: node.z });
@@ -679,7 +691,10 @@ export const HERD = {
   woolback: { name: 'Woolback', scare: 3.2, flee: 1.6, walk: 0.5, fleeTime: [2.5, 1], body: 1.4, warm: 5.5 },     // standing among them keeps you warm
   hopper: { name: 'Hopper', scare: 10, flee: 4.5, walk: 1.0, fleeTime: [2.2, 1], body: 0.3, zigzag: true },
   shellback: { name: 'Shellback', scare: 5.5, flee: 0, walk: 0.6, fleeTime: [3, 0], body: 1.0, curl: true },      // curls up instead of running
+  scarab: { name: 'Scarab', scare: 6, flee: 2.6, walk: 0.55, fleeTime: [1.1, 0.3], body: 1.0, dig: [12, 8], file: 2.4 },   // walks in single file; digs into the dust when scared
 };
+/** Scarab clips' lengths: digging in, and coming back up. */
+const DIG = { down: 1.0, up: 0.9 };
 
 function updateCreatures(s, dt) {
   const p = s.player;
@@ -692,11 +707,36 @@ function updateCreatures(s, dt) {
         if (targetable(k) && Math.abs(k.x - c.x) < 11 && Math.hypot(k.x - c.x, k.z - c.z) < 11) { scared = true; fx = k.x; fz = k.z; break; }
       }
     }
+    if (H.dig) {                                             // scarabs: dig into the dust and wait under it
+      if (c.state === 'dig') { c.speed = 0; if ((c.timer -= dt) <= 0) { c.state = 'hidden'; c.timer = H.dig[0] + rand(s) * H.dig[1]; } continue; }
+      if (c.state === 'hidden') { c.speed = 0; if ((c.timer -= dt) <= 0 && !scared) { c.state = 'rise'; c.timer = DIG.up; } continue; }
+      if (c.state === 'rise') { c.speed = 0; if ((c.timer -= dt) <= 0) { c.state = 'idle'; c.timer = 2; } continue; }
+      if (scared && c.state !== 'flee') {                    // a short dash, then down into the ground
+        c.state = 'flee'; c.timer = H.fleeTime[0] + rand(s) * H.fleeTime[1]; c.graze = false;
+        if (byPlayer) s.stats.startled++;
+        const a = Math.atan2(c.x - fx, c.z - fz); c.tx = c.x + Math.sin(a) * 8; c.tz = c.z + Math.cos(a) * 8;
+      }
+      if (c.state === 'flee' && (c.timer - dt <= 0)) { c.state = 'dig'; c.timer = DIG.down; c.speed = 0; s.events.push({ type: 'dig', id: c.id, x: c.x, z: c.z }); continue; }
+      if (c.state !== 'flee') {                              // single file: the first of the herd leads, each of the rest follows the one ahead
+        const line = s.creatures.filter((k) => k.herd === c.herd && k.kind === c.kind && k.state !== 'hidden' && k.state !== 'dig' && k.state !== 'rise');
+        const ahead = line[line.indexOf(c) - 1];
+        if (ahead) {
+          const bx = ahead.x - Math.sin(ahead.yaw) * H.file, bz = ahead.z - Math.cos(ahead.yaw) * H.file, gap = Math.hypot(bx - c.x, bz - c.z);
+          if (gap > 0.6) { c.state = 'walk'; c.timer = 5; c.tx = bx; c.tz = bz; } else if (c.state === 'walk') { c.state = 'idle'; c.timer = 1 + rand(s); c.speed = 0; c.graze = ahead.speed === 0 && rand(s) < 0.5; continue; }
+        } else if (c.state === 'idle' && c.timer - dt <= 0) {    // the leader: a long walk somewhere new, and the herd's home moves with it
+          for (let i = 0; i < 6; i++) {
+            const a = rand(s) * 6.283, r = 25 + rand(s) * 40, tx = c.homeX + Math.cos(a) * r, tz = c.homeZ + Math.sin(a) * r;
+            if (Math.hypot(tx, tz) < PLAY_RADIUS - 20 && standable(s.seed, tx, tz)) { c.state = 'walk'; c.timer = 120; c.tx = tx; c.tz = tz; c.homeX = tx; c.homeZ = tz; break; }
+          }
+          if (c.state === 'idle') { c.timer = 4 + rand(s) * 8; continue; }
+        }
+      }
+    }
     if (H.curl) {                                            // shellbacks: shut tight until the danger has gone
       if (scared) { if (c.state !== 'curl') { c.state = 'curl'; if (byPlayer) s.stats.startled++; } c.timer = 3; c.speed = 0; continue; }
       if (c.state === 'curl') { c.speed = 0; if ((c.timer -= dt) <= 0) { c.state = 'uncurl'; c.timer = 1.0; } continue; }
       if (c.state === 'uncurl') { c.speed = 0; if ((c.timer -= dt) <= 0) { c.state = 'idle'; c.timer = 2; } continue; }
-    } else if (scared && c.state !== 'flee') {               // startled: run directly away
+    } else if (scared && c.state !== 'flee' && !H.dig) {     // startled: run directly away
       c.state = 'flee'; c.timer = H.fleeTime[0] + rand(s) * H.fleeTime[1]; c.graze = false; c.zig = 0.7;
       if (byPlayer) s.stats.startled++;
       const a = Math.atan2(c.x - fx, c.z - fz) + (rand(s) - 0.5) * 0.8;
@@ -705,7 +745,7 @@ function updateCreatures(s, dt) {
     c.timer -= dt;
     if (c.state === 'idle') {
       c.speed = 0;
-      if (c.timer <= 0) {
+      if (c.timer <= 0 && !H.file) {
         c.state = 'walk'; c.timer = 20;
         const a = rand(s) * 6.283, r = 4 + rand(s) * (c.kind === 'woolback' ? 9 : 22);      // woolbacks keep close together
         c.tx = c.homeX + Math.cos(a) * r; c.tz = c.homeZ + Math.sin(a) * r;
@@ -718,7 +758,7 @@ function updateCreatures(s, dt) {
       c.tx = c.x + Math.sin(a) * 30; c.tz = c.z + Math.cos(a) * 30;
     }
     const dx = c.tx - c.x, dz = c.tz - c.z, dist = Math.hypot(dx, dz);
-    if (dist < 0.8 || c.timer <= 0) { c.state = 'idle'; c.timer = 3 + rand(s) * 9; c.speed = 0; c.graze = rand(s) < 0.6; continue; }
+    if (dist < 0.8 || c.timer <= 0) { c.state = 'idle'; c.timer = H.file ? 8 + rand(s) * 14 : 3 + rand(s) * 9; c.speed = 0; c.graze = rand(s) < 0.6; continue; }
     c.speed = c.state === 'flee' ? H.flee : H.walk;
     c.yaw = turn(c.yaw, Math.atan2(dx, dz), dt * (c.state === 'flee' ? (H.zigzag ? 7 : 3.5) : 1.4));
     const nx = c.x + Math.sin(c.yaw) * c.speed * dt, nz = c.z + Math.cos(c.yaw) * c.speed * dt;
@@ -727,7 +767,7 @@ function updateCreatures(s, dt) {
 }
 
 /** Can a walker step from here to there: not into lava, not up a wall. */
-export const passable = (s, x, z, nx, nz) => !lavaAt(s.seed, nx, nz) && heightAt(s.seed, nx, nz) - heightAt(s.seed, x, z) < 0.6;
+export const passable = (s, x, z, nx, nz) => !lavaAt(s.seed, nx, nz) && !wetAt(s, nx, nz) && heightAt(s.seed, nx, nz) - heightAt(s.seed, x, z) < 0.6;
 
 /**
  * The hunters. Each kind hunts its own way:
@@ -759,7 +799,8 @@ function updatePredators(s, dt) {
     }
     if (c.state === 'buried') {                              // under the snow: only the mound shows
       c.speed = 0;
-      if (!safe && !p.driving && dp < see) { c.state = 'emerge'; c.timer = 0.7; c.yaw = Math.atan2(p.x - c.x, p.z - c.z); s.events.push({ type: 'emerge', id: c.id, x: c.x, z: c.z }); }
+      const mined = H.mining && p.harvest && dp < H.mining;                              // a scrapjaw wakes to the sound of mining beside it
+      if (!safe && !p.driving && (dp < see || mined)) { c.state = 'emerge'; c.timer = H.folds ? 0.8 : 0.7; c.yaw = Math.atan2(p.x - c.x, p.z - c.z); s.events.push({ type: 'emerge', id: c.id, x: c.x, z: c.z, kind: c.kind }); }
       continue;
     }
     if (c.state === 'emerge') { c.speed = 0; if ((c.timer -= dt) <= 0) { c.state = 'chase'; c.chase = 0; } continue; }
@@ -789,7 +830,7 @@ function updatePredators(s, dt) {
     if (c.state === 'chase') {
       c.chase += dt;
       if (safe || home > leash || dp > Math.max(see * 1.6, 16) || c.chase > (H.maxChase || 22)) {
-        if (H.buries) { c.state = 'burrow'; c.timer = 0.9; s.events.push({ type: 'burrow', id: c.id, x: c.x, z: c.z }); } else { c.state = 'return'; c.timer = 40; }
+        if (H.buries) { c.state = 'burrow'; c.timer = H.folds ? 1.0 : 0.9; s.events.push({ type: 'burrow', id: c.id, x: c.x, z: c.z, kind: c.kind }); } else { c.state = 'return'; c.timer = 40; }
         continue;
       }
       if (H.spit) {                                          // spitters hold their range
@@ -843,12 +884,13 @@ function updateProjectiles(s, dt) {
 function updateWeather(s, dt) {
   const hazard = envOf(s.seed).hazard, w = s.weather, p = s.player;
   if (hazard === 'spores') { const on = isNight(s); if (on !== w.storm) { w.storm = on; s.events.push({ type: 'weather', kind: 'spores', on }); } return; }
-  if (hazard !== 'blizzard' && hazard !== 'lava') return;
+  if (hazard === 'dust' && !climate(s).storms) { if (w.storm) { w.storm = false; s.events.push({ type: 'weather', kind: 'dust', on: false }); } return; }   // Earth breathes: no more storms
+  if (hazard !== 'blizzard' && hazard !== 'lava' && hazard !== 'dust') return;
   if (s.time >= w.t) {
     w.storm = !w.storm;
-    w.t = s.time + (w.storm ? (hazard === 'lava' ? 60 : 90) : 380 + rand(s) * 200);
+    w.t = s.time + (w.storm ? (hazard === 'lava' ? 60 : hazard === 'dust' ? 75 : 90) : 380 + rand(s) * 200);
     w.next = 0;
-    s.events.push({ type: 'weather', kind: hazard === 'lava' ? 'eruption' : 'blizzard', on: w.storm });
+    s.events.push({ type: 'weather', kind: hazard === 'lava' ? 'eruption' : hazard, on: w.storm });
   }
   if (hazard === 'lava' && w.storm && p.dead <= 0 && (w.next -= dt) <= 0) {            // embers come down near the player
     w.next = 1.5;
@@ -897,6 +939,7 @@ export function tick(s, dt, input = {}) {
   updateStory(s, dt, input);
   updateDaily(s, dt);
   updateFactions(s, dt);
+  updateEarth(s);
   updatePowers(s, dt);
   if (p.health <= 0 && p.dead <= 0) die(s);
 }
@@ -1010,6 +1053,18 @@ function fromVersion13(s) {
   const day = Math.floor(s.time / DAY_LENGTH);
   for (const f of s.factions) { f.claimAt = (day + 2 + f.id * 2) * DAY_LENGTH; f.nextAttack = f.claimAt + 2 * DAY_LENGTH; }
   for (const pl of s.planets) if (s.story.fragments.includes(pl.kind)) s.control[pl.id] = { owner: 'you', since: s.time, safeUntil: s.played + SIEGE.safe };
+  return s;
+}
+
+/** Saves from before Earth (version 14): Earth joins the list of planets, untouched and unclaimed. Remove with fromVersion2. */
+function fromVersion14(s) {
+  s.version = 15;
+  const earth = makePlanets(s.planets[0].seed)[4];
+  if (!s.planets[4]) s.planets.push(earth);
+  if (s.control && !s.control[4]) s.control[4] = { owner: null, since: 0, safeUntil: 0 };
+  s.earth = newEarth();
+  s.player.inventory = { ...blankInventory(), ...s.player.inventory };                 // Earth's own things, none carried yet
+  for (const w of [s, ...Object.values(s.worlds)]) w.storage = { ...blankStorage(), ...w.storage };
   return s;
 }
 
@@ -1132,7 +1187,10 @@ export function deserialize(json, now = Date.now()) {
   if (s && s.version === 11 && s.player) s = fromVersion11(s);
   if (s && s.version === 12 && s.player) s = fromVersion12(s);
   if (s && s.version === 13 && s.player) s = fromVersion13(s);
+  if (s && s.version === 14 && s.player) s = fromVersion14(s);
   if (!s || s.version !== VERSION) return null;      // unknown version: leave it alone, start fresh without overwriting
+  s.player.inventory = { ...blankInventory(), ...s.player.inventory };              // an item added since the save was made: none carried
+  for (const w of [s, ...Object.values(s.worlds || {})]) w.storage = { ...blankStorage(), ...w.storage };
   const away = Math.max(0, Math.min((now - (s.savedAt || now)) / 1000, 8 * 3600));
   s.time += away;
   s.clock += Math.max(0, (now - (s.savedAt || now)) / 1000);          // building work goes on for all the real time away, however long
