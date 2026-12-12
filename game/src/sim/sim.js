@@ -3,12 +3,12 @@ import { rng } from './noise.js';
 import { generate, heightAt, PLAY_RADIUS, rocks, predators, envOf, kindOf, nodeDef, nodeRadius, lavaAt, standable, makePlanets, NATURAL, POD } from './world.js';
 import { newStory, lateStory, newWorldStory, updateStory, updateFlight, updateInteract, leakFactor, podShelters, bossTargetable, hitBoss, bossDef, GEAR, TRANSIENT, inArena, isResting } from './story.js';
 import { newDaily, updateDaily, PERKS } from './events.js';
-import { newFactions, newControl, updateFactions, applyControl, holdWhileAway, youHold, SIEGE } from './factions.js';
+import { newFactions, newControl, updateFactions, applyControl, holdWhileAway, youHold, ownerOf, SIEGE } from './factions.js';
 import { hasPower, usePower, updatePowers } from './powers.js';
 import { routesTo, rocketHere, applyFlight, routeKey } from './travel.js';
-import { newEarth, updateEarth, climate, engineBuilt, wetAt, FREEZE, onEarth, ENGINE_AT_POD, engineAtPod } from './earth.js';
+import { newEarth, updateEarth, climate, engineBuilt, wetAt, FREEZE, onEarth, ENGINE_AT_POD, engineAtPod, STAGES } from './earth.js';
 import { clockOf } from './guide.js';
-import { sites, SITE_TYPES, altarPillars } from './world.js';
+import { sites, SITE_TYPES, altarPillars, heartOf } from './world.js';
 import { makeSociety, updateSociety, colonyBuildings, hitColonist, stalkerKilledNear, landOwner, colonyShelterNear, hostileToPlayer, addPlayerColony, awayRaids, updateDefence } from './society.js';
 
 export const VERSION = 15;
@@ -41,12 +41,28 @@ export const itemsFor = (s, key) => (isClass(key) ? Object.keys(ITEMS).filter((k
 /** How many of a cost key the player has in their pack (and, if asked, in shelter storage). */
 export const held = (s, key, withStorage = false) => itemsFor(s, key).reduce((n, k) => n + s.player.inventory[k] + (withStorage ? s.storage[k] : 0), 0);
 export const canPay = (s, cost, withStorage = false) => Object.entries(cost).every(([k, n]) => held(s, k, withStorage) >= n);
+/** What the Earth Engine's stages still to come need, item by item: kept back from ordinary costs while anything else will do. */
+export function engineNeeds(s) {
+  const need = {}, e = s.earth;
+  if (!e || s.story.ending !== 'engine' || e.alive) return need;
+  for (const st of STAGES.slice(e.work ? e.work.stage + 1 : e.stage)) for (const [k, n] of Object.entries(st.cost)) need[k] = (need[k] || 0) + n;
+  return need;
+}
+/** The order a cost of "any gem" or "any ore" is paid in: what you have to spare first (this world's own material before others),
+ *  then what you have most of. Spare: beyond what the Earth Engine's stages still need, so ordinary crafting does not eat them. */
+function payOrder(s, key, stores) {
+  const list = itemsFor(s, key);
+  if (list.length < 2) return list;
+  const here = kindOf(s.seed), need = engineNeeds(s), spare = (k) => stores.reduce((n, st) => n + (st[k] || 0), 0) - (need[k] || 0);
+  return [...list].sort((a, b) => (spare(a) > 0 ? 0 : 1) - (spare(b) > 0 ? 0 : 1) || (ITEMS[b].kind === here) - (ITEMS[a].kind === here) || spare(b) - spare(a));
+}
 /** Take a cost from the pack first, then from storage if allowed. False, and nothing taken, when there is not enough. */
 export function spend(s, cost, withStorage = false) {
   if (!canPay(s, cost, withStorage)) return false;
   for (const [key, n] of Object.entries(cost)) {
     let left = n;
-    for (const store of withStorage ? [s.player.inventory, s.storage] : [s.player.inventory]) for (const k of itemsFor(s, key)) { const take = Math.min(left, store[k]); store[k] -= take; left -= take; }
+    const stores = withStorage ? [s.player.inventory, s.storage] : [s.player.inventory];
+    for (const store of stores) for (const k of payOrder(s, key, stores)) { const take = Math.min(left, store[k]); store[k] -= take; left -= take; }
   }
   return true;
 }
@@ -62,16 +78,23 @@ export const BUILDINGS = {
   o2gen: { name: 'Oxygen generator', radius: 0.9, clear: 1.5, own: true },
   solar: { name: 'Solar array', radius: 1.2, clear: 1.9, own: true },                   // the post and box; the panel overhangs further
   landingpad: { name: 'Landing pad', radius: 0, clear: 3.8, own: true },               // flat: you walk over it
+  storagetank: { name: 'Storage tank', radius: 1.2, clear: 1.8, own: true },
+  // you walk and drive onto its deck; only the corner posts and the charging pylon at the back block (local x across, z out of its front)
+  roverbay: { name: 'Rover bay', radius: 0, clear: 3.6, own: true, parts: [[-1.76, 2.4, 0.19], [1.76, 2.4, 0.19], [-1.76, -2.4, 0.19], [1.76, -2.4, 0.19], [0, -2.2, 0.36]] },   // measured from the model: four posts, the pylon last
 };
+// What lifts you off the ground: the decks of the landing pad and the rover bay (round, or a rectangle hx by hz; top above the ground at the centre; lip: how wide the sloped edge is)
+export const DECKS = { landingpad: { round: true, r: 3.32, lip: 0.2, top: 0.25 }, roverbay: { hx: 1.98, hz: 2.68, lip: 0.22, top: 0.12 } };
+export const POST = { radius: 0.5 };           // the post that stands on every wall end and joint (measured from the model at the ground)
 /** What upgrading does, level by level (index 0 is level 1). Each upgrade costs materials (from your pack or storage) and real time; the building keeps working meanwhile. */
 export const UPGRADES = {
   shelter: { cost: [{ ore: 10, gem: 8 }, { ore: 18, gem: 14 }], time: [900, 1800], text: 'Houses one more settler and one more guard each level, and heals faster.' },
   turret: { cost: [{ ore: 8, gem: 10 }, { ore: 14, gem: 16 }], time: [600, 1200], text: 'Hits harder and reaches further each level.', damage: [15, 22, 30], range: [18, 21, 24] },
   shieldgen: { cost: [{ ore: 10, gem: 16 }, { ore: 16, gem: 24 }], time: [900, 1800], text: 'Each raise of the shield lasts longer: 8, 12, then 16 hours.', hours: [8, 12, 16] },
+  storagetank: { cost: [{ ore: 10, gem: 6 }, { ore: 16, gem: 10 }], time: [600, 1200], text: 'Keeps more of each thing safe from raiders: 25, 50, then 100.', safe: [25, 50, 100] },
 };
 export const levelOf = (b) => b.level || 1;
 // Real seconds a thing takes to build. The clock keeps running while the game is closed.
-export const BUILD_TIME = { workbench: 120, rover: 900, shelter: 1800, turret: 600, shieldgen: 1200, rocket: 1200, wall: 30, o2gen: 600, solar: 480, landingpad: 600 };
+export const BUILD_TIME = { workbench: 120, rover: 900, shelter: 1800, turret: 600, shieldgen: 1200, rocket: 1200, wall: 30, o2gen: 600, solar: 480, landingpad: 600, storagetank: 600, roverbay: 900 };
 export const RECIPES = [
   { id: 'pickaxe', kind: 'tool', icon: 'pickaxe', cost: { ore: 3, gem: 2 }, text: 'Mines ore and gems faster, and gets more from each.' },
   { id: 'medkit', kind: 'item', icon: 'medkit', cost: { food: 2, air: 1, water: 1 }, text: 'Restores 45 health.' },
@@ -88,6 +111,8 @@ export const RECIPES = [
   { id: 'o2gen', kind: 'build', icon: 'o2gen', cost: { ore: 6, gem: 6, air: 2 }, bench: true, text: 'Your air refills anywhere on your land, not only at the shelter.' },
   { id: 'solar', kind: 'build', icon: 'solar', cost: { ore: 6, gem: 4 }, bench: true, text: 'Powers your turrets: they fire a third faster.' },
   { id: 'landingpad', kind: 'build', icon: 'landingpad', cost: { ore: 10, gem: 6 }, bench: true, text: 'Settlers and the trader\'s caravan land here, at your base, instead of the landing site.' },
+  { id: 'storagetank', kind: 'build', icon: 'storagetank', cost: { ore: 8, gem: 4 }, bench: true, text: 'Raiders cannot touch the first 25 of each thing in your storage (50 at level 2, 100 at level 3). Tanks add up.' },
+  { id: 'roverbay', kind: 'build', icon: 'roverbay', cost: { ore: 10, gem: 6 }, bench: true, text: 'Park your rover on it: it charges day and night, three times as fast. Hold E at the bay to call the rover home: it drives itself back.' },
   // made only from one planet's own material
   { id: 'stim', kind: 'item', icon: 'resin', cost: { resin: 2, food: 1 }, text: 'Restores 85 health. Needs amber resin from a verdant world.' },
   { id: 'capacitor', kind: 'tool', icon: 'cryo', cost: { cryo: 6, ore: 4 }, bench: true, text: 'Your blaster holds twice the charge and refills twice as fast. Needs cryo crystal from a frost world.' },
@@ -101,7 +126,7 @@ export const RECIPES = [
   { id: 'thermal', kind: 'tool', icon: 'temperature', cost: { cryo: 4, resin: 4 }, bench: true, text: 'Cold, heat and blizzards no longer wear you down. Needs cryo crystal and amber resin.' },
 ];
 export const recipeName = (r) => (r.id === 'rover' ? 'Rover' : ITEMS[r.id]?.name || TOOLS[r.id] || BUILDINGS[r.id].name);
-export const ROVER = { speed: 8.5, limp: 1.6, radius: 1.35, reach: 3.2, drain: 0.9, charge: 0.6 };   // battery is 0-100; charges parked in daylight
+export const ROVER = { speed: 8.5, limp: 1.6, radius: 1.35, reach: 3.2, drain: 0.9, charge: 0.6, bay: 3, home: 6, dock: 1.6 };   // battery is 0-100; charges parked in daylight, or in its bay (bay: how much faster; home: how fast it drives itself back; dock: how close to the bay's centre counts as parked)
 const DRAIN = { o2: 100 / 420, water: 100 / 660, food: 100 / 960 };   // per second
 export const BLASTER = { range: 24, damage: 20, cooldown: 0.45, charge: 10, recharge: 2.0 };
 // The hunters. see: how far they notice you by day and by night; leash and roam: how far from home they chase and wander, by day and night.
@@ -287,9 +312,58 @@ export const buildLeft = (s, b) => Math.max(0, (b.doneAt || 0) - s.clock);
 /** The player's land: within reach of any finished shelter of theirs. */
 export const TERRITORY = 22;
 export const inTerritory = (s, x, z) => s.buildings.some((b) => b.type === 'shelter' && ready(s, b) && Math.hypot(b.x - x, b.z - z) < TERRITORY)
-  || (youHold(s) && sites(s.seed).some((k) => k.type === 'altar' && Math.hypot(k.x - x, k.z - z) < TERRITORY + 12))          // the ground round an altar you hold is yours to fortify
+  || (heartYours(s) && Math.hypot(heartOf(s.seed).x - x, heartOf(s.seed).z - z) < TERRITORY + 12)                           // the ground round an altar you hold (or Earth's Engine) is yours to fortify
   || s.colonies.some((col) => col.status === 'vassal' && Math.hypot(col.x - x, col.z - z) < TERRITORY);      // land you took counts too
+/** Is the heart of this world yours to fortify: an altar you hold, or on Earth the Engine, from the day it comes down until a faction takes it. */
+const heartYours = (s) => !!heartOf(s.seed) && (youHold(s) || (onEarth(s) && s.earth.landed && ownerOf(s) === null));
 export const nearBuilding = (s, type, dist) => s.buildings.find((b) => b.type === type && ready(s, b) && Math.hypot(b.x - s.player.x, b.z - s.player.z) < dist) || null;
+/** A point of a building in the world: local x across it, local z out of its front. */
+export const toWorld = (b, lx, lz) => ({ x: b.x + lx * Math.cos(b.rot) + lz * Math.sin(b.rot), z: b.z - lx * Math.sin(b.rot) + lz * Math.cos(b.rot) });
+const toLocal = (b, x, z) => { const dx = x - b.x, dz = z - b.z; return [dx * Math.cos(b.rot) - dz * Math.sin(b.rot), dx * Math.sin(b.rot) + dz * Math.cos(b.rot)]; };
+/** The ground you stand on here: the terrain, or the deck of a landing pad or rover bay, which is level with the ground at its centre. */
+export function standAt(s, x, z) {
+  const g = heightAt(s.seed, x, z);
+  let y = g;
+  for (const b of s.buildings) {
+    const d = DECKS[b.type];
+    if (!d || Math.abs(b.x - x) > 4.5 || Math.abs(b.z - z) > 4.5 || !ready(s, b)) continue;
+    const [lx, lz] = toLocal(b, x, z), out = d.round ? Math.hypot(lx, lz) - d.r : Math.max(Math.abs(lx) - d.hx, Math.abs(lz) - d.hz);
+    if (out >= d.lip) continue;
+    const top = heightAt(s.seed, b.x, b.z) + d.top, k = Math.max(0, Math.min(1, 1 - out / d.lip));
+    y = Math.max(y, g + (top - g) * k);
+  }
+  return y;
+}
+/** The two ends of a wall. */
+export const wallEnds = (b) => { const ax = Math.cos(b.rot) * BUILDINGS.wall.len / 2, az = -Math.sin(b.rot) * BUILDINGS.wall.len / 2; return [{ x: b.x + ax, z: b.z + az }, { x: b.x - ax, z: b.z - az }]; };
+/** A post stands on every wall end: one where walls meet (ends within 0.4 m), one on each free end. */
+export function wallJoints(s) {
+  const joints = [];
+  for (const b of s.buildings) if (b.type === 'wall' && ready(s, b)) for (const e of wallEnds(b)) {
+    const j = joints.find((k) => Math.hypot(k.x - e.x, k.z - e.z) < 0.4);
+    if (j) j.n++; else joints.push({ x: e.x, z: e.z, n: 1 });
+  }
+  return joints;
+}
+/** A wall being placed with one end near the end of another snaps so the two ends meet. */
+export function snapSpot(s, type, spot) {
+  if (type !== 'wall') return spot;
+  let best = null, bd = 1.6;
+  for (const b of s.buildings) if (b.type === 'wall') for (const e of wallEnds(b)) for (const m of wallEnds(spot)) {
+    const d = Math.hypot(e.x - m.x, e.z - m.z);
+    if (d < bd && d > 1e-6) { bd = d; best = { x: spot.x + e.x - m.x, z: spot.z + e.z - m.z }; }
+  }
+  return best ? { ...spot, ...best, snapped: true } : spot;
+}
+/** How much of each thing in storage the storage tanks keep safe from raiders. */
+export const safeStock = (s) => s.buildings.filter((b) => b.type === 'storagetank' && ready(s, b)).reduce((n, b) => n + UPGRADES.storagetank.safe[levelOf(b) - 1], 0);
+/** Raiders who win take 30% of each thing in your storage beyond what your tanks keep safe. Returns how many things they took. */
+export function lootStorage(s) {
+  const safe = safeStock(s);
+  let taken = 0;
+  for (const k of Object.keys(s.storage)) { const n = Math.ceil(Math.max(0, s.storage[k] - safe) * 0.3); s.storage[k] -= n; taken += n; }
+  return taken;
+}
 /** In or at the door of a shelter: safe air, rest, and stalkers lose interest. */
 export const sheltered = (s) => !!nearBuilding(s, 'shelter', BUILDINGS.shelter.safe) || podShelters(s) || colonyShelterNear(s, s.player.x, s.player.z, BUILDINGS.shelter.safe);
 
@@ -306,8 +380,9 @@ export function placeProblem(s, type, x, z) {
   const h = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([dx, dz]) => heightAt(s.seed, x + dx, z + dz));
   if (Math.max(...h) - Math.min(...h) > 0.2 + r * 0.22) return 'Ground is too steep';
   if (!standable(s.seed, x, z, r)) return 'The ground is too rough here';
-  for (const k of rocks(s.seed)) if (k.radius && Math.hypot(k.x - x, k.z - z) < k.radius + def.radius) return 'Something is in the way';
-  for (const n of s.nodes) if (nodeReady(s, n) && Math.hypot(n.x - x, n.z - z) < def.radius + 0.4) return 'Something is growing here';
+  const body = def.radius || (DECKS[type] ? def.clear - 0.3 : 0);                    // a deck covers its whole floor, not only its middle
+  for (const k of rocks(s.seed)) if (k.radius && Math.hypot(k.x - x, k.z - z) < k.radius + body) return 'Something is in the way';
+  if (!DECKS[type]) for (const n of s.nodes) if (nodeReady(s, n) && Math.hypot(n.x - x, n.z - z) < def.radius + 0.4) return 'Something is growing here';   // a deck is laid over plants: it clears them
   for (const b of s.buildings) if (Math.hypot(b.x - x, b.z - z) < (type === 'wall' && b.type === 'wall' ? 1.2 : BUILDINGS[b.type].clear + r)) return 'Too close to another building';   // walls may be set end to end
   if (s.planet === 0 && Math.hypot(POD.x - x, POD.z - z) < POD.radius + r) return 'Too close to your landing pod';
   if (def.own && !inTerritory(s, x, z)) return 'Must be inside your territory';
@@ -340,6 +415,7 @@ export function craft(s, id, spot) {
     spot = spot || placementSpot(s, id);
     if (placeProblem(s, id, spot.x, spot.z)) return false;
     s.buildings.push({ id: s.buildings.length ? Math.max(...s.buildings.map((b) => b.id)) + 1 : 0, type: id, x: spot.x, z: spot.z, rot: spot.rot || 0, doneAt: s.clock + BUILD_TIME[id] });
+    if (DECKS[id]) for (const n of s.nodes) if (Math.hypot(n.x - spot.x, n.z - spot.z) < BUILDINGS[id].clear) n.readyAt = 1e15;   // the plants under a deck are gone for good
     s.stats.built++;
     s.events.push({ type: 'built', id, x: spot.x, z: spot.z });
   } else {
@@ -378,6 +454,46 @@ export function stash(s, key, n) {
 }
 
 // ---- the rover
+/** The finished rover bay the rover is parked in, if any. */
+export const dockedBay = (s) => (s.rover && ready(s, s.rover) && !s.player.driving && s.buildings.find((b) => b.type === 'roverbay' && ready(s, b) && Math.hypot(b.x - s.rover.x, b.z - s.rover.z) < ROVER.dock)) || null;
+/** Why the rover cannot be called home to this bay right now, or null. */
+export function callProblem(s, bay) {
+  if (!bay || !ready(s, bay)) return 'The rover bay is not finished';
+  if (!s.rover) return 'You have no rover on this world';
+  if (!ready(s, s.rover)) return 'Your rover is still being built';
+  if (s.player.driving) return 'You are driving it';
+  if (s.rover.homing === bay.id) return 'Your rover is on its way';
+  if (Math.hypot(bay.x - s.rover.x, bay.z - s.rover.z) < ROVER.dock) return 'Your rover is already in its bay';
+  return null;
+}
+/** Call the rover home to a bay: it drives itself back. */
+export function callRover(s, bay) {
+  if (callProblem(s, bay)) return false;
+  s.rover.homing = bay.id; s.rover.stuck = 0; s.rover.inBay = false;
+  s.events.push({ type: 'rovercalled', d: Math.round(Math.hypot(bay.x - s.rover.x, bay.z - s.rover.z)) });
+  return true;
+}
+/** The rover drives itself to the front of its bay, then backs in, so it can be driven straight out. */
+function homeRover(s, dt) {
+  const r = s.rover, bay = s.buildings.find((b) => b.id === r.homing && b.type === 'roverbay' && ready(s, b));
+  if (!bay || s.player.driving || !ready(s, r)) { r.homing = null; r.inBay = false; r.speed = 0; return; }
+  const gate = toWorld(bay, 0, 5.5);
+  if (!r.inBay && Math.hypot(gate.x - r.x, gate.z - r.z) < 1.2) r.inBay = true;
+  const to = r.inBay ? bay : gate, dx = to.x - r.x, dz = to.z - r.z, d = Math.hypot(dx, dz);
+  const park = () => { r.x = bay.x; r.z = bay.z; r.yaw = bay.rot; r.speed = 0; r.homing = null; r.inBay = false; s.events.push({ type: 'roverhome', x: bay.x, z: bay.z }); };
+  if (r.inBay && d < 0.15) return park();
+  const top = r.battery > 0 ? ROVER.home : ROVER.limp, step = Math.min(d, top * (r.inBay ? 0.35 : 1) * dt);
+  r.yaw = turn(r.yaw, r.inBay ? bay.rot : Math.atan2(dx, dz), dt * (r.inBay ? 3 : 2.6));
+  const nx = r.x + dx / Math.max(d, 1e-6) * step, nz = r.z + dz / Math.max(d, 1e-6) * step;
+  // backing in it goes straight; elsewhere it slides round what is in the way, and if it is stuck for long it finds its own way round
+  const [cx, cz] = r.inBay ? [nx, nz] : pushOut(s, nx, nz, ROVER.radius, false);
+  const moved = Math.hypot(cx - r.x, cz - r.z), steep = !r.inBay && heightAt(s.seed, cx, cz) - heightAt(s.seed, r.x, r.z) > Math.max(0.05, step * 0.75);
+  r.stuck = moved < step * 0.3 || steep ? (r.stuck || 0) + dt : 0;
+  if (r.stuck > 3 || lavaAt(s.seed, cx, cz)) return park();
+  if (steep) { r.speed = 0; return; }
+  r.x = cx; r.z = cz; r.speed = (r.inBay ? -1 : 1) * moved / dt;
+  r.battery = Math.max(0, r.battery - ROVER.drain * dt * (moved / dt / ROVER.speed));
+}
 export const nearRover = (s) => !!s.rover && ready(s, s.rover) && !s.player.driving && Math.hypot(s.rover.x - s.player.x, s.rover.z - s.player.z) < ROVER.reach;
 /** Get into the rover when beside it, or out of it when driving. */
 export function toggleDrive(s) {
@@ -398,6 +514,7 @@ export function toggleDrive(s) {
 
 function drive(s, dt, input) {
   const p = s.player, r = s.rover;
+  r.homing = null;
   const mag = Math.min(1, Math.hypot(input.mx, input.mz));
   r.speed = 0; p.speed = 0;
   if (mag >= 0.08) {
@@ -429,7 +546,10 @@ export function pushOut(s, x, z, radius, creatures) {
   for (const n of s.nodes) if (Math.abs(n.x - x) < 3 && Math.abs(n.z - z) < 3 && nodeReady(s, n)) { const r = nodeRadius(s.seed, n); if (r) solve(n.x, n.z, r); }
   for (const b of s.buildings) {
     if (Math.abs(b.x - x) > 6 || Math.abs(b.z - z) > 6) continue;
-    if (b.type === 'wall') { const ax = Math.cos(b.rot), az = -Math.sin(b.rot), t = Math.max(-2, Math.min(2, (x - b.x) * ax + (z - b.z) * az)); solve(b.x + ax * t, b.z + az * t, BUILDINGS.wall.depth / 2); }   // the nearest point on the wall's line
+    if (b.type === 'wall') {
+      const ax = Math.cos(b.rot), az = -Math.sin(b.rot), t = Math.max(-2, Math.min(2, (x - b.x) * ax + (z - b.z) * az)); solve(b.x + ax * t, b.z + az * t, BUILDINGS.wall.depth / 2);   // the nearest point on the wall's line
+      if (ready(s, b)) for (const e of wallEnds(b)) solve(e.x, e.z, POST.radius);                                                     // and the posts on its ends
+    } else if (BUILDINGS[b.type].parts) { for (const [lx, lz, r] of BUILDINGS[b.type].parts) { const w = toWorld(b, lx, lz); solve(w.x, w.z, r); } }
     else if (BUILDINGS[b.type].radius) solve(b.x, b.z, BUILDINGS[b.type].radius);
   }
   for (const site of sites(s.seed)) {
@@ -527,7 +647,8 @@ export function pickUpPack(s, pack) {
 }
 
 /** Somewhere you can wake without walking straight back into what killed you: not in a warden's arena, not by a hunters' lair. */
-export const safeSpot = (s, x, z) => !inArena(s, x, z) && !s.predators.some((c) => c.state !== 'gone' && Math.hypot((c.lair0 ? c.lair0[0] : c.lairX) - x, (c.lair0 ? c.lair0[1] : c.lairZ) - z) < 22);
+export const safeSpot = (s, x, z) => !inArena(s, x, z) && !s.predators.some((c) => c.state !== 'gone' && Math.hypot((c.lair0 ? c.lair0[0] : c.lairX) - x, (c.lair0 ? c.lair0[1] : c.lairZ) - z) < 22)
+  && !s.colonists.some((c) => hostileToPlayer(s, c) && Math.hypot(c.x - x, c.z - z) < 28);          // nor within shot of troopers or raiders (they shoot from 17 m)
 function homeSpot(s) {
   const shelter = s.buildings.find((b) => b.type === 'shelter' && ready(s, b)), rocket = s.buildings.find((b) => b.type === 'rocket');
   if (shelter) return { x: shelter.x + Math.sin(shelter.rot) * 3.6, z: shelter.z + Math.cos(shelter.rot) * 3.6 };
@@ -929,7 +1050,8 @@ export function tick(s, dt, input = {}) {
     updateProgress(s);
     if (s.waypoint && s.waypoint.planet === s.planet && Math.hypot(s.waypoint.x - p.x, s.waypoint.z - p.z) < 5) { s.waypoint = null; s.events.push({ type: 'waypoint' }); }   // your own map marker, reached
   }
-  if (s.rover && !(p.driving && s.rover.speed > 0) && !isNight(s)) s.rover.battery = Math.min(100, s.rover.battery + ROVER.charge * dt);
+  if (s.rover && s.rover.homing !== undefined && s.rover.homing !== null) homeRover(s, dt);
+  if (s.rover && !(p.driving && s.rover.speed > 0)) { const docked = !!dockedBay(s); if (docked || !isNight(s)) s.rover.battery = Math.min(100, s.rover.battery + ROVER.charge * (docked ? ROVER.bay : 1) * dt); }   // a rover bay charges it day and night, three times as fast
   updateCreatures(s, dt);
   updatePredators(s, dt);
   updateProjectiles(s, dt);

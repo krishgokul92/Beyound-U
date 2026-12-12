@@ -21,6 +21,7 @@ export const SIEGE = {
   safe: 3600,           // seconds of play a newly claimed planet is protected
   cooldown: 2.5,        // game days between a faction's attacks
   claimDay: [4, 7, 10], // the game day each faction beats its own world's warden, if you have not
+  homeless: 2,          // a faction holding no world attacks half as often
 };
 
 export const newFactions = (planets) => FACTIONS.map((f, id) => ({ id, home: planets[id + 1] ? planets[id + 1].id : 0, standing: -20, status: 'rival', strength: 4,
@@ -90,6 +91,8 @@ const armed = (s, col) => members(s, col).filter((c) => c.state !== 'down');
 export const TROOPER_HP = 60;                    // three blaster shots
 export const TROOPER = { damage: 5, cooldown: 1.6 };    // what one does to you: many of them hurt, one alone does not
 const squad = (strength) => Math.max(2, Math.min(6, Math.round(strength / 2.5)));
+// the final siege on Earth is the biggest fight there is: every army comes in full
+const finalSquad = (strength) => Math.max(5, Math.min(10, Math.round(strength / 2)));
 /** Bring `n` of a faction's people in. `at`: where they land; they walk to their posts round the altar. */
 function deploy(s, col, n, at, state) {
   const altar = altarOf(s.seed);
@@ -140,7 +143,7 @@ export function launchFinal(s, target, after, gap) {
   const days = Math.max(after / DAY_LENGTH, ...coming.map((f) => daysBetween(s, f.home, target)));
   return coming.map((f, i) => {
     const a = { id: (s.attacks.reduce((m, k) => Math.max(m, k.id), -1) + 1), by: f.id, target, strength: Math.round(f.strength * 1.25) + 2, launched: s.time,
-      arrivesAt: s.time + days * DAY_LENGTH + i * gap, state: 'enroute', progress: 0, t: 0, final: true, wave: i };
+      arrivesAt: s.time + days * DAY_LENGTH + i * gap, state: 'enroute', progress: 0, t: 0, final: true, wave: i, gap };
     s.attacks.push(a); f.attacks++;
     f.nextAttack = Math.max(f.nextAttack, a.arrivesAt + SIEGE.cooldown * DAY_LENGTH);
     return a;
@@ -175,10 +178,11 @@ export function updateFactions(s, dt) {
       if (s.planet === f.home || (w && w.boss && w.boss.state === 'dead')) f.claimAt = s.time + DAY_LENGTH;
       else { s.control[f.home] = { owner: f.id, since: s.time, safeUntil: 0 }; if (w && w.boss) w.boss.state = 'dead'; s.events.push({ type: 'factionclaim', faction: f.id, name: FACTIONS[f.id].name, planet: f.home, world: s.planets[f.home].name }); }
     }
-    // attacks: one at a time against you, never while you are protected, never in a pact
-    if (f.status !== 'pact' && heldBy(s, f.id).length && s.time >= f.nextAttack && !s.attacks.some((a) => a.by !== 'you' && a.state !== 'done')) {
-      const target = weakest(s);
-      if (target !== undefined) { launch(s, f.id, target); f.nextAttack = s.time + SIEGE.cooldown * DAY_LENGTH * (f.status === 'war' ? 0.7 : 1); }
+    // attacks: one at a time against you, never while you are protected, never in a pact. A faction with no world of its own
+    // still comes, from its ships in orbit over its home world, but less often
+    if (f.status !== 'pact' && s.time >= f.nextAttack && !s.attacks.some((a) => a.by !== 'you' && a.state !== 'done')) {
+      const target = weakest(s), homeless = !heldBy(s, f.id).length;
+      if (target !== undefined) { launch(s, f.id, target); f.nextAttack = s.time + SIEGE.cooldown * DAY_LENGTH * (f.status === 'war' ? 0.7 : 1) * (homeless ? SIEGE.homeless : 1); }
       else f.nextAttack = s.time + DAY_LENGTH * 0.25;
     }
   }
@@ -193,12 +197,12 @@ function updateAttack(s, a, dt) {
   if (a.state === 'enroute') {
     if (s.time < a.arrivesAt) return;
     if (ownerOf(s, a.target) !== 'you') { a.state = 'done'; return; }                     // it is not yours any more: nothing to take
-    if (planetShielded(s, a.target)) return finish(s, a, true, 'shield');                    // a raised shield turns them away
+    if (planetShielded(s, a.target) && !a.final) return finish(s, a, true, 'shield');        // a raised shield turns them away; the final siege comes through it
     if (a.target !== s.planet) return finish(s, a, planetDefence(s, a.target) >= a.strength, 'defence');   // a world you are not on: your standing defence decides
     // you are here: they land and march on the altar
-    const col = troopsOf(s, a.by), altar = altarOf(s.seed), ang = Math.atan2(s.player.x - altar.x, s.player.z - altar.z) + Math.PI;
+    const col = troopsOf(s, a.by), altar = altarOf(s.seed), ang = Math.atan2(s.player.x - altar.x, s.player.z - altar.z) + Math.PI + (a.final ? a.wave * 2.1 : 0);   // the final siege comes from every side
     a.landing = { x: altar.x + Math.sin(ang) * 46, z: altar.z + Math.cos(ang) * 46 };
-    deploy(s, col, squad(a.strength), { x: a.landing.x - Math.sin(ang) * 3.6, z: a.landing.z - Math.cos(ang) * 3.6 }, 'raid');   // down the lander's ramp, which faces the altar
+    deploy(s, col, a.final ? finalSquad(a.strength) : squad(a.strength), { x: a.landing.x - Math.sin(ang) * 3.6, z: a.landing.z - Math.cos(ang) * 3.6 }, 'raid');   // down the lander's ramp, which faces the altar
     a.state = 'siege'; a.t = 0; a.progress = 0;
     s.events.push({ type: 'siegestart', faction: a.by, name: FACTIONS[a.by].name, x: a.landing.x, z: a.landing.z });
     return;
@@ -260,7 +264,7 @@ export const activeAttack = (s) => s.attacks.filter((a) => a.state !== 'done').s
 
 /** Coming back after time away: nothing lands while you were gone. Attackers that arrived wait, and the warning starts again. */
 export function holdWhileAway(s) {
-  for (const a of s.attacks || []) if (a.state === 'enroute' && a.by !== 'you' && a.arrivesAt <= s.time) { a.arrivesAt = s.time + SIEGE.warnDays * DAY_LENGTH + (a.final ? a.wave * 45 : 0); s.events.push({ type: 'attackwaiting', faction: a.by, name: FACTIONS[a.by].name, planet: s.planets[a.target].name, arrivesAt: a.arrivesAt }); }
+  for (const a of s.attacks || []) if (a.state === 'enroute' && a.by !== 'you' && a.arrivesAt <= s.time) { a.arrivesAt = s.time + SIEGE.warnDays * DAY_LENGTH + (a.final ? a.wave * (a.gap || 20) : 0); s.events.push({ type: 'attackwaiting', faction: a.by, name: FACTIONS[a.by].name, planet: s.planets[a.target].name, arrivesAt: a.arrivesAt }); }
 }
 export { FEUD, POD, BUILDINGS, kindOf, roll };
 

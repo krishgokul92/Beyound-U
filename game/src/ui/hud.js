@@ -7,7 +7,7 @@ import { BOSSES } from '../sim/story.js';
 import { FACTIONS, SIEGE, ownerOf, activeAttack, planetDefence, planetShielded, declareAssault } from '../sim/factions.js';
 import { clockOf } from '../sim/guide.js';
 import { giftFaction, proposePact, declareWar, offerTruce, barter, barterValue, factionStock, heldBy, DEAL } from '../sim/factions.js';
-import { UPGRADES, upgradeCost, upgrade, levelOf } from '../sim/sim.js';
+import { UPGRADES, upgradeCost, upgrade, levelOf, safeStock, callRover, callProblem, dockedBay as dockedBayNow } from '../sim/sim.js';
 import { housing } from '../sim/society.js';
 import { POWERS, ORDER as POWER_ORDER, hasPower } from '../sim/powers.js';
 import { interactTarget, explored, isExplored, siteOpen, bossDef, LORE, RARITY, GEAR, SCAN, GRID, CELL } from '../sim/story.js';
@@ -359,21 +359,28 @@ export function createHud(root, state, on) {
     const b = s.buildings.find((k) => k.id === bSel);
     if (!b) { bSel = null; bpanel.classList.remove('open'); return; }
     const cost = upgradeCost(b), u = UPGRADES[b.type], lv = levelOf(b), r = RECIPES.find((k) => k.id === b.type);
-    const key = [b.id, lv, b.upgradeAt && Math.ceil((b.upgradeAt - s.clock) / 5), b.seized, ready(s, b), cost && Object.keys(cost).map((k) => held(s, k, true)).join()].join('|');
+    const key = [b.id, lv, b.upgradeAt && Math.ceil((b.upgradeAt - s.clock) / 5), b.seized, ready(s, b), cost && Object.keys(cost).map((k) => held(s, k, true)).join(), b.type === 'roverbay' && s.rover ? [Math.round(s.rover.battery), Math.round(Math.hypot(s.rover.x - b.x, s.rover.z - b.z) / 5), s.rover.homing] : '', b.type === 'storagetank' ? safeStock(s) : ''].join('|');
     if (key === bKey) return;
     bKey = key;
     bpanel.querySelector('img').src = `./icons/${r ? r.icon : 'build'}.png`;
     bpanel.querySelector('.t').textContent = `${BUILDINGS[b.type].name}${u ? ` · level ${lv}` : ''}`;
     const facts = b.type === 'shelter' ? [['Settlers housed', 2 + lv - 1, 2 + lv], ['Guards', GUARD.perShelter + lv - 1, GUARD.perShelter + lv]]
       : b.type === 'turret' ? [['Damage', u.damage[lv - 1], u.damage[lv]], ['Range', u.range[lv - 1] + ' m', u.range[lv] ? u.range[lv] + ' m' : null]]
-      : b.type === 'shieldgen' ? [['Shield lasts', u.hours[lv - 1] + ' h', u.hours[lv] ? u.hours[lv] + ' h' : null]] : [];
+      : b.type === 'shieldgen' ? [['Shield lasts', u.hours[lv - 1] + ' h', u.hours[lv] ? u.hours[lv] + ' h' : null]]
+      : b.type === 'storagetank' ? [['Safe from raiders', u.safe[lv - 1] + ' of each', u.safe[lv] ? u.safe[lv] + ' of each' : null], ['All your tanks', safeStock(s) + ' of each', null]]
+      : b.type === 'roverbay' ? [['Rover', !s.rover ? 'none on this world' : dockedBayNow(s) === b ? `parked, ${Math.round(s.rover.battery)}%` : s.rover.homing === b.id ? 'on its way' : `${Math.round(Math.hypot(s.rover.x - b.x, s.rover.z - b.z))} m away`, null]] : [];
+    const call = b.type === 'roverbay' ? callProblem(s, b) : null;
     bbody.innerHTML = `<small>${r ? r.text : ''}</small>${b.seized ? '<p class="bad">Stopped: a faction holds this world. Take it back to use it again.</p>' : !ready(s, b) ? `<p>Being built: ${hours(buildLeft(s, b))} left</p>` : ''}
       ${facts.length ? `<div class="facts">${facts.map(([name, now, next]) => `<div><span>${name}</span><b>${now}</b>${next !== undefined && next !== null && cost ? `<i>→ ${next}</i>` : ''}</div>`).join('')}</div>` : ''}
+      ${b.type === 'roverbay' && ready(s, b) ? `<button class="upgo" data-call="${b.id}" ${call ? 'disabled' : ''}><span>${call && s.rover && s.rover.homing === b.id ? 'On its way' : 'Call the rover home'}</span><em>${call && !(s.rover && s.rover.homing === b.id) ? call : 'it drives itself back'}</em></button>` : ''}
       ${!u ? '' : b.upgradeAt ? `<p class="good">Upgrading to level ${b.upgradeTo}: ${hours(b.upgradeAt - s.clock)} left. It keeps working meanwhile.</p>`
         : cost ? `<h5>Upgrade to level ${lv + 1}</h5>${Object.entries(cost).map(([k, n]) => `<div class="need ${held(s, k, true) >= n ? 'have' : 'short'}"><img src="./icons/${ICON[k]}.png" alt=""><span>${costName(k)}</span><b>${held(s, k, true)} / ${n}</b></div>`).join('')}
           <button class="upgo" data-upgrade="${b.id}" ${ready(s, b) && Object.entries(cost).every(([k, n]) => held(s, k, true) >= n) ? '' : 'disabled'}><span>Upgrade</span><em>${hours(u.time[lv - 1])}</em></button>` : '<p class="good">Fully upgraded.</p>'}`;
   }
-  bbody.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-upgrade]'); if (b && !b.disabled) { upgrade(state, Number(b.dataset.upgrade)); bKey = ''; } });
+  bbody.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-upgrade]'); if (b && !b.disabled) { upgrade(state, Number(b.dataset.upgrade)); bKey = ''; }
+    const c = e.target.closest('[data-call]'); if (c && !c.disabled) { callRover(state, state.buildings.find((k) => k.id === Number(c.dataset.call))); bKey = ''; }
+  });
   q('.bpanel .x').addEventListener('pointerdown', () => { bSel = null; bpanel.classList.remove('open'); });
   function selectBuilding(id) { bSel = id; bKey = ''; bpanel.classList.toggle('open', id !== null); }
 
@@ -689,6 +696,8 @@ export function createHud(root, state, on) {
     else if (ev.type === 'crafted') toast(`Crafted: ${ITEMS[ev.id]?.name || TOOLS[ev.id]}`, ICON[ev.id]);
     else if (ev.type === 'built') toast(`Building started: ${BUILDINGS[ev.id].name} (${Math.round(BUILD_TIME[ev.id] / 60)} min)`, 'build');
     else if (ev.type === 'finished') toast(`${ev.id === 'rover' ? 'Rover' : BUILDINGS[ev.id].name} is ready`, 'build');
+    else if (ev.type === 'rovercalled') toast(`Your rover is driving itself home (${ev.d} m)`, 'rover');
+    else if (ev.type === 'roverhome') toast('Your rover is back in its bay, charging', 'rover');
     else if (ev.type === 'spotted') toast(`A ${HUNTERS[ev.kind].name.toLowerCase()} has seen you`, 'war');
     else if (ev.type === 'emerge') toast(ev.kind === 'scrapjaw' ? 'That scrap heap is alive: a scrapjaw!' : 'A burrower bursts out of the snow!', 'war');
     else if (ev.type === 'kill') toast('Hunter driven off', 'blaster');
@@ -734,7 +743,7 @@ export function createHud(root, state, on) {
     else if (ev.type === 'earthwork') showBanner(`The Engine wakes: ${ev.name}<small>${STAGES[ev.stage].text} It takes ${clockOf(ev.doneAt - state.clock)}, and carries on while you are away.</small>`, 8, 'gold');
     else if (ev.type === 'earthstage' && ev.here && ev.stage === 2) { terrain = terrainTexture(state.seed, 2); showBanner(`${STAGES[1].name}<small>${STAGES[1].text} Next: ${STAGES[2].name} (it needs ${shardOf(state, STAGES[2].power)}).</small>`, 10, 'gold'); }
     else if (ev.type === 'earthstage') showBanner(`${ev.here ? '' : 'On Earth: '}${STAGES[ev.stage - 1].name}<small>${STAGES[ev.stage - 1].text}${ev.stage < STAGES.length ? ` Next: ${STAGES[ev.stage].name} (it needs ${shardOf(state, STAGES[ev.stage].power)}).` : ''}</small>`, 10, 'gold');
-    else if (ev.type === 'earthalive') showBanner(`Earth breathes<small>${ev.coming.length ? `And everyone comes for it: ${ev.coming.map((c) => c.name).join(', ')}. The first land in ${clockOf(ev.coming[0].arrivesAt - state.time)}. Hold the Engine: turrets and walls round it, guards stationed there, a shield, and you.` : 'No faction comes against you: every one of them is in a pact with you.'}</small>`, 12, ev.coming.length ? 'red' : 'gold');
+    else if (ev.type === 'earthalive') showBanner(`Earth breathes<small>${ev.coming.length ? `And everyone comes for it: ${ev.coming.map((c) => c.name).join(', ')}. The first land in ${clockOf(ev.coming[0].arrivesAt - state.time)}. Hold the Engine: turrets and walls round it, guards stationed there, and you. No shield holds them back.` : 'No faction comes against you: every one of them is in a pact with you.'}</small>`, 12, ev.coming.length ? 'red' : 'gold');
     else if (ev.type === 'tribute') toast(`Earth's tribute: +${ev.credits} credits`, 'credits');
     else if (ev.type === 'ended') showStory(ev.choice);
     else if (ev.type === 'claimed' && ev.planet === EARTH) showBanner('Earth is yours again<small>The Engine is back in your hands.</small>', 8, 'gold');
@@ -780,7 +789,7 @@ export function createHud(root, state, on) {
       if (ev.protectedBy === 'new') parts.push('new-colony protection kept raiders away');
       if (ev.protectedBy === 'shield') parts.push('your shield turned raiders back');
       if (ev.defended) parts.push(`your defences drove off ${ev.defended} raid${ev.defended > 1 ? 's' : ''}`);
-      if (ev.looted) parts.push(`${ev.looted} raid${ev.looted > 1 ? 's' : ''} got through and took ${ev.taken} items from storage`);
+      if (ev.looted) parts.push(`${ev.looted} raid${ev.looted > 1 ? 's' : ''} got through and took ${ev.taken} items from storage${ev.safe ? ` (your storage tanks kept the first ${ev.safe} of each thing safe)` : ''}`);
       if (parts.length) { awayText = parts.join('; '); showBanner(`Welcome back<small>While you were away: ${awayText}.</small>`, 9, ev.looted ? 'red' : 'gold'); }
     }
     else if (ev.type === 'away' && !awayText) showBanner(`Welcome back<small>The planet kept turning for ${Math.round(ev.seconds / 60)} minutes.</small>`, 5);
@@ -826,7 +835,7 @@ export function createHud(root, state, on) {
     root.classList.toggle('armed', p.tools.blaster && !p.driving);
     root.classList.toggle('rover', p.driving || nearRover(s));
     battery.style.display = p.driving ? 'block' : 'none';
-    if (p.driving) { battery.textContent = `Rover battery ${Math.round(s.rover.battery)}%  ·  R to get out`; battery.classList.toggle('low', s.rover.battery < 15); }
+    if (p.driving) { battery.textContent = `Rover battery ${Math.round(s.rover.battery)}%${dockedBayNow(s) ? ' · charging in its bay' : ''}  ·  R to get out`; battery.classList.toggle('low', s.rover.battery < 15); }
     const safe = sheltered(s);
     const mins = Math.floor(dayPhase(s) * 24 * 60);
     const holder = ownerOf(s);

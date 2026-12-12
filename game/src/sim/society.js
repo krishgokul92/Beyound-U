@@ -2,7 +2,7 @@
 // They are run by the game for now; the same rules will later apply to real players.
 import { rng } from './noise.js';
 import { heightAt, rocks, predators, nodeDef, kindOf, envOf, standable, lavaAt, PLAY_RADIUS } from './world.js';
-import { roll, turn, alive, targetable, pushOut, hitStalker, hurt, nodeReady, sheltered, isNight, ready, held, spend, canPay, itemsFor, BUILDINGS, BLASTER, ITEMS, DAY_LENGTH, HUNTERS, UPGRADES } from './sim.js';
+import { roll, turn, alive, targetable, pushOut, hitStalker, hurt, nodeReady, sheltered, isNight, ready, held, spend, canPay, itemsFor, lootStorage, safeStock, BUILDINGS, BLASTER, ITEMS, DAY_LENGTH, HUNTERS, UPGRADES } from './sim.js';
 
 export const COLONY_COLORS = ['#4fd8c4', '#b892ff', '#ffd166'];
 const COLONY_NAMES = ['Kestrel Reach', 'Amber Hollow', 'Vanta Ridge', 'Sol Marrow', 'Tessel Point', 'Orrin Deep'];
@@ -354,14 +354,14 @@ export const RAID_STRENGTH = 3;
 export function awayRaids(s, away, real) {
   if (!playerHome(s)) return null;
   const visits = Math.min(3, Math.floor(away / 1000)), before = s.clock - real;
-  const report = { type: 'awayraids', protectedBy: '', defended: 0, looted: 0, taken: 0 };
+  const report = { type: 'awayraids', protectedBy: '', defended: 0, looted: 0, taken: 0, safe: safeStock(s) };
   for (let i = 0; i < visits; i++) {
     const at = before + (i + 1) * real / (visits + 1);
     if (at < PROTECTION) { report.protectedBy = 'new'; continue; }
     if (shielded(s, at)) { report.protectedBy = 'shield'; continue; }
     if (defenceStrength(s) >= RAID_STRENGTH) { report.defended++; s.stats.defended = (s.stats.defended || 0) + 1; continue; }
     report.looted++;
-    for (const k of Object.keys(s.storage)) { const n = Math.ceil(s.storage[k] * 0.3); s.storage[k] -= n; report.taken += n; }
+    report.taken += lootStorage(s);
   }
   return visits ? report : null;
 }
@@ -396,7 +396,7 @@ function endRaid(s, raid, won) {
   const whom = raid.to === 'player' ? 'your shelter' : s.colonies[raid.to].name;
   if (won) {
     let taken = 0;
-    if (raid.to === 'player') { for (const k of Object.keys(s.storage)) { const n = Math.ceil(s.storage[k] * 0.3); s.storage[k] -= n; taken += n; } }
+    if (raid.to === 'player') taken = lootStorage(s);
     else { const B = s.colonies[raid.to]; taken = Math.min(8, B.stock); B.stock -= taken; }
     A.stock += taken;
     news(s, taken ? `${A.name} looted ${whom}: ${taken} taken` : `${A.name} found nothing to take at ${whom}`, raid.from);

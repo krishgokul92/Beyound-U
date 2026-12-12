@@ -269,7 +269,7 @@ Storage Tank, Landing Pad, Defence Turret, Rover Bay, Low Wall.
 
 ---
 
-## Status against this document (updated 2026-12-10)
+## Status against this document (updated 2026-12-12)
 
 | Item | Status |
 |---|---|
@@ -301,6 +301,7 @@ Storage Tank, Landing Pad, Defence Turret, Rover Bay, Low Wall.
 | Guide: what to do now at the top (warnings in red with the fix, goals in amber with a how-to), direction arrow and distance, beacon in the world, ring or rim arrow on the minimap, help screen (H) | Done. The bracket box was replaced by a small arrow over the target |
 | Layout v2 (agreed from mockups, 2026-12-10): ring gauges for air, food, water and health with a temperature scale and money under them; compact goals box with the role at the bottom left; info strip above the minimap; round buttons fold into a 2 x 2 block below 1220 px wide; on phones the goals box gives way to the top guide card. Mockup: `game/mockups/layout.html` | Done; no panels overlap at 1366, 1024 and 900 px wide or on a sideways phone |
 | Landing pod at the start of every planet, always pinned on the minimap with its distance; B leads you back to your shelter or the pod | Done |
+| Buildings in the first set (section 7) | All nine done. The Storage Tank and Rover Bay came last (2026-12-12): the tank is a belted octagonal tank with a glowing fill gauge, the bay an open deck under a solar roof with a charging pylon at the back; both have icons rendered from the models, pass the floating-parts check, and the bay's posts and pylon are measured for collision |
 | Colony mode | First version: high camera, colony panel (protection, defence, people, storage, build list), click the ground to place, territory ring, shield dome. Squad orders (guard, follow, attack) are in the panel; drag a box to pick guards, then click open ground, an enemy colony or your shelter to send them |
 
 ## Open decisions

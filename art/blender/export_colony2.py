@@ -1,10 +1,11 @@
-"""Colony set 2: the player's defensive wall, oxygen generator, solar array and landing pad; a rival faction's assault
-lander and the banner it plants at an altar it holds; icon-only models (faction emblem, upgrade). Builds, checks,
-exports and renders.
+"""Colony set 2: the player's defensive wall and the corner post that stands on its joints, oxygen generator, solar
+array and landing pad; a rival faction's assault lander and the banner it plants at an altar it holds; icon-only models
+(faction emblem, upgrade). Builds, checks, exports and renders.
 blender -b --factory-startup -P export_colony2.py -- <out_dir> [render_dir | norender] [only=name,name] [nocopy]
 
 One GLB per model, one object each, vertex colours, +Z up, front facing -Y, origin on the ground at the centre, base
 sunk 4 cm. The wall runs along X, exactly 4.0 m between two flat end faces, so copies 4.0 m apart butt cleanly.
+The wall post (wallpost) is centred on every point where wall ends meet, whatever the angle, and on free ends.
 The lander and the banner are tinted in the game with each faction's colour (the material colour multiplies the vertex
 colour), so the lander's hull and the banner's cloth are white or very light grey in vertex colour, with darker trims.
 GLB copies go to game/public/models, icons to game/public/icons (unless nocopy)."""
@@ -179,6 +180,91 @@ def wall(b, v):
     return {'solid': [core], 'wall': True}
 
 
+# ---------------------------------------------------------------- wall corner post
+
+# The game stands one post centred on every point where wall ends meet, and on free wall ends. Walls turn freely, so
+# the post is octagonal and must hide a wall end coming in from any direction: the end's corners are 0.30 m from the
+# joint, so every horizontal section up to the wall's top (1.80 m) keeps a circle of POST_CLEAR round the axis inside
+# the post, and nothing reaches past POST_MAX. post_sections() measures both.
+POST_CORE = 0.40                        # the dark core's flats, from the centre
+POST_CLEAR, POST_MAX = 0.36, 0.55
+
+
+def flats(a, sides=8):
+    """Corner radius (what loft() takes) of a regular polygon whose flats are a from the centre."""
+    return a / math.cos(math.pi / sides)
+
+
+def wallpost(b, v):
+    solid = []
+    # default loft phase: the 8 flats face 0, 45, 90 ... degrees, so a straight wall meets a flat face
+    solid.append(b.loft([(0, 0, -0.04, flats(0.50), flats(0.50)), (0, 0, 0.16, flats(0.50), flats(0.50)),
+                         (0, 0, 0.25, flats(0.45), flats(0.45))], 'grey_dk', caps=(False, True),
+                        band=lambda i, k: (('grey_dk', 'plum')[k % 2], 'orange_dk')[i]))    # footing, as the wall's
+    # the core, the orange band level with the wall's parapet, a dark collar, the cream cap with a chamfered edge
+    rings = [(0.20, POST_CORE), (1.52, POST_CORE), (1.55, 0.445), (1.73, 0.445), (1.76, 0.41), (1.80, 0.41),
+             (1.83, 0.47), (1.97, 0.47), (2.02, 0.41)]
+
+    def core_band(i, k):
+        return ('grey_dk', 'orange_dk', 'orange', 'warm_grey', 'grey_dk', 'grey_dk', ('cream', CREAM_2)[k % 2],
+                'cream_dk')[i]
+    core = b.loft([(0, 0, z, flats(a), flats(a)) for z, a in rings], 'grey_dk', caps=(False, True), band=core_band)
+    solid.append(core)
+    top = core.where(lambda f: f.normal.z > 0.99)
+    b.inset(top, 0.07, -0.03, inner='plum', rim='cream_dk')                                  # recessed top
+    # eight cream armour slabs, leaning back a little like the wall's, the dark core showing between them
+    for k in range(8):
+        a = math.pi / 4 * k
+        b.box((math.cos(a) * (POST_CORE + 0.03), math.sin(a) * (POST_CORE + 0.03), 0.90), (0.27, 0.08, 1.20),
+              ('cream', CREAM_2)[k % 2], rot=Rz(a - math.pi / 2), taper=(0.9, 0.9), slant=(0, -0.02))
+    # one slab carries an orange maker's plate (the one asymmetric mark)
+    b.box((math.cos(math.pi / 4) * 0.46, math.sin(math.pi / 4) * 0.46, 1.22), (0.13, 0.04, 0.17), 'orange',
+          rot=Rz(math.pi / 4 - math.pi / 2))
+    # the cyan lamp on top, on a short dark pedestal
+    b.loft([(0, 0, 1.96, 0.12, 0.12), (0, 0, 2.05, 0.12, 0.12), (0, 0, 2.05, 0.085, 0.085)], 'grey_dk', sides=6,
+           caps=(False, False), band=lambda i, k: ('grey_dk', 'warm_grey')[i])
+    b.loft([(0, 0, 2.02, 0.105, 0.105), (0, 0, 2.09, 0.065, 0.065)], 'cyan', sides=6, caps=(False, True),
+           mat='glow_cyan')
+    return {'solid': solid, 'wallpost': True}
+
+
+def post_sections(me, zs):
+    """Horizontal sections of the wall post at the heights zs: (z, the radius round the axis that no surface crosses,
+    the smallest and the largest outer radius). With the axis inside the core, that whole clear circle is inside the
+    post."""
+    from mathutils.bvhtree import BVHTree
+    co = [v.co for v in me.vertices]
+    bvh = BVHTree.FromPolygons(co, [tuple(p.vertices) for p in me.polygons])
+    rows = []
+    for z in zs:
+        clear, outer = 9.0, []
+        for k in range(144):
+            a = 2 * math.pi * (k + 0.37) / 144
+            d = Vector((math.cos(a), math.sin(a), 0.0))
+            o = Vector((0.0, 0.0, z))
+            hit = bvh.ray_cast(o, d, 2.0)
+            clear = min(clear, hit[3] if hit[0] is not None else 9.0)
+            hit = bvh.ray_cast(o + d * 2.0, -d, 2.0)
+            outer.append(2.0 - hit[3] if hit[0] is not None else 0.0)
+        rows.append((z, clear, min(outer), max(outer)))
+    return rows
+
+
+def post_report(me):
+    """Every section from the ground to the wall's top (1.80 m) must hold a POST_CLEAR circle; nothing past POST_MAX."""
+    rows = post_sections(me, [0.003 + (1.80 - 0.006) * i / 90 for i in range(91)])
+    ground, top = rows[0], rows[-1]
+    cap = post_sections(me, [1.90])[0]
+    clear = min(r[1] for r in rows)
+    widest = max(math.hypot(v.co.x, v.co.y) for v in me.vertices)
+    good = clear >= POST_CLEAR and widest <= POST_MAX
+    return ('WALLPOST sections z 0..1.80 (every 2 cm, 144 rays): no surface within %.3f m of the axis (needs %.2f); '
+            'outer radius %.3f..%.3f at the ground, %.3f..%.3f at the wall top (z 1.80), %.3f..%.3f on the cap '
+            '(z 1.90); widest vertex %.3f m (limit %.2f)  %s' % (clear, POST_CLEAR, ground[2], ground[3], top[2], top[3],
+                                                                cap[2], cap[3], widest, POST_MAX,
+                                                                'ok' if good else 'FAIL')), good
+
+
 # ---------------------------------------------------------------- oxygen generator
 
 def o2gen(b, v):
@@ -307,15 +393,29 @@ def landingpad(b, v):
 
 # ---------------------------------------------------------------- rival assault lander
 
-# hull sections front to back: y, half-widths (bottom, chine, shoulder, roof), heights (bottom, chine, shoulder, roof)
-LANDER_RINGS = [(-1.62, 0.52, 0.78, 0.70, 0.40, 0.86, 1.24, 1.84, 2.00),
-                (-1.30, 0.80, 1.22, 1.08, 0.60, 0.74, 1.26, 2.00, 2.26),
-                (1.25, 0.80, 1.22, 1.08, 0.60, 0.74, 1.26, 2.00, 2.24),
-                (1.72, 0.70, 1.08, 0.96, 0.52, 0.82, 1.30, 1.92, 2.12)]
+# An enemy's assault craft: it must read as a threat up close and from afar. Sloped armour plates over hard chines, a
+# raised armoured cowl over the nose with one narrow visor slit, a squared blast door under a hazard-striped lintel with
+# hydraulic rams on the ramp, cannons under the cowl, missile pods, swept fins.
+# Hull sections front to back: y, half-widths (belly, chine, shoulder, roof), heights (belly, chine, shoulder, roof).
+# A dark band parts the front plates from the rear ones, which stand proud of it as if they overlap.
+LANDER_RINGS = [(-1.62, 0.58, 0.98, 0.70, 0.36, 0.74, 1.14, 1.80, 1.98),
+                (-0.10, 0.72, 1.19, 0.86, 0.44, 0.66, 1.18, 2.00, 2.22),
+                (0.08, 0.72, 1.19, 0.86, 0.44, 0.66, 1.18, 2.00, 2.22),
+                (0.14, 0.76, 1.26, 0.91, 0.48, 0.62, 1.18, 2.08, 2.32),
+                (1.25, 0.76, 1.26, 0.91, 0.48, 0.62, 1.20, 2.12, 2.36),
+                (1.72, 0.66, 1.10, 0.80, 0.42, 0.70, 1.22, 2.04, 2.24)]
+# the cowl over the nose, its top in line with the rear plates' roof, so the whole craft is one wedge rising from a low
+# nose: y, half-width and height of its lower edge, half-width and height of its top
+LANDER_COWL = [(-2.16, 0.24, 1.88, 0.16, 1.97),
+               (-1.72, 1.02, 1.84, 0.66, 2.20),
+               (-1.46, 0.98, 1.86, 0.56, 2.38),
+               (-0.50, 0.94, 1.88, 0.50, 2.38),
+               (-0.16, 0.90, 1.94, 0.46, 2.30)]
 LEG_Y = (-0.80, 0.80)
-RAMP_TOP = Vector((0.0, -1.50, 0.88))   # hinge line under the hatch
+RAMP_TOP = Vector((0.0, -1.50, 0.88))   # hinge line at the foot of the door
 RAMP_ANGLE = math.radians(34)
-RAMP_W, RAMP_T = 1.20, 0.10
+RAMP_W, RAMP_T = 1.10, 0.10
+DOOR_TOP = 1.66                         # underside of the striped lintel
 
 
 def hull_ring(y, wb, wc, ws, wt, zb, zc, zs, zt):
@@ -324,52 +424,76 @@ def hull_ring(y, wb, wc, ws, wt, zb, zc, zs, zt):
     return [(wb, y, zb), (wc, y, zc), (ws, y, zs), (wt, y, zt), (-wt, y, zt), (-ws, y, zs), (-wc, y, zc), (-wb, y, zb)]
 
 
+def hazard_bar(b, x0, x1, y0, y1, z0, z1, n, lean, cols):
+    """A bar along X (y0..y1 deep, z0..z1 high) cut by slanted planes into n stripes of alternating colours."""
+    rings = []
+    for i in range(n + 1):
+        x = x0 + (x1 - x0) * i / n
+        sl = 0.0 if i in (0, n) else lean
+        rings.append([(x - sl, y0, z0), (x + sl, y0, z1), (x + sl, y1, z1), (x - sl, y1, z0)])
+    return skin(b, rings, cols[0], band=lambda i, k: cols[i % 2], capcol=(cols[0], cols[0]))
+
+
 def lander(b, v):
     solid = []
 
     def hull_band(i, k):
-        if i == 1:
+        if i in (0, 3):                    # the front and rear plates: light upper armour, darker below the chine
             return {0: TRIM, 6: TRIM, 7: DARK, 2: HULL_2, 4: HULL_2}.get(k, HULL)
+        if i in (1, 2):                    # the dark band, and the rear plates' front edge stepping up out of it
+            return DARK if i == 1 else TRIM
         return {7: DARK, 0: TRIM_DK, 6: TRIM_DK}.get(k, TRIM)
-    hull = skin(b, [hull_ring(*r) for r in LANDER_RINGS], HULL, band=hull_band, capcol=(TRIM, TRIM_DK))
+    hull = skin(b, [hull_ring(*r) for r in LANDER_RINGS], HULL, band=hull_band, capcol=(TRIM_DK, TRIM))
     solid.append(hull)
-    hatch = [hull.grid[('cap', 0)]]
-    b.inset(hatch, 0.14, 0.0, rim=TRIM)                                                  # flat frame round the hatch
-    b.inset(hatch, 0.004, -0.10, inner=DARK, rim=TRIM_DK)                               # open hatch above the ramp
     for k in (1, 5):
-        b.inset([hull.grid[(1, k)]], 0.12, -0.025, inner=HULL_2, rim=HULL)                # side panels
+        b.inset([hull.grid[(0, k)]], 0.10, 0.03, inner=HULL, rim=TRIM_DK)                 # raised plates, dark seams
+        b.inset([hull.grid[(3, k)]], 0.12, -0.025, inner=HULL_2, rim=HULL)                # recessed side panels
 
-    # cockpit hump on the roof, its sloped front glazed
-    def ck(y, w0, w1, w2, z0, z1, z2):
-        return [(w0, y, z0), (w1, y, z1), (w2, y, z2), (-w2, y, z2), (-w1, y, z1), (-w0, y, z0)]
-    cock = skin(b, [ck(-1.50, .46, .42, .24, 1.98, 2.14, 2.22), ck(-0.98, .58, .54, .32, 2.10, 2.44, 2.58),
-                    ck(0.20, .58, .52, .30, 2.12, 2.34, 2.40)], HULL,
-                band=lambda i, k: (TRIM_DK if i == 0 else HULL_2) if k in (0, 4, 5) else HULL, capcol=(TRIM_DK, HULL_2))
-    b.paint([cock.grid[(0, k)] for k in (1, 2, 3)], CANOPY, 'gloss')
-    # red lights: one on each cheek of the wedge nose, strips along the chines, a beacon on the fin, the engine throats
-    for s, k in ((1, 1), (-1, 5)):
-        f = hull.grid[(0, k)]
-        nrm = f.normal.copy()
-        with b.at(T(f.calc_center_median()) @ frame_from(nrm, nrm.cross(Vector((0, 0, 1))))):
-            b.box((0, 0, 0), (0.24, 0.09, 0.06), RED, mat='glow_red')
-        b.box((s * 1.22, -0.05, 1.26), (0.07, 2.30, 0.07), RED, rot=Ry(math.pi / 4), mat='glow_red')
-    # missile pods on the shoulders
+    # the armoured cowl over the nose; its steep front face holds the visor, one narrow slit
+    def cowl_band(i, k):
+        if k == 3:
+            return DARK
+        if k == 1:
+            return (HULL, HULL_2, HULL, HULL_2)[i]
+        return TRIM if i == 0 else HULL
+    cowl = skin(b, [[(wb, y, zb), (wt, y, zt), (-wt, y, zt), (-wb, y, zb)] for y, wb, zb, wt, zt in LANDER_COWL], HULL,
+                band=cowl_band, capcol=(TRIM_DK, TRIM))
+    b.inset([cowl.grid[(1, 1)]], 0.12, -0.04, inner=CANOPY, inner_mat='gloss', rim=TRIM_DK)
+    # the blast door: a dark bay between two leaning jambs, the raised door's hazard-striped edge as the lintel
+    b.box((0, -1.63, 1.31), (1.30, 0.06, 0.98), DARK)
     for s in (-1, 1):
-        pod = b.box((s * 0.90, -0.75, 2.12), (0.30, 0.86, 0.26), TRIM_DK, taper=(0.85, 0.92))
-        b.inset(pod.where(lambda f: f.normal.y < -0.9), 0.05, -0.04, inner=DARK, rim=TRIM_DK)
-    # two engines at the back
+        b.box((s * 0.68, -1.71, 1.24), (0.20, 0.26, 1.04), TRIM_DK, rot=Ry(-s * 0.07), taper=(0.8, 0.9))
+    hazard_bar(b, -0.84, 0.84, -1.88, -1.58, DOOR_TOP, DOOR_TOP + 0.20, 5, 0.07, (HULL, DARK))
+    # cannons under the cowl's overhang, one each side of the door
     for s in (-1, 1):
-        eng = b.loft([(0, 0, 0.00, 0.36, 0.36), (0, 0, 0.80, 0.40, 0.40), (0, 0, 0.80, 0.46, 0.46), (0, 0, 1.04, 0.46, 0.46),
-                      (0, 0, 1.30, 0.40, 0.40), (0, 0, 1.30, 0.31, 0.31), (0, 0, 1.14, 0.29, 0.29)], TRIM, sides=6,
-                     phase=0.0, caps=(False, True), m=T(s * 0.82, 0.90, 1.50) @ Rx(-math.pi / 2),
-                     band=lambda i, k: ((HULL_2, TRIM)[k % 2], DARK, TRIM_DK, TRIM, DARK, DARK)[i])
-        b.paint([f for f in eng.faces if f.is_valid and len(f.verts) == 6], RED, 'glow_red')
-        solid.append(eng)
-    # dorsal fin with a beacon, one antenna off to the side
-    b.box((0, 1.05, 2.42), (0.14, 0.90, 0.50), TRIM_DK, taper=(0.55, 0.5), slant=(0, 0.22))
-    b.ball((0, 1.27, 2.69), 0.07, RED, sides=4, rings=2, mat='glow_red')
-    b.box((0.30, -0.55, 2.72), (0.045, 0.045, 0.62), TRIM_DK)
-    b.box((0.30, -0.55, 3.02), (0.09, 0.09, 0.06), TRIM)
+        b.box((s * 0.90, -1.52, 1.70), (0.30, 0.56, 0.36), TRIM_DK, taper=(0.85, 0.9))
+        b.loft([(0, 0, 0.0, 0.07, 0.07), (0, 0, 0.70, 0.065, 0.065), (0, 0, 0.70, 0.095, 0.095),
+                (0, 0, 0.90, 0.095, 0.095)], DARK, sides=6, caps=(False, True),
+               m=T(s * 0.86, -1.72, 1.66) @ Rx(math.pi / 2), band=lambda i, k: (TRIM_DK, TRIM, (DARK, TRIM_DK)[k % 2])[i])
+    # red lights: strips along the chines, the engine exhausts, a beacon on a fin, the missile heads
+    for s in (-1, 1):
+        beam(b, (s * 0.997, -1.50, 1.143), (s * 1.176, -0.20, 1.177), (0.07, 0.07), RED, ext=0.0, mat='glow_red')
+    # low missile racks on the shoulders, raised a little to fire, three warheads in a row
+    for s in (-1, 1):
+        with b.at(T(s * 0.70, 0.55, 2.27) @ Rx(0.10)):
+            pod = b.box((0, 0, 0), (0.40, 0.80, 0.22), TRIM_DK, taper=(0.85, 0.9))
+            b.inset(pod.where(lambda f: f.normal.y < -0.9), 0.045, -0.05, inner=DARK, rim=TRIM)
+            for x in (-0.11, 0.0, 0.11):
+                b.ball((x, -0.355, 0.0), 0.045, RED, sides=4, rings=2, mat='glow_red')
+    # the engine bank across the back: three nozzle bells in a row out of a dark recess
+    eng = b.box((0, 1.80, 1.52), (1.76, 0.76, 0.80), TRIM, rot=Rx(-math.pi / 2), taper=(0.88, 0.84), bevel=0.03)
+    solid.append(eng)
+    rear = eng.where(lambda f: f.normal.y > 0.99)
+    b.inset(rear, 0.05, 0.0, rim=TRIM_DK)
+    b.inset(rear, 0.004, -0.06, inner=DARK, rim=DARK)
+    for x in (-0.46, 0.0, 0.46):
+        bell = b.loft([(0, 0, 0.0, 0.18, 0.18), (0, 0, 0.13, 0.215, 0.215)], TRIM_DK, sides=6, phase=0.0,
+                      caps=(False, True), m=T(x, 2.09, 1.50) @ Rx(-math.pi / 2), band=lambda i, k: (TRIM_DK, TRIM)[k % 2])
+        b.paint([f for f in bell.faces if f.is_valid and len(f.verts) == 6], RED, 'glow_red')
+    # one swept dorsal fin with a beacon; an antenna off to one side of the cowl
+    b.box((0, 1.10, 2.60), (0.12, 1.00, 0.56), TRIM_DK, taper=(0.5, 0.3), slant=(0, 0.40))
+    b.ball((0, 1.50, 2.88), 0.06, RED, sides=4, rings=2, mat='glow_red')
+    b.box((-0.34, -0.95, 2.65), (0.06, 0.06, 0.62), TRIM_DK, taper=0.5)
     # four landing legs: strut, knee block, lower strut, piston brace, foot pad
     for sx in (-1, 1):
         for yl in LEG_Y:
@@ -391,8 +515,18 @@ def lander(b, v):
         b.box((0, L / 2, 0), (RAMP_W, L + 0.06, RAMP_T), TRIM, bevel=0.025)
         for s in (-1, 1):
             b.box((s * (RAMP_W / 2 - 0.05), L / 2, 0.07), (0.10, L, 0.08), TRIM_DK)
-        for t in (0.3, 0.55, 0.8):
+        for t in (0.38, 0.72):
             b.box((0, L * t, 0.055), (RAMP_W - 0.2, 0.07, 0.035), DARK)
+    # hydraulic rams from the door jambs down to the ramp's side rails: a sleeve, and the rod out of it
+    for s in (-1, 1):
+        top = Vector((s * 0.74, -1.78, 1.22))
+        foot = M @ Vector((-s * (RAMP_W / 2 - 0.05), L * 0.42, 0.09))
+        u = (foot - top).normalized()
+        span = (foot - top).length
+        b.loft([(0, 0, -0.04, 0.055, 0.055), (0, 0, span * 0.55, 0.055, 0.055)], TRIM, sides=6, caps=(False, True),
+               m=along(top, u))
+        b.loft([(0, 0, span * 0.45, 0.03, 0.03), (0, 0, span + 0.02, 0.03, 0.03)], HULL_2, sides=6,
+               caps=(False, False), m=along(top, u))
     return {'solid': solid, 'points': {'ramp end (top surface, foot of the ramp)': RAMP_TOP + d * (L + 0.03) + n * (RAMP_T / 2),
                                        'ramp top (hinge, top surface)': RAMP_TOP + n * (RAMP_T / 2)}}
 
@@ -473,16 +607,20 @@ GEAR = dict(ao_dist=0.12, ao=0.5, fade=0.1, ground=False)
 BUILDING = dict(ao_dist=0.45, ao=0.75, fade=0.22)
 MODELS = [  # file, builder, budget, shade, kind ('ground' | 'icon'), icon key, centre the solid body, icon view, review elev.
     ('wall', wall, 220, dict(BUILDING), 'ground', 'wall', False, (32, 24), 18),
+    ('wallpost', wallpost, 400, dict(BUILDING), 'ground', 'wallpost', False, (32, 24), 18),
     ('o2gen', o2gen, 500, dict(BUILDING), 'ground', 'o2gen', False, (32, 24), 18),
     ('solar', solar, 400, dict(BUILDING), 'ground', 'solar', False, (32, 24), 22),
     ('landingpad', landingpad, 400, dict(ao_dist=0.5, ao=0.7, fade=0.25), 'ground', 'landingpad', False, (32, 50), 34),
-    ('lander', lander, 900, dict(ao_dist=0.6, ao=0.75, fade=0.22), 'ground', None, True, None, 18),
+    ('lander', lander, 1030, dict(ao_dist=0.6, ao=0.75, fade=0.22), 'ground', None, True, None, 18),
     ('banner', banner, 200, dict(ao_dist=0.25, ao=0.6, fade=0.2), 'ground', None, False, None, 14),
     ('faction_icon', faction_emblem, 999, dict(GEAR), 'icon', 'faction', False, (32, 24), None),
     ('upgrade_icon', upgrade, 999, dict(GEAR), 'icon', 'upgrade', False, (32, 24), None),
 ]
-NEW_MODELS = {'wall', 'o2gen', 'solar', 'landingpad', 'lander', 'banner'}
-NEW_ICONS = {'wall', 'o2gen', 'solar', 'landingpad', 'faction', 'upgrade'}
+NEW_MODELS = {'wall', 'wallpost', 'o2gen', 'solar', 'landingpad', 'lander', 'banner'}
+NEW_ICONS = {'wall', 'wallpost', 'o2gen', 'solar', 'landingpad', 'faction', 'upgrade'}
+# With only=, the review scenes that show the whole set (the base, the faction tints, the wall joints) still need the
+# models not named: those are built for the renders only, and never checked, exported or copied.
+SCENE_MODELS = {'wall', 'wallpost', 'o2gen', 'solar', 'landingpad', 'lander', 'banner'}
 
 
 def wall_ends(me):
@@ -509,7 +647,8 @@ def solid_verts(parts):
 coll = kit.clean_scene()
 results, notes, built, failed = [], [], {}, 0
 for full, fn, budget, shade_kw, kind, key, centre, iview, rel in MODELS:
-    if ONLY and full not in ONLY:
+    context = bool(ONLY) and full not in ONLY
+    if context and not (RENDERS and full in SCENE_MODELS):
         continue
     b = kit.Builder(full, seed=300 + len(full) * 7)
     info = fn(b, 0) or {}
@@ -527,9 +666,16 @@ for full, fn, budget, shade_kw, kind, key, centre, iview, rel in MODELS:
                 p.co.x -= cx
                 p.co.y -= cy
             pts = {k: p - Vector((cx, cy, 0)) for k, p in pts.items()}
-            notes.append('%s solid body centred on the origin: moved by (%.3f, %.3f)' % (full, -cx, -cy))
+            if not context:
+                notes.append('%s solid body centred on the origin: moved by (%.3f, %.3f)' % (full, -cx, -cy))
         for p in b.bm.verts:                       # flat base sunk 4 cm, nothing deeper
             p.co.z = max(p.co.z, -0.04)
+    if context:
+        ob = b.finish(coll, **shade_kw)
+        co = [v.co for v in ob.data.vertices]
+        built[full] = dict(ob=ob, lo=[min(c[i] for c in co) for i in range(3)], hi=[max(c[i] for c in co) for i in range(3)],
+                           kind=kind, key=None, iview=iview, rel=rel, context=True)
+        continue
     solid_r = None
     if info.get('solid'):
         sv = solid_verts(info['solid'])
@@ -558,6 +704,10 @@ for full, fn, budget, shade_kw, kind, key, centre, iview, rel in MODELS:
         (kind != 'ground' or -0.05 <= lo[2] <= -0.03)
     if info.get('wall'):
         line, good = wall_ends(me)
+        notes.append(line)
+        ok = ok and good
+    if info.get('wallpost'):
+        line, good = post_report(me)
         notes.append(line)
         ok = ok and good
     for k, p in pts.items():
@@ -743,7 +893,7 @@ if RENDERS:
         kit.render(os.path.join(RENDERS, path), res=res, samples=samples)
 
     for full, m in built.items():
-        if m['kind'] == 'icon':
+        if m['kind'] == 'icon' or m.get('context'):
             continue
         ob, lo, hi = m['ob'], m['lo'], m['hi']
         w = max(hi[0] - lo[0], hi[1] - lo[1])
@@ -757,7 +907,7 @@ if RENDERS:
         shot('%s_back.png' % full, tgt, 205, m['rel'] + 4, dist, samples=16)
 
     # three walls in a row, 4 m apart: the joints
-    if 'wall' in built:
+    if 'wall' in built and not built['wall'].get('context'):
         wob = built['wall']['ob']
         row = []
         for x in (-4.0, 4.0):
@@ -772,6 +922,63 @@ if RENDERS:
         show([wob] + row, 'paleblue')
         shot('wall_joint_front.png', (2.0, 0, 0.9), 22, 12, 3.6, res=(900, 700))
         shot('wall_joint_back.png', (2.0, 0, 0.9), 200, 18, 3.6, res=(900, 700))
+
+    def game_camera(focus, yaw, pitch, dist):
+        """The game's orbit camera (view.js): 50 degree vertical view, yaw 0 behind the focus on -Y."""
+        cam.data.sensor_fit, cam.data.angle_y = 'VERTICAL', math.radians(50)
+        cp = math.cos(pitch)
+        cam.location = Vector(focus) + Vector((math.sin(yaw) * cp, -math.cos(yaw) * cp, math.sin(pitch))) * dist
+        kit.look_at(cam, focus)
+
+    # wall posts on a run of four walls that turns 90, 45 and 20 degrees (the walls meet at 90, 135 and 160 degrees),
+    # one on every joint and one on each free end, as the game places them. Each joint from the survival camera (focus
+    # 1.35 m up, 6.5 m away, pitch 0.28: 3.15 m up) outside and inside the turn; the run from the colony camera (pitch
+    # 0.95, 20 m: its closest zoom), with and without the posts
+    if 'wallpost' in built and 'wall' in built and not built['wallpost'].get('context'):
+        wob, pob = built['wall']['ob'], built['wallpost']['ob']
+        heads = [0.0, 90.0, 45.0, 25.0]
+        run = [Vector((-6.0, -3.0, 0.0))]
+        for h in heads:
+            run.append(run[-1] + Vector((math.cos(math.radians(h)), math.sin(math.radians(h)), 0.0)) * 2 * WALL_HX)
+        walls, posts = [], []
+        for i, p in enumerate(run):
+            if i < len(heads):
+                o = wob.copy()
+                coll.objects.link(o)
+                o.location, o.rotation_euler = (run[i] + run[i + 1]) / 2, (0, 0, math.radians(heads[i]))
+                copies.append(o)
+                walls.append(o)
+            o = pob.copy()
+            coll.objects.link(o)
+            o.location, o.rotation_euler = p, (0, 0, math.radians(heads[min(i, len(heads) - 1)]))
+            copies.append(o)
+            posts.append(o)
+        for j, angle in ((1, 90), (2, 135), (3, 160)):
+            inside = ((run[j + 1] - run[j]).normalized() - (run[j] - run[j - 1]).normalized()).normalized()
+            for tag, way in (('out', -inside), ('in', inside)):
+                way = Matrix.Rotation(math.radians(25), 3, 'Z') @ way
+                show(walls + posts, 'orange')
+                game_camera(run[j] + Vector((0, 0, 1.35)), math.atan2(way.x, -way.y), 0.28, 6.5)
+                kit.render(os.path.join(RENDERS, 'wallpost_joint%d_%s.png' % (angle, tag)), res=(1200, 675), samples=24)
+        mid = sum(run, Vector()) / len(run)
+        for tag, obs in (('', walls + posts), ('_noposts', walls)):
+            show(obs, 'orange')
+            game_camera(mid + Vector((0, 0, 1.0)), 0.5, 0.95, 20.0)
+            kit.render(os.path.join(RENDERS, 'wallpost_colony%s.png' % tag), res=(1600, 900), samples=24)
+        cam.data.sensor_fit, cam.data.lens = 'AUTO', 50
+
+    # the lander as a player meets it: from the eye height (1.68 m) of a 1.8 m astronaut standing 5 m in front of its
+    # centre, straight on and from 30 degrees to the side; 60 degree vertical view, so the ramp's foot is in frame
+    if 'lander' in built and not built['lander'].get('context'):
+        lob = built['lander']['ob']
+        for tag, az in (('', 0.0), ('_side', 30.0)):
+            a = math.radians(az)
+            show([lob], 'orange')
+            cam.data.sensor_fit, cam.data.angle_y = 'VERTICAL', math.radians(60)
+            cam.location = (5.0 * math.sin(a), -5.0 * math.cos(a), 1.68)
+            kit.look_at(cam, (0.0, -0.6, 1.25))
+            kit.render(os.path.join(RENDERS, 'lander_closeup%s.png' % tag), res=(1200, 800), samples=32)
+        cam.data.sensor_fit, cam.data.lens = 'AUTO', 50
 
     # the lander and the banner tinted with three faction colours, as the game draws them
     tinted = []
@@ -789,6 +996,7 @@ if RENDERS:
 
     # the whole set beside the existing base
     place = {'wall': [(-6.0, -6.5, 0.0), (-2.0, -6.5, 0.0), (2.0, -6.5, 0.0)], 'o2gen': [(-1.6, 1.4, 0.4)],
+             'wallpost': [(-8.0, -6.5, 0.0), (-4.0, -6.5, 0.0), (0.0, -6.5, 0.0), (4.0, -6.5, 0.0)],
              'solar': [(2.2, -1.6, 0.0), (5.6, -1.6, 0.0)], 'landingpad': [(8.0, 5.5, 0.0)],
              'lander': [(-9.5, 10.5, 2.5)], 'banner': [(-6.2, 7.2, 0.0)]}
     extra_place = {'Astronaut.glb': (0.4, -3.6), 'shelter.glb': (-6.0, 1.0), 'turret.glb': (5.6, -5.4),
@@ -880,5 +1088,5 @@ if RENDERS:
         if failed == 0 and not NOCOPY and m['key'] in NEW_ICONS:
             shutil.copyfile(path, os.path.join(GAME, 'icons', m['key'] + '.png'))
             print('ICON', os.path.join(GAME, 'icons', m['key'] + '.png'))
-    if icons:
+    if icons and not ONLY:                 # with only=, the sheet would lose the icons not built
         icon_sheet(icons, os.path.join(RENDERS, 'icons_sheet.png'))

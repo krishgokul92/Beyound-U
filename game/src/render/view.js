@@ -14,10 +14,10 @@ import { PALETTES } from './palette.js';
 import { kindOf } from '../sim/world.js';
 import { colonyBuildings, LAND, shielded } from '../sim/society.js';
 import { FACTIONS, SIEGE } from '../sim/factions.js';
-import { sites, SITE_TYPES } from '../sim/world.js';
+import { sites, SITE_TYPES, heartOf } from '../sim/world.js';
 import { BOSSES, RARITY, siteOpen } from '../sim/story.js';
 import { rng, fbm, smooth } from '../sim/noise.js';
-import { dayPhase, nodeReady, WALK_SPEED, HUNTERS, HERD, ITEMS, ready, TERRITORY } from '../sim/sim.js';
+import { dayPhase, nodeReady, WALK_SPEED, HUNTERS, HERD, ITEMS, ready, TERRITORY, standAt, wallJoints } from '../sim/sim.js';
 
 const C = (hex) => new THREE.Color(hex);
 const PAL = {};          // set from the planet's palette when the view is made
@@ -186,9 +186,9 @@ export async function createView(canvas, state, opts = {}) {
   const names = sets.flatMap((set) => Array.from({ length: set.variants }, (_, v) => `${set.model}_${v}`));
   const missing = [];
   const tryLoad = (name, fallback) => load(name).catch(() => { missing.push(name); return load(fallback); });   // a model that is not made yet is stood in for, and reported
-  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, wallGltf, o2Gltf, solarGltf, padGltf, landerGltf, bannerGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
+  const [astroGltf, herdGltf, hunterGltf, benchGltf, shelterGltf, pickGltf, blasterGltf, roverGltf, turretGltf, shieldGltf, rocketGltf, podGltf, jetGltf, bossGltf, wallGltf, o2Gltf, solarGltf, padGltf, tankGltf, bayGltf, postGltf, landerGltf, bannerGltf, crateGltf, flareGltf, packGltf, meteorGltf0, meteorGltf1, beaconGltf, ...siteAndProps] = await Promise.all(
     [load('Astronaut'), tryLoad(cap(env.herd.kind), 'Grazer'), tryLoad(cap(env.hunter.kind), 'Stalker'), load('workbench'), load('shelter'), load('pickaxe'), load('blaster'), load('rover'), load('turret'), load('shieldgen'), load('rocket'), tryLoad('pod', 'rocket'), tryLoad('jetpack', 'blaster'), tryLoad(BOSSES[kindOf(seed)] ? cap(BOSSES[kindOf(seed)].kind) : 'Stalker', 'Stalker'),
-      tryLoad('wall', 'crate'), tryLoad('o2gen', 'turret'), tryLoad('solar', 'workbench'), tryLoad('landingpad', 'crate'), tryLoad('lander', 'rocket'), tryLoad('banner', 'turret'), tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
+      tryLoad('wall', 'crate'), tryLoad('o2gen', 'turret'), tryLoad('solar', 'workbench'), tryLoad('landingpad', 'crate'), tryLoad('storagetank', 'o2gen'), tryLoad('roverbay', 'landingpad'), tryLoad('wallpost', 'crate'), tryLoad('lander', 'rocket'), tryLoad('banner', 'turret'), tryLoad('carry_crate', 'crate'), tryLoad('flare', 'pickaxe'), tryLoad('backpack', 'crate'), tryLoad('meteor_0', 'rock_0'), tryLoad('meteor_1', 'rock_0'), tryLoad('beacon', 'turret'), ...SITE_MODELS.map((n) => tryLoad(n, 'rock_0')),
       ...names.map((n) => tryLoad(n, 'rock_0')), ...(earthHere ? ['sapling_0', 'sapling_1'] : []).map((n) => tryLoad(n, 'rock_0'))]);
   if (missing.length) console.warn('Models not found, stand-ins used: ' + missing.join(', '));
   const grazerGltf = herdGltf, stalkerGltf = hunterGltf;
@@ -293,11 +293,12 @@ export async function createView(canvas, state, opts = {}) {
   const trader = actor(astroGltf, cloneSkinned(astroGltf.scene), tinted('#8a5cff', 0.1));
   const beast = actor(grazerGltf, cloneSkinned(grazerGltf.scene));
   const beastH = HERD[env.herd.kind];
+  let deckState = null;                                  // the state, for standing people on decks
   function person(a, c, dt, px, pz) {
     const near = c.state !== 'away' && (c.x - px) ** 2 + (c.z - pz) ** 2 < 130 * 130;
     a.root.visible = near;
     if (!near) return;
-    a.root.position.set(c.x, heightAt(seed, c.x, c.z), c.z);
+    a.root.position.set(c.x, deckState ? standAt(deckState, c.x, c.z) : heightAt(seed, c.x, c.z), c.z);
     a.root.rotation.y = c.yaw;
     if (c.state === 'down') a.play('Death', 1.25, true);
     else if (c.state === 'harvest') a.play('Harvest', 1.4);
@@ -349,9 +350,10 @@ export async function createView(canvas, state, opts = {}) {
   }
 
   // buildings: one copy of the model per building the player has placed
-  const buildingModel = { workbench: benchGltf.scene, shelter: shelterGltf.scene, turret: turretGltf.scene, shieldgen: shieldGltf.scene, rocket: rocketGltf.scene, wall: wallGltf.scene, o2gen: o2Gltf.scene, solar: solarGltf.scene, landingpad: padGltf.scene };
+  const buildingModel = { workbench: benchGltf.scene, shelter: shelterGltf.scene, turret: turretGltf.scene, shieldgen: shieldGltf.scene, rocket: rocketGltf.scene, wall: wallGltf.scene, o2gen: o2Gltf.scene, solar: solarGltf.scene, landingpad: padGltf.scene, storagetank: tankGltf.scene, roverbay: bayGltf.scene, wallpost: postGltf.scene };
   if (missing.includes('wall')) wallGltf.scene.scale.set(6.5, 3, 1);                     // stand-ins until the models exist
   if (missing.includes('landingpad')) padGltf.scene.scale.set(9, 0.3, 9);
+  if (missing.includes('wallpost')) postGltf.scene.scale.set(0.9, 2.2, 0.9);
   for (const m of Object.values(buildingModel)) m.traverse((o) => { if (o.isMesh) { o.material = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } });
   const built = new Map();
   const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(TERRITORY, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.42, 1.0), transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false, wireframe: true, fog: false }));
@@ -360,6 +362,8 @@ export async function createView(canvas, state, opts = {}) {
   // while something is being built it is drawn as a see-through frame
   const frameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.6, 1.7), transparent: true, opacity: 0.3, depthWrite: false, wireframe: false });
   const frame = (root) => root.traverse((o) => { if (o.isMesh) { o.material = frameMat; o.castShadow = false; } });
+  const posts = [];
+  let postKey = '';
   function syncBuildings(s) {
     for (const b of s.buildings) {
       const done = ready(s, b), had = built.get(b.id);
@@ -374,6 +378,13 @@ export async function createView(canvas, state, opts = {}) {
         ring.rotation.x = -Math.PI / 2; ring.position.set(b.x, heightAt(seed, b.x, b.z) + 0.25, b.z);
         scene.add(ring);
       }
+    }
+    const wallKey = s.buildings.filter((b) => b.type === 'wall' && ready(s, b)).map((b) => b.id).join(',');
+    if (wallKey !== postKey) {                         // a post stands on every wall end, and one where walls meet
+      postKey = wallKey;
+      for (const m of posts) scene.remove(m);
+      posts.length = 0;
+      for (const j of wallJoints(s)) { const m = buildingModel.wallpost.clone(); m.position.set(j.x, heightAt(seed, j.x, j.z), j.z); scene.add(m); posts.push(m); }
     }
     for (const b of s.buildings) { const v = built.get(b.id); if (v.head && b.aim !== undefined) v.head.rotation.y += ((((b.aim - b.rot - v.head.rotation.y) + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.25; }
     const home = s.buildings.find((b) => b.type === 'shelter' && ready(s, b));
@@ -393,7 +404,7 @@ export async function createView(canvas, state, opts = {}) {
     rover.visible = !!r;
     if (!r) return;
     if (ready(s, r) !== roverDone) { roverDone = ready(s, r); rover.traverse((o) => { if (o.isMesh) { o.material = roverDone ? o.userData.real : frameMat; o.castShadow = roverDone; } }); }
-    const fx_ = Math.sin(r.yaw), fz = Math.cos(r.yaw), h = (dx, dz) => heightAt(seed, r.x + dx, r.z + dz);
+    const fx_ = Math.sin(r.yaw), fz = Math.cos(r.yaw), h = (dx, dz) => standAt(s, r.x + dx, r.z + dz);
     const pitch = Math.atan2(h(-fx_ * 1.1, -fz * 1.1) - h(fx_ * 1.1, fz * 1.1), 2.2), roll = Math.atan2(h(fz * 0.8, -fx_ * 0.8) - h(-fz * 0.8, fx_ * 0.8), 1.6);
     rover.position.set(r.x, (h(fx_ * 1.1, fz * 1.1) + h(-fx_ * 1.1, -fz * 1.1) + h(0, 0) * 2) / 4, r.z);
     rover.rotation.set(pitch, r.yaw, -roll);
@@ -482,21 +493,23 @@ export async function createView(canvas, state, opts = {}) {
   const factionMats = {};
   const tintFor = (fid) => factionMats[fid] || (factionMats[fid] = tinted(FACTIONS[fid].color, 0.15));
   const dressAs = (root, fid, fallback, name) => { root.traverse((o) => { if (o.isMesh) { const m = tintFor(fid); o.material = m[o.material.name] || m.matte; o.castShadow = true; } }); if (missing.includes(name)) root.scale.setScalar(fallback); };
-  let landerFid = -1, bannerFid = -1;
-  const lander = landerGltf.scene.clone(); lander.visible = false; scene.add(lander);
+  let bannerFid = -1;
+  const landers = [0, 1, 2].map(() => { const m = landerGltf.scene.clone(); m.visible = false; m.userData.fid = -1; scene.add(m); return m; });   // one per army down: the final siege brings three
   const banner = bannerGltf.scene.clone(); banner.visible = false; scene.add(banner);
   const siegeRing = new THREE.Mesh(new THREE.RingGeometry(SIEGE.ring - 0.5, SIEGE.ring, 64), new THREE.MeshBasicMaterial({ color: C('#ff5a6a'), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false }));
   siegeRing.rotation.x = -Math.PI / 2; scene.add(siegeRing);
-  const altarSite = sites(seed).find((k) => k.type === 'altar');
+  const altarSite = heartOf(seed);                       // the altar, or on Earth the Engine
   if (altarSite) siegeRing.position.set(altarSite.x, heightAt(seed, altarSite.x, altarSite.z) + 0.35, altarSite.z);
   function syncWar(s) {
-    const a = s.attacks.find((k) => k.state === 'siege' && k.target === s.planet && k.by !== 'you' && k.landing);
-    lander.visible = !!a;
-    if (a) {
-      if (landerFid !== a.by) { landerFid = a.by; dressAs(lander, a.by, 0.6, 'lander'); }
+    const down = s.attacks.filter((k) => k.state === 'siege' && k.target === s.planet && k.by !== 'you' && k.landing);
+    landers.forEach((lander, i) => {
+      const a = down[i];
+      lander.visible = !!a;
+      if (!a) return;
+      if (lander.userData.fid !== a.by) { lander.userData.fid = a.by; dressAs(lander, a.by, 0.6, 'lander'); }
       lander.position.set(a.landing.x, heightAt(seed, a.landing.x, a.landing.z), a.landing.z);
       if (altarSite) lander.rotation.y = Math.atan2(altarSite.x - a.landing.x, altarSite.z - a.landing.z);
-    }
+    });
     const holder = s.control && s.control[s.planet] ? s.control[s.planet].owner : null;
     banner.visible = typeof holder === 'number' && !!altarSite;
     if (banner.visible) {
@@ -845,7 +858,8 @@ export async function createView(canvas, state, opts = {}) {
   function astroOnce(name, seconds, speed = 1) { if (!astro.has(name)) return; astro.again(name, speed); oneShotT = seconds / speed; }
   function update(s, dt, target) {
     t += dt;
-    const p = s.player, ground = heightAt(seed, p.x, p.z), py = earthHere && !p.driving && wetAt(s, p.x, p.z) ? Math.max(ground, SEA_LEVEL - 0.95) : ground;   // wading: chest deep at most
+    deckState = s;
+    const p = s.player, ground = standAt(s, p.x, p.z), py = earthHere && !p.driving && wetAt(s, p.x, p.z) ? Math.max(ground, SEA_LEVEL - 0.95) : ground;   // wading: chest deep at most
     syncRover(s, dt);
     astro.root.rotation.set(0, p.yaw, 0);
     if (p.driving) {                                  // sit on the seat and lean with the rover

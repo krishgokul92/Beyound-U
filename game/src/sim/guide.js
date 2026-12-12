@@ -70,11 +70,12 @@ export function advise(s, opts = {}) {
   }
   // ---- the planet itself is under attack, or you are taking it
   const atk = activeAttack(s), altarHere = heartOf(s.seed), heart = onEarth(s) ? 'Engine' : 'Altar', heartWord = onEarth(s) ? 'Engine' : 'altar';
-  if (atk && atk.target === s.planet && altarHere) {
+  const critical = VITAL.some(([stat]) => p[stat] < 20);           // about to die of thirst, hunger or no air: that comes first, even in a fight
+  if (atk && atk.target === s.planet && altarHere && !critical) {
     const name = FACTIONS[atk.by === 'you' ? atk.faction : atk.by].name, left = atk.arrivesAt - s.time, at = { x: altarHere.x, z: altarHere.z, label: heart };
     if (atk.by !== 'you') {
       if (atk.state === 'siege') return { level: 'danger', id: 'siege', title: `${name} are taking the ${heartWord}: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: `Get to the ${heartWord} and stand your ground: while you or your guards are near it they cannot take it. Drive them off (F).`, target: at };
-      if (left < DAY_LENGTH * 0.3) return { level: 'danger', id: 'attack-here', title: `${name} land in ${clockOf(left)}`, text: `They will march on the ${heartWord}. Be there, with guards stationed beside it (V), turrets and walls round it, or your shield raised.`, target: at };
+      if (left < DAY_LENGTH * 0.3) return { level: 'danger', id: 'attack-here', title: `${name} land in ${clockOf(left)}`, text: `They will march on the ${heartWord}. Be there, with guards stationed beside it (V), turrets and walls round it${atk.final ? '. No shield holds this army back' : ', or your shield raised'}.`, target: at };
     } else if (s.time >= atk.arrivesAt) return { level: 'danger', id: 'assault', title: `Take the altar: ${Math.floor(atk.progress)} / ${SIEGE.hold} s`, text: `Clear ${name}'s troops from the altar and stand in the ring. It is yours after a minute with none of them near it.`, target: at };
   }
   if (lavaAt(s.seed, p.x, p.z) && !p.driving && !p.tools.heatboots && (p.y || 0) < 0.25) return { level: 'danger', id: 'lava', title: 'You are standing in lava!', text: 'Get out now: walk back the way you came, onto grey ground.', target: null };
@@ -125,7 +126,7 @@ export function advise(s, opts = {}) {
     if (here || left < DAY_LENGTH * 0.5) {
       const def = planetDefence(s, atk.target), shield = planetShielded(s, atk.target);
       return { level: 'warn', id: 'attack', title: `${name} attack ${s.planets[atk.target].name} in ${clockOf(left)}`,
-        text: shield ? 'Your shield there is up: they will be turned away.' : here ? `Your standing defence by the ${heartWord}: ${def} against their ${atk.strength}. Build turrets and walls by it, station guards there (V), or be there yourself.` : `Your standing defence there: ${def} against their ${atk.strength}. Go there, or raise its shield, before they land.`,
+        text: shield && !atk.final ? 'Your shield there is up: they will be turned away.' : here ? `Your standing defence by the ${heartWord}: ${def} against their ${atk.strength}. Build turrets and walls by it, station guards there (V), or be there yourself.` : `Your standing defence there: ${def} against their ${atk.strength}. Go there, or raise its shield, before they land.`,
         target: here && altarHere ? { x: altarHere.x, z: altarHere.z, label: heart } : null };
     }
   }
@@ -213,7 +214,7 @@ function earthGoal(s, p) {
   const plaza = heartOf(s.seed), at = plaza && { x: plaza.x, z: plaza.z, label: 'Engine' };
   if (e.siege) {
     const next = s.attacks.filter((a) => a.final && a.state === 'enroute').sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
-    if (next) return { level: 'warn', id: 'final', title: `The final siege: ${FACTIONS[next.by].name} land in ${clockOf(next.arrivesAt - s.time)}`, text: 'Every faction is coming for Earth. Ring the Engine with turrets and walls, station your guards there (V), raise a shield, and be there when they land.', target: at };
+    if (next) return { level: 'warn', id: 'final', title: `The final siege: ${FACTIONS[next.by].name} land in ${clockOf(next.arrivesAt - s.time)}`, text: 'Every faction is coming for Earth. Ring the Engine with turrets and walls, station your guards there (V), and be there when they land. No shield holds the final siege back.', target: at };
     return null;
   }
   if (e.ruled) return null;
@@ -233,7 +234,7 @@ function earthGoal(s, p) {
 
 /** Every control, for the help screen. */
 export const CONTROLS = [
-  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building · wake the Engine on Earth'],
+  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building · call the rover home at its bay · wake the Engine on Earth'],
   ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['J', 'Star map: the galaxy, your worlds, the routes and wormholes between them'], ['5 6 7 8', 'Powers of the worlds you hold: fire wave, frost lock, renewal, overcharge'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
   ['R', 'Get in or out of the rover'], ['V', 'Colony view · drag a box to pick guards, click to send them, right-drag to turn'], ['M', 'Map · click it to set a marker the guide leads you to'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
 ];

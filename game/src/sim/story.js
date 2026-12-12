@@ -2,7 +2,7 @@
 // gear that changes how you move, the guardian of each planet, and the ending. Game rules only: no drawing.
 import { rng } from './noise.js';
 import { heightAt, lavaAt, envOf, kindOf, sites, altarPillars, SITE_TYPES, REGION_HALF, PLAY_RADIUS, POD } from './world.js';
-import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, itemsFor, nodeReady, sheltered, roll, pickUpPack, nearBuilding, BUILDINGS } from './sim.js';
+import { ITEMS, HUNTERS, DAY_LENGTH, isNight, dayPhase, hurt, held, spend, itemsFor, nodeReady, sheltered, roll, pickUpPack, nearBuilding, BUILDINGS, ready, callRover, callProblem } from './sim.js';
 import { dropTargets, catalogue, checkLogs, PERKS } from './events.js';
 import { claim, ownerOf } from './factions.js';
 import { hasPower } from './powers.js';
@@ -174,6 +174,11 @@ export function interactTarget(s) {
   if (canRest(s)) {                                                   // a night in a shelter (or the pod) can be slept through
     const shelter = nearBuilding(s, 'shelter', BUILDINGS.shelter.safe);
     if (shelter) offer({ key: 'rest', label: 'Rest until dawn', time: 1.2, x: shelter.x, z: shelter.z, run: () => startRest(s) }, Math.max(0, Math.hypot(shelter.x - p.x, shelter.z - p.z) - BUILDINGS.shelter.radius - 1));
+  }
+  for (const bay of s.buildings) {                                    // a rover bay: call the rover home
+    if (bay.type !== 'roverbay' || !ready(s, bay) || callProblem(s, bay)) continue;
+    const d = Math.max(0, Math.hypot(bay.x - p.x, bay.z - p.z) - 3);           // anywhere on or beside its deck
+    if (d < REACH) offer({ key: 'bay' + bay.id, label: 'Call your rover home', time: 1, x: bay.x, z: bay.z, run: () => callRover(s, bay) }, d + 0.5);
   }
   const altar = sites(s.seed).find((k) => k.type === 'altar'), b = s.boss;
   if (altar && b && b.state === 'dead' && ownerOf(s) === null && !s.story.fragments.includes(kindOf(s.seed)) && Math.hypot(altar.x - p.x, altar.z - p.z) < 3)

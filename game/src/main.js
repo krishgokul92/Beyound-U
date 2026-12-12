@@ -1,5 +1,5 @@
 import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare } from './sim/sim.js';
-import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, RECIPES, BUILDINGS } from './sim/sim.js';
+import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, snapSpot, RECIPES, BUILDINGS } from './sim/sim.js';
 import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder, guardsOf, LAND } from './sim/society.js';
 import { createView, materials } from './render/view.js';
 import { createSpaceUi } from './ui/spaceui.js';
@@ -160,8 +160,10 @@ function frame(dt) {
   if (placing && (state.player.dead > 0 || !craftCheck(state, placing).ok)) placing = null;
   if (placing) {
     const at = colony ? view.pick(inp.pointer.x, inp.pointer.y) : null;
-    const spot = colony ? { x: at ? at.x : 1e6, z: at ? at.z : 1e6, rot: view.cam.yaw + placeTurn } : placementSpot(state, placing), problem = placeProblem(state, placing, spot.x, spot.z);
+    let spot = colony ? { x: at ? at.x : 1e6, z: at ? at.z : 1e6, rot: view.cam.yaw + placeTurn } : placementSpot(state, placing);
     if (!colony) spot.rot += placeTurn;
+    spot = snapSpot(state, placing, spot);                                // a wall near the end of another snaps so their ends meet
+    const problem = placeProblem(state, placing, spot.x, spot.z);
     if (confirm && !problem) { craft(state, placing, spot); if (placing !== 'wall' || !craftCheck(state, 'wall').ok) placing = null; }   // walls: keep placing, one after another
     else place = { type: placing, spot, problem, name: BUILDINGS[placing].name, byPointer: colony };
     inp.harvest = false;

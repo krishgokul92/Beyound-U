@@ -2009,3 +2009,177 @@ test('a version 14 save gains Earth, untouched', () => {
   assert.equal(back.player.inventory.scrap, 0, 'Earth\'s things are in the pack, none yet'); assert.equal(back.storage.seaglass, 0);
   live(back, 30);
 });
+
+// ---------------------------------------------------------------- left out of phase 6: storage tank, rover bay, wall corners, decks
+import { snapSpot, wallJoints, standAt, safeStock, callRover, callProblem, dockedBay, POST, DECKS, isNight, pushOut, BUILDINGS } from '../src/sim/sim.js';
+
+test('a storage tank keeps the first 25 of each thing safe from raiders, more when upgraded, and tanks add up', () => {
+  const start = 10_000_000, day = 86_400_000;
+  const make = (setup) => { const s = newGame(7); quiet(s); still(s); base(s); s.storage.crystal = 40; s.storage.stone = 10; s.clock = PROTECTION + 100; setup(s); return s; };
+  const comeBack = (s) => { const back = deserialize(serialize(s, start), start + day); return [back, back.events.find((e) => e.type === 'awayraids')]; };
+  const tank = (id, x) => ({ id, type: 'storagetank', x, z: 14, rot: 0 });
+
+  let [back, rep] = comeBack(make(() => {}));
+  assert.equal(rep.looted, 3); assert.ok(back.storage.crystal < 15, 'without a tank three raids take most of it'); assert.ok(back.storage.stone < 5);
+
+  const s = make(() => {});
+  assert.ok(craftCheck(s, 'storagetank').ok, 'made at the workbench from ore and gems');
+  [back, rep] = comeBack(make((k) => { k.buildings.push(tank(7, -6)); }));
+  assert.equal(rep.looted, 3); assert.equal(rep.safe, 25);
+  assert.equal(back.storage.stone, 10, 'what the tank keeps is never taken');
+  assert.ok(back.storage.crystal >= 25 && back.storage.crystal < 40, 'only what is beyond it');
+
+  [back, rep] = comeBack(make((k) => { k.buildings.push(tank(7, -6), tank(8, -10)); }));
+  assert.equal(safeStock(back), 50); assert.equal(back.storage.crystal, 40, 'two tanks keep 50 of each');
+
+  const t = make((k) => { k.buildings.push(tank(7, -6)); });
+  assert.ok(upgrade(t, 7));
+  t.clock += UPGRADES.storagetank.time[0] + 1; run(t, 0.1, {});
+  assert.equal(safeStock(t), 50, 'a level 2 tank keeps 50');
+});
+
+test('a rover bay charges the rover day and night, three times as fast, and calls it home: it drives itself back and parks', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); finish(s);
+  assert.ok(craftCheck(s, 'roverbay').ok);
+  const bay = { id: 7, type: 'roverbay', x: -12, z: 14, rot: 0.4 };
+  s.buildings.push(bay);
+  s.rover = { x: bay.x, z: bay.z, yaw: bay.rot, battery: 10, speed: 0 };
+  s.time = DAY_LENGTH * 2.05; assert.ok(isNight(s));
+  assert.equal(dockedBay(s), bay);
+  run(s, 10, {});
+  assert.ok(s.rover.battery > 10 + 10 * ROVER.charge * 2.5, 'charges at night in its bay, and fast');
+  s.rover.x = bay.x + 3; s.rover.battery = 10; run(s, 10, {});
+  assert.equal(s.rover.battery, 10, 'out of its bay at night it does not charge');
+
+  s.time = DAY_LENGTH * 2.5; s.rover.battery = 100;
+  s.rover.x = 30; s.rover.z = -10; s.rover.yaw = 1;
+  assert.equal(callProblem(s, bay), null);
+  const from = Math.hypot(30 - bay.x, -10 - bay.z);
+  assert.ok(callRover(s, bay));
+  assert.ok(s.events.some((e) => e.type === 'rovercalled'));
+  run(s, 2, {});
+  assert.ok(Math.hypot(s.rover.x - bay.x, s.rover.z - bay.z) < from - 6, 'it drives itself');
+  s.events.length = 0;
+  run(s, 30, {});
+  assert.ok(s.events.some((e) => e.type === 'roverhome'), 'and arrives');
+  assert.ok(Math.hypot(s.rover.x - bay.x, s.rover.z - bay.z) < 0.01, 'parked on the bay');
+  assert.ok(Math.abs(s.rover.yaw - bay.rot) < 1e-6, 'facing out, ready to drive away');
+  assert.equal(dockedBay(s), bay);
+  assert.match(callProblem(s, bay), /already/);
+
+  s.rover.x = 40; s.rover.z = 0;                                          // the bay itself: hold E there to call it
+  s.player.x = bay.x; s.player.z = bay.z + 3.5;
+  assert.match(interactTarget(s).label, /Call your rover home/);
+  // the pylon at the back blocks; the deck does not
+  const pylon = BUILDINGS.roverbay.parts.at(-1), w = { x: bay.x + pylon[0] * Math.cos(bay.rot) + pylon[1] * Math.sin(bay.rot), z: bay.z - pylon[0] * Math.sin(bay.rot) + pylon[1] * Math.cos(bay.rot) };
+  const [px, pz] = pushOut(s, w.x, w.z + 0.01, 0.35, false);
+  assert.ok(Math.hypot(px - w.x, pz - w.z) >= pylon[2] + 0.34);
+  const [cx, cz] = pushOut(s, bay.x + 0.5, bay.z + 0.5, 0.35, false);
+  assert.ok(Math.abs(cx - bay.x - 0.5) < 1e-9 && Math.abs(cz - bay.z - 0.5) < 1e-9, 'you walk onto the deck');
+});
+
+test('a wall set down near the end of another snaps to it; a post stands on every joint and free end, and blocks', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); finish(s);
+  s.player.inventory.stone = 40;
+  assert.ok(craft(s, 'wall', { x: 0, z: 18, rot: 0 }));
+  const spot = snapSpot(s, 'wall', { x: 2.6, z: 20.3, rot: Math.PI / 2 });     // turned a right angle, near the first one's end
+  assert.ok(spot.snapped);
+  assert.ok(Math.abs(spot.x - 2) < 1e-9 && Math.abs(spot.z - 20) < 1e-9, 'their ends meet exactly');
+  assert.equal(snapSpot(s, 'wall', { x: 9, z: 30, rot: 0 }).snapped, undefined, 'far away it stays where it was put');
+  assert.equal(placeProblem(s, 'wall', spot.x, spot.z), null);
+  assert.ok(craft(s, 'wall', spot));
+  finish(s);
+  const joints = wallJoints(s);
+  assert.equal(joints.length, 3, 'one corner and two free ends');
+  assert.equal(joints.filter((j) => j.n === 2).length, 1);
+  s.player.x = 4; s.player.z = 16; run(s, 3, { mx: -1, mz: 1 });          // walk into the outside of the corner
+  assert.ok(Math.hypot(s.player.x - 2, s.player.z - 18) >= POST.radius + 0.34, 'the corner post stops you');
+});
+
+test('you stand on the deck of a landing pad, not in it', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); finish(s);
+  const pad = { id: 7, type: 'landingpad', x: -10, z: -6, rot: 0 };
+  s.buildings.push(pad);
+  const top = heightAt(s.seed, pad.x, pad.z) + DECKS.landingpad.top;
+  assert.ok(Math.abs(standAt(s, pad.x, pad.z) - top) < 1e-9);
+  assert.ok(Math.abs(standAt(s, pad.x + 2.5, pad.z + 1) - top) < 0.02, 'level across the deck');
+  assert.equal(standAt(s, pad.x + 4, pad.z), heightAt(s.seed, pad.x + 4, pad.z), 'off it, the ground');
+});
+
+// ---------------------------------------------------------------- left out of phase 9: attacks after ruling, the Engine's ground, the final siege in full
+import { advise as adviseNow } from '../src/sim/guide.js';
+import { engineNeeds } from '../src/sim/sim.js';
+
+test('a faction that holds no world still comes for yours from orbit, half as often', () => {
+  const s = engineGame();
+  for (const id of [0, 1, 2, 3]) s.control[id].safeUntil = 0;              // you hold all four: no faction has a world
+  s.factions.forEach((f, i) => { f.nextAttack = i === 0 ? s.time : 1e12; });
+  run(s, 0.2, {});
+  const a = s.attacks.find((k) => k.by === 0 && k.state === 'enroute');
+  assert.ok(a, 'it sets out anyway');
+  assert.ok(a.arrivesAt - s.time >= SIEGE.warnDays * DAY_LENGTH - 1, 'announced a day ahead at least');
+  assert.ok(s.factions[0].nextAttack - s.time >= SIEGE.cooldown * DAY_LENGTH * SIEGE.homeless - 1, 'and comes again only after twice the usual wait');
+});
+
+test('on Earth the ground round the Engine is yours to fortify; the final siege comes through a shield, bigger and from every side', () => {
+  const s = toEarth(); stuff(s);
+  const plaza = heartOf(s.seed);
+  assert.ok(inTerritory(s, plaza.x + 8, plaza.z), 'the Engine has landed: its plaza is yours to build on');
+  Object.assign(s.player, { x: plaza.x + 3.5, z: plaza.z });
+  for (let i = 0; i < 4; i++) runStage(s);
+  assert.ok(inTerritory(s, plaza.x + 8, plaza.z));
+  s.buildings.push({ id: 801, type: 'shieldgen', x: plaza.x + 9, z: plaza.z + 4, rot: 0 }); s.shieldUntil = s.clock + 1e6;
+  const final = s.attacks.filter((a) => a.final);
+  assert.ok(final.length === 3 && final[1].arrivesAt - final[0].arrivesAt === FINAL.gap);
+  s.time = final[0].arrivesAt + 0.01; run(s, 0.1, {});
+  assert.equal(final[0].state, 'siege', 'no shield holds the final siege back');
+  const troops = s.colonists.filter((c) => s.colonies[c.colony].faction === final[0].by && c.state !== 'away');
+  assert.ok(troops.length >= 5, `a full army comes down (${troops.length})`);
+  s.time = final[1].arrivesAt + 0.01; run(s, 0.1, {});
+  const side = (a) => Math.atan2(a.landing.x - plaza.x, a.landing.z - plaza.z);
+  assert.ok(Math.abs(Math.sin(side(final[1]) - side(final[0]))) > 0.5, 'the next lands on another side');
+  assert.equal(adviseNow(s, {}).id, 'siege');
+  s.player.water = 10;
+  assert.match(adviseNow(s, {}).id, /water/, 'about to die of thirst: the guide says so, even in a fight');
+});
+
+test('ordinary crafting spares what the Engine\'s stages still need', () => {
+  const s = engineGame();
+  Object.assign(s.player.inventory, { crystal: 4, cryo: 6, obsidian: 6, resin: 0, seaglass: 0 });
+  assert.deepEqual(engineNeeds(s), Object.fromEntries(Object.entries(STAGES.reduce((m, st) => { for (const [k, n] of Object.entries(st.cost)) m[k] = (m[k] || 0) + n; return m; }, {}))));
+  s.buildings.push({ id: 901, type: 'workbench', x: 1, z: -5, rot: 0 });
+  s.player.inventory.water = 5;
+  assert.ok(craft(s, 'fuel'), 'a fuel cell costs 3 gems');
+  assert.equal(s.player.inventory.obsidian + s.player.inventory.cryo, 12, 'the obsidian and cryo kept for the Engine are left alone');
+  assert.equal(s.player.inventory.crystal, 1, 'the crystal went first, being this world\'s own');
+});
+
+test('you never wake within shot of troopers: a checkpoint by the altar is passed over while a siege is fought there', () => {
+  const s = newGame(7); quiet(s); still(s); noRace(s);
+  const altar = holding(s), near = { x: altar.x + 3, z: altar.z, time: 1 };
+  s.checkpoints = [{ x: 0, z: 0, time: 0 }, near];
+  s.player.x = altar.x + 2; s.player.z = altar.z;
+  s.control[1] = { owner: 1, since: 0, safeUntil: 0 }; s.factions[1].home = 1; s.factions[1].nextAttack = 0;
+  run(s, 0.2, {});
+  const a = s.attacks.find((k) => k.by === 1);
+  s.time = a.arrivesAt; run(s, 0.2, {});
+  for (let t = 0; t < 15; t += 0.5) { s.player.health = 100; run(s, 0.5, {}, 0.1); }         // they come within shot of the altar
+  const armed = () => s.colonists.filter((c) => s.colonies[c.colony].faction === 1 && c.state !== 'away' && c.state !== 'down');
+  assert.ok(armed().some((c) => Math.hypot(c.x - near.x, c.z - near.z) < 28), 'troopers by the altar');
+  s.player.health = 0.5; hurt(s, 50, altar.x, altar.z);
+  run(s, 10, {});
+  assert.ok(s.player.dead <= 0, 'awake');
+  assert.ok(Math.hypot(s.player.x - near.x, s.player.z - near.z) > 1, 'not at the checkpoint by the altar');
+  assert.ok(armed().every((c) => Math.hypot(c.x - s.player.x, c.z - s.player.z) >= 17), 'out of their reach');
+});
+
+test('a deck is laid over plants: they are cleared for good, so nothing grows through the landing pad or the rover bay', () => {
+  const s = newGame(7); quiet(s); still(s); base(s); finish(s);
+  const spot = { x: -10, z: -6, rot: 0 };
+  const under = s.nodes.filter((n) => Math.hypot(n.x - spot.x, n.z - spot.z) < BUILDINGS.landingpad.clear);
+  assert.ok(under.length > 0, 'plants where the pad goes');
+  assert.ok(craft(s, 'landingpad', spot));
+  s.time += DAY_LENGTH * 20; run(s, 0.1, {});
+  assert.ok(under.every((n) => !nodeReady(s, n)), 'and they never grow back');
+  assert.ok(under.every((n) => n.readyAt > 1e12 && JSON.parse(JSON.stringify(n)).readyAt > 1e12), 'kept that way in a save');
+});

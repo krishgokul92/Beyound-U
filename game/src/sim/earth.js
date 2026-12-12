@@ -31,7 +31,7 @@ export const CLIMATE = [
 /** The dead world's nights kill: below this, without warmth (a shelter, the rover, a thermal suit or the power of Heat) you freeze. */
 export const FREEZE = { below: -9, damage: 0.6 };
 /** The final siege: the factions land this many game days after Earth breathes, a little apart. Ruling Earth pays this a day. */
-export const FINAL = { days: 2, gap: 45, tribute: 80, safe: 7200 };
+export const FINAL = { days: 2, gap: 20, tribute: 80, safe: 7200 };
 /** The Engine plaza: how close you must be to work the Engine. */
 export const ENGINE = { reach: 3.6 };
 /** Where the Engine stands beside your pod, from the day it is built until it goes to Earth with you. */

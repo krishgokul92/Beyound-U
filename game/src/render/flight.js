@@ -12,7 +12,7 @@ const C = (hex) => new THREE.Color(hex);
 /** Seconds each part of a flight lasts. */
 export const LEG = { depart: 4, jump: 5, cruise: 18, wormhole: 24, arrive: 5 };
 /** How rough each part is: seconds between rocks or rifts, hull each one costs, seconds between canisters. */
-export const ROUGH = { cruise: { every: 0.62, damage: 5, salvage: 2.1, speed: 44 }, wormhole: { every: 1.4, damage: 8, salvage: 5.5, speed: 52 } };   // flown with care: 0 to 2 hits; not steered at all: about 40% of the hull
+export const ROUGH = { cruise: { every: 0.62, damage: 5, salvage: 2.1, speed: 44 }, wormhole: { every: 1.4, damage: 8, salvage: 5.5, speed: 52 } };   // flown with care: 0 to 2 hits; not steered at all: 46% of the hull on average (32 to 56% in half of all runs, measured 2026-12-11)
 const BOUND = { x: 7, y: 4 }, TUNNEL = 4.4, SHIP_R = 0.85;
 
 /** The parts of a flight, in order. */
