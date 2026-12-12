@@ -6,13 +6,15 @@ export function createInput(canvas) {
   const useKeys = { Digit1: 'air', Digit2: 'food', Digit3: 'water', Digit4: 'heal' };       // a class: whichever item of that kind you carry
 
   addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) { keys.clear(); return; }     // a shortcut for the browser or the system: its keys may never come back up here
     if (e.repeat) return;
     keys.add(e.code);
     if (useKeys[e.code]) st.use.push(useKeys[e.code]);
     st.pressed.push(e.code);
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
+  addEventListener('blur', () => keys.clear());                            // a key held while the game loses the keyboard would stay held
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 
   let drag = null, down = null, box = null, boxMode = false;     // boxMode (the colony view): the left button draws a selection box, the right one turns the camera
   const pointer = { x: 0, y: 0 };

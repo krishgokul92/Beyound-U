@@ -48,6 +48,7 @@ async function fly(id, kind = 'jump') {
 let flying = false;                              // in space: the flight has the screen, and the world below waits
 let lastDanger = '', pickingSpot = null, cinematic = false;     // cinematic: a launch or landing is playing; the player waits               // pickingSpot: waiting for a click on the ground, then calls back with it
 let colony = false;                             // looking down on the colony instead of over the astronaut's shoulder
+let walkOn = false;                             // X: keep walking where the camera looks without holding W
 let selected = [];                               // guards picked in the colony view (drag a box, or click one)
 function toggleColony() {
   colony = !colony && state.player.dead <= 0 && !state.player.driving;
@@ -143,6 +144,7 @@ function frame(dt) {
     else if (['Digit5', 'Digit6', 'Digit7', 'Digit8'].includes(code)) powerNow = ['ember', 'frost', 'verdant', 'ash'][Number(code.slice(5)) - 5];   // the powers' abilities
     else if (code === 'KeyB') hud.toggleHome();
     else if (code === 'KeyN') hud.toast(sound.toggle() ? 'Sound off' : 'Sound on');
+    else if (code === 'KeyX' && !colony && !(state.player.dead > 0)) { walkOn = !walkOn; hud.toast(walkOn ? 'Walking on · X, W or S stops' : 'Stopped'); }
     else if (code === 'KeyR') { if (placing) placeTurn += Math.PI / 4; else toggleDrive(state); }   // while placing, R turns the piece
     else if (code === 'KeyV') toggleColony();
     else if (code === 'Click' && colony && pickingSpot) { const at = view.pick(inp.pointer.x, inp.pointer.y); if (at) { pickingSpot(at); pickingSpot = null; } }
@@ -170,6 +172,10 @@ function frame(dt) {
     inp.harvest = false;
   }
   view.setGhost(place ? place.type : null, place?.spot, place && !place.problem);
+  // walking on: the way the camera looks is forward, A and D still step aside, and Shift still sprints. W or S takes over the
+  // walking again, and E (to harvest), a fall, a cut scene, a story card, the colony view or sleep stops it
+  if (walkOn && (inp.y !== 0 || inp.harvest || colony || cinematic || hud.storyOpen || state.player.dead > 0 || state.player.resting)) walkOn = false;
+  if (walkOn) inp.y = 1;
   const yaw = view.cam.yaw;                       // move relative to where the camera looks
   const mx = Math.cos(yaw) * inp.x - Math.sin(yaw) * inp.y, mz = -Math.sin(yaw) * inp.x - Math.cos(yaw) * inp.y;
   if (colony && (state.player.dead > 0 || state.player.driving)) toggleColony();
