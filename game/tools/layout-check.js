@@ -45,7 +45,7 @@ window.__overlap = (allow = []) => {
     const [T, Bot] = above(A, B) ? [A, B] : [B, A], [ta, tb] = T === A ? [worst.a, worst.b] : [worst.b, worst.a];
     const line = `${ta} drawn over ${tb} (${worst.w}×${worst.h} px)`;
     if (A.world || B.world) world.push(line);
-    else if (isMenu(T) && !isMenu(Bot)) covered.push(line);                // a menu open over the HUD: expected
+    else if ((isMenu(T) && !isMenu(Bot)) || T.u.matches('.story, .opening, .space, .rotate, .restveil')) covered.push(line);   // a menu over the HUD, or a full-screen card over anything: expected
     else overlaps.push(line);
   }
   const offscreen = [];

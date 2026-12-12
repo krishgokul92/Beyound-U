@@ -77,6 +77,8 @@ export function createHud(root, state, on) {
   const onUse = on.use;
   root.innerHTML = `
     <div class="vignette"></div>
+    <div class="hpbars"></div>
+    <div class="tags"></div>
     <div class="vitals">
       <div class="gauges">${VITALS.map(([k, name, color]) => `
         <div class="gauge" data-k="${k}" style="--c:${color}" title="${name}"><svg class="ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="100 100"/></svg><span class="ic">${SYMBOL[k]}</span><b class="val"></b></div>`).join('')}
@@ -94,10 +96,8 @@ export function createHud(root, state, on) {
     <div class="banner"></div>
     <div class="hotbar">${SLOTS.map(([k, key]) => `<div class="slot" data-k="${k}"><span class="key">${key}</span><img src="./icons/${ICON[k]}.png" alt=""><span class="n"></span></div>`).join('')}</div>
     <div class="round" id="craftbtn"><img src="./icons/craft.png" alt=""><kbd>C</kbd></div>
-    <div class="hpbars"></div>
     <div class="craft"><header><img src="./icons/craft.png" alt="">Craft<button class="x">×</button></header><div class="store"><header><img src="./icons/backpack.png" alt="">Shelter storage <small>kept if you die</small></header><div class="rows"></div></div><div class="list"></div></div>
     <div class="chip" id="battery"></div>
-    <div class="tags"></div>
     <div class="guide"><i class="dir"><svg viewBox="0 0 20 20"><path d="M10 1 L18 18 L10 13 L2 18 Z"/></svg></i><div><b></b><span></span></div><em></em></div>
     <div class="round" id="helpbtn"><b>?</b><kbd>H</kbd></div>
     <div class="round" id="homebtn" title="Back to base: the guide leads you home"><img src="./icons/rocket.png" alt=""><kbd>B</kbd></div>
@@ -121,7 +121,7 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
-    <div class="opening"><div class="card"><h2></h2><p></p></div><em>Click or press any key to skip</em></div>
+    <div class="opening"><div class="card"><h2></h2><p></p></div><em><span class="nt">Click or press any key to skip</span><span class="tt">Tap to skip</span></em></div>
     <div class="powers"></div>
     <div class="resbar"></div><div class="buildbar"></div>
     <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
@@ -473,7 +473,16 @@ export function createHud(root, state, on) {
   let advice = null, guideKey = '', goingHome = false;
   const setHome = (on) => { goingHome = on; q('#homebtn').classList.toggle('on', on); if (on) toast('Guiding you back to base', 'rocket'); };
   q('#homebtn').addEventListener('pointerdown', () => setHome(!goingHome));
-  const keys = (t) => t.replace(/\b(Press|press|hold|Hold) (W A S D|Esc|[A-Z0-9])\b/g, '$1 <kbd>$2</kbd>').replace(/\(([A-Z])\)/g, '(<kbd>$1</kbd>)');
+  // a touch screen has no keys: name the button that does the same
+  const TOUCH_NAME = { E: 'Harvest', F: 'Fire', C: 'Craft', M: 'Map', J: 'Map, then Star map', T: 'Talk', V: 'Colony', R: 'Drive', Q: 'Scan', G: 'Flare', B: 'Home', H: '?', ESC: '×',
+    1: 'the air slot', 2: 'the food slot', 3: 'the water slot', 4: 'the healing slot', 5: 'Heat', 6: 'Water', 7: 'Life', 8: 'Energy', 'W A S D': 'the stick' };
+  const keys = (t) => {
+    if (!document.body.classList.contains('touch-on')) return t.replace(/\b(Press|press|hold|Hold) (W A S D|Esc|[A-Z0-9])\b/g, '$1 <kbd>$2</kbd>').replace(/\(([A-Z])\)/g, '(<kbd>$1</kbd>)');
+    const name = (k) => `<kbd class="tk">${TOUCH_NAME[k.toUpperCase()] || k}</kbd>`;
+    return t.replace(/press 1 2 3/g, 'tap their slots').replace(/W A S D \(or the left stick\)/g, 'the stick').replace(/Drag with the mouse/g, 'Drag').replace(/\bH shows all controls/g, '? shows all controls')
+      .replace(/\b(Press|press|hold|Hold) (W A S D|Esc|[A-Z0-9])\b/g, (m, verb, k) => `${verb === 'Press' ? 'Tap' : verb === 'press' ? 'tap' : verb} ${name(k)}`)
+      .replace(/\(([A-Z])\)/g, (m, k) => `(${name(k)})`);
+  };
   function drawGuide(s, view) {
     advice = advise(s, { home: goingHome });
     if (advice && advice.id === 'home' && Math.hypot(advice.target.x - s.player.x, advice.target.z - s.player.z) < 6) { setHome(false); toast(`You are back at ${advice.target.label.toLowerCase()}`, 'checkpoint'); advice = advise(s); }
@@ -564,8 +573,8 @@ export function createHud(root, state, on) {
     el.innerHTML = (icon ? `<img src="./icons/${icon}.png" alt="">` : '') + `<span>${text}</span>`;
     toasts.appendChild(el);
     setTimeout(() => el.remove(), 3300);
+    while (toasts.children.length > 4) toasts.firstChild.remove();       // four at most: a burst of news never runs up the screen
     return el;
-    while (toasts.children.length > 4) toasts.firstChild.remove();
   }
   // the map fog: land you have not seen is dark
   const fog = document.createElement('canvas'); fog.width = fog.height = GRID;
@@ -581,7 +590,7 @@ export function createHud(root, state, on) {
   const SITE_COLOR = { wreck: '#ffb53a', crate: '#ffb53a', ruin: '#9fe7ff', outpost: '#ffb53a', geyser: '#e23acb' };
   const SITE_SHAPE = { wreck: 'wreck', crate: 'box', ruin: 'ruin', outpost: 'home', geyser: 'crystal' };
   // the ending: a choice, then what came of it
-  const storyEl = q('.story');
+  const storyEl = q('.story'), fireBtn = q('#t-fire');
   function showStory(kind) {
     const s = state;
     storyEl.className = 'story open';
@@ -598,6 +607,14 @@ export function createHud(root, state, on) {
       <p class="stats">${Math.floor(s.time / DAY_LENGTH) + 1 === 1 ? '1 day' : (Math.floor(s.time / DAY_LENGTH) + 1) + ' days'} · ${s.deaths} deaths · ${s.stats.wardens || 0} wardens · ${s.stats.opened || 0} places searched · ${Math.round(explored(s) * 100)}% of this world explored</p>
       <div class="acts"><button data-end="continue">Keep playing</button></div>`;
   }
+  let storyRaw = '', storyKeyed = '';                                                  // the card as written, and as shown with key names
+  const storyKeys = new MutationObserver(() => {
+    if (storyEl.innerHTML === storyKeyed) return;
+    storyRaw = storyEl.innerHTML; const k = keys(storyRaw);
+    if (k !== storyRaw) storyEl.innerHTML = k;
+    storyKeyed = storyEl.innerHTML;
+  });
+  storyKeys.observe(storyEl, { childList: true });
   storyEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-end]'); if (!b) return; if (b.dataset.end === 'continue') storyEl.className = 'story'; else on.ending(b.dataset.end); });
   // damage numbers: they pop up where a hit lands, rise and fade
   const hits = [], dmgEl = q('.dmg');
@@ -687,7 +704,16 @@ export function createHud(root, state, on) {
   }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
-  function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; banner.innerHTML = html; banner.style.display = 'block'; bannerTimer = seconds; }
+  let bannerRaw = '';
+  function showBanner(html, seconds = 4, kind = '') { banner.className = 'banner ' + kind; bannerRaw = html; banner.innerHTML = keys(html); banner.style.display = 'block'; bannerTimer = seconds; }
+  // a touch-screen laptop starts on keys and turns to touch at the first tap: what is on screen then names the buttons instead
+  let touchNow = document.body.classList.contains('touch-on');
+  new MutationObserver(() => {
+    if (document.body.classList.contains('touch-on') === touchNow) return;
+    touchNow = !touchNow; guideKey = '';
+    if (banner.style.display !== 'none' && bannerRaw) banner.innerHTML = keys(bannerRaw);
+    if (storyRaw && storyEl.classList.contains('open')) { storyEl.innerHTML = keys(storyRaw); storyKeyed = storyEl.innerHTML; }
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   function handle(ev) {
     if (ev.by !== undefined || ev.colonist !== undefined) return;       // something another colonist did
@@ -836,13 +862,16 @@ export function createHud(root, state, on) {
     const who = talkTarget(s);
     root.classList.toggle('cantalk', !!who);
     root.classList.toggle('armed', p.tools.blaster && !p.driving);
+    const swing = !p.tools.blaster;
+    if (fireBtn.dataset.swing !== String(swing)) { fireBtn.dataset.swing = String(swing); fireBtn.querySelector('img').src = `./icons/${swing ? 'pickaxe' : 'blaster'}.png`; fireBtn.querySelector('span').textContent = swing ? 'Swing' : 'Fire'; }
+    fireBtn.style.display = p.driving ? 'none' : '';
     root.classList.toggle('rover', p.driving || nearRover(s));
     battery.style.display = p.driving ? 'block' : 'none';
     if (p.driving) { battery.textContent = `Rover battery ${Math.round(s.rover.battery)}%${dockedBayNow(s) ? ' · charging in its bay' : ''}  ·  R to get out`; battery.classList.toggle('low', s.rover.battery < 15); }
     const safe = sheltered(s);
     const mins = Math.floor(dayPhase(s) * 24 * 60);
     const holder = ownerOf(s);
-    clock.textContent = `${planetNow(s).name}${holder === 'you' ? ' (yours)' : typeof holder === 'number' ? ` (${FACTIONS[holder].name})` : ''} · Day ${1 + Math.floor(s.time / DAY_LENGTH)} - ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}` + (safe ? '  ·  Sheltered' : '');
+    clock.innerHTML = `${planetNow(s).name}${holder === 'you' ? ' (yours)' : typeof holder === 'number' ? ` (${FACTIONS[holder].name})` : ''} · Day ${1 + Math.floor(s.time / DAY_LENGTH)} - ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}` + (safe ? '<span class="sheltered">  ·  Sheltered</span>' : '');
     drawThreat(s);
     clock.classList.toggle('safe', safe);
     const open = openObjectives(s).slice(0, 3), key = s.role.name + s.role.level + open.map((o) => o.id + goalText(s, o) + Math.min(o.goal, o.value(s))).join('|');
@@ -871,14 +900,16 @@ export function createHud(root, state, on) {
     // the warden's health, while you fight it
     const b = s.boss, fighting = b && ['roar', 'fight', 'attack'].includes(b.state);
     bossbar.style.display = fighting ? 'grid' : 'none';
-    if (fighting) { const def = bossDef(s); bossbar.querySelector('b').textContent = def.name + (b.enraged ? ' · enraged' : ''); bossbar.querySelector('i').style.width = Math.max(0, b.hp / def.hp * 100) + '%'; }
+    if (fighting) {
+      const def = bossDef(s); bossbar.querySelector('b').textContent = def.name + (b.enraged ? ' · enraged' : ''); bossbar.querySelector('i').style.width = Math.max(0, b.hp / def.hp * 100) + '%';
+    }
     // stamina: shown only while it is not full; red while you are winded
-    stambar.style.display = p.stamina < 99.5 && !p.dead ? 'block' : 'none';
+    stambar.style.display = p.stamina < 99.5 && !p.dead && !p.driving ? 'block' : 'none';
     stambar.querySelector('i').style.width = p.stamina + '%'; stambar.classList.toggle('winded', !!p.winded);
     document.body.classList.toggle('resting', !!p.resting);
     if (p.resting) restveil.querySelector('span').textContent = q('#clock').textContent.split(' · ').slice(0, 2).join(' · ');
     // jetpack fuel and the scanner
-    jetbar.style.display = p.tools.jetpack ? 'block' : 'none';
+    jetbar.style.display = p.tools.jetpack && !p.driving ? 'block' : 'none';
     if (p.tools.jetpack) jetbar.querySelector('i').style.width = (p.jet ?? 1) * 100 + '%';
     const cd = Math.ceil(p.scanCd || 0);
     scanchip.classList.toggle('ready', !cd); scanchip.querySelector('span').textContent = cd ? `Scan ${cd}s` : 'Scan';
@@ -907,6 +938,18 @@ export function createHud(root, state, on) {
     } else { reticle.style.display = 'none'; card.style.display = 'none'; }
     if (bannerTimer > 0 && (bannerTimer -= dt) <= 0) banner.style.display = 'none';
     drawGuide(s, view);
+    if (bossbar.style.display !== 'none') {                                            // the warden's bar goes under the guide card, as tall as its text makes it this frame
+      const gr = guideEl.getBoundingClientRect(), above = guideEl.style.display !== 'none' && gr.height > 0 && gr.left < innerWidth / 2 + 80 && gr.right > innerWidth / 2 - 80;
+      const bw = bossbar.getBoundingClientRect(), vr = q('.vitals').getBoundingClientRect(), besideVitals = bw.left < vr.right + 8;   // and below the vitals too, where it would reach them
+      const top = Math.max(above ? gr.bottom + 8 : 0, besideVitals ? vr.bottom + 8 : 0);
+      bossbar.style.top = top ? Math.round(top) + 'px' : '';
+    }
+    if (banner.style.display !== 'none') {                                             // a banner goes under the guide card and the warden's and siege bars it would meet, as tall as they are this frame
+      banner.style.top = '';
+      let br = banner.getBoundingClientRect();
+      const over = [guideEl, bossbar, siegebar].filter((e) => e.style.display !== 'none').map((e) => e.getBoundingClientRect()).filter((r) => r.height).sort((a, b) => a.top - b.top);
+      for (const r of over) if (br.left < r.right && br.right > r.left && br.top < r.bottom + 8 && br.bottom + 8 > r.top) { banner.style.top = Math.round(r.bottom + 8) + 'px'; br = banner.getBoundingClientRect(); }
+    }
     drawMap(s, view.cam.yaw);
     if (rm.open) drawRegion(s);
   }
@@ -972,16 +1015,37 @@ export function createHud(root, state, on) {
       if (site.type === 'altar' || site.type === 'engine' || !s.known.includes(site.id)) continue;
       mark(site.x, site.z, siteOpen(s, site) ? SITE_COLOR[site.type] : 'rgba(160,160,170,.7)', SITE_SHAPE[site.type]);
     }
+    const labels = [];
     const pin = (x, z, color, label, shape) => {          // always on the map: inside it as a marker, or on the rim with how far it is
       const dx = x - p.x, dz = z - p.z, sx = (dx * cs - dz * sn) * k, sy = (dx * sn + dz * cs) * k, d = Math.hypot(sx, sy), edge = W / 2 - 22;
       if (d < edge) { mark(x, z, color, shape); return; }
       const ex = sx / d * edge, ey = sy / d * edge;
       ctx.fillStyle = '#161a22'; ctx.beginPath(); ctx.arc(ex, ey, 13, 0, 6.3); ctx.fill();
       ctx.save(); ctx.translate(ex, ey); ctx.scale(0.85, 0.85); ctx.fillStyle = color; SHAPES[shape](); ctx.restore();
-      ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textAlign = ex > 0 ? 'right' : 'left'; ctx.textBaseline = 'middle';
-      const text = `${label} ${Math.round(Math.hypot(dx, dz))} m`, tx = ex + (ex > 0 ? -18 : 18), ty = Math.max(-W / 2 + 30, Math.min(W / 2 - 30, ey));
-      ctx.fillStyle = 'rgba(22,26,34,.85)'; const tw = ctx.measureText(text).width; ctx.fillRect(ex > 0 ? tx - tw - 4 : tx - 4, ty - 11, tw + 8, 22);
-      ctx.fillStyle = color; ctx.fillText(text, tx, ty + 1);
+      labels.push({ text: `${label} ${Math.round(Math.hypot(dx, dz))} m`, color, ex, ey });
+    };
+    const drawLabels = () => {                           // each rim label sits beside its pin, wholly inside the circle, clear of N and of the other labels
+      ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const inR = W / 2 - 10, h = 22, nX = sn * (W / 2 - 18), nY = -cs * (W / 2 - 18);
+      const boxes = [{ x0: nX - 16, x1: nX + 16, y0: nY - 16, y1: nY + 16 }];
+      const fit = (b, tw) => {                           // the widest the circle is over the label's rows, and the label pulled inside it
+        const lim = Math.sqrt(Math.max(0, inR * inR - (tw / 2) ** 2)) - h / 2;
+        b.cy = Math.max(-lim, Math.min(lim, b.cy));
+        const c = Math.sqrt(Math.max(0, inR * inR - Math.max((b.cy - h / 2) ** 2, (b.cy + h / 2) ** 2)));
+        b.cx = Math.max(-c + tw / 2, Math.min(c - tw / 2, b.cx));
+      };
+      for (const L of labels) {
+        const tw = ctx.measureText(L.text).width + 8, b = { cx: L.ex - Math.sign(L.ex || 1) * (17 + tw / 2), cy: L.ey };
+        fit(b, tw);
+        for (let i = 0; i < 8; i++) {
+          const hit = boxes.some((o) => b.cx - tw / 2 < o.x1 && b.cx + tw / 2 > o.x0 && b.cy - h / 2 < o.y1 && b.cy + h / 2 > o.y0);
+          if (!hit) break;
+          b.cy -= (b.cy > 0 ? 1 : -1) * (h + 3); fit(b, tw);    // one row nearer the middle
+        }
+        boxes.push({ x0: b.cx - tw / 2 - 2, x1: b.cx + tw / 2 + 2, y0: b.cy - h / 2 - 2, y1: b.cy + h / 2 + 2 });
+        ctx.fillStyle = 'rgba(22,26,34,.85)'; ctx.fillRect(b.cx - tw / 2, b.cy - h / 2, tw, h);
+        ctx.fillStyle = L.color; ctx.fillText(L.text, b.cx, b.cy + 1);
+      }
     };
     if (s.planet === 0) pin(POD.x, POD.z, '#ffb53a', 'Pod', 'pod');
     const rocket = s.buildings.find((b) => b.type === 'rocket');
@@ -997,6 +1061,7 @@ export function createHud(root, state, on) {
     for (const d of s.drops) if (d.kind === 'meteor') mark(d.x, d.z, '#ffb53a', 'crystal');
     const today = todays(s);
     if (today) pin(today.x, today.z, today.kind === 'stranded' ? '#ff5a6a' : '#ffb53a', today.kind === 'stranded' ? today.name : DAILY[today.kind].name, today.kind === 'meteor' ? 'crystal' : today.kind === 'wreck' ? 'wreck' : 'person');
+    drawLabels();
     const gt = advice && advice.target;
     if (gt) {                                            // where the guide is sending you: an amber ring, or an arrow on the rim if it is off the map
       const dx = gt.x - p.x, dz = gt.z - p.z, sx = (dx * cs - dz * sn) * k, sy = (dx * sn + dz * cs) * k, d = Math.hypot(sx, sy), edge = W / 2 - 16;
@@ -1015,7 +1080,7 @@ export function createHud(root, state, on) {
     ctx.fillStyle = '#f1e9dc'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('N', nx, ny + 1);
   }
-  return { update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
+  return { get storyOpen() { return storyEl.classList.contains('open'); }, closeStory: () => { const b = storyEl.querySelector('button[data-end="continue"]'); if (b) storyEl.className = 'story'; }, update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
     toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
     toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, playIntro, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

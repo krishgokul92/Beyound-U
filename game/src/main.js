@@ -134,6 +134,7 @@ function frame(dt) {
   view.orbit(inp.camDX, inp.camDY, inp.zoom);
   for (const key of inp.use) { if (key === 'flare') throwFlare(state); else useClass(state, key); }
   let place = null, confirm = false;
+  if (hud.storyOpen) { if (inp.pressed.some((c) => c === 'Escape' || c === 'Enter')) hud.closeStory(); inp.pressed = []; }   // a story card is read first: no menu opens over it
   for (const code of inp.pressed) {
     if (code === 'KeyC') { placing = null; hud.toggleCraft(); }
     else if (code === 'KeyM') hud.toggleMap();

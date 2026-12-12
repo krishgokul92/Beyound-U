@@ -781,3 +781,69 @@ body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 .incolony .banner { left: calc((100vw + min(330px, 80vw) - 170px) / 2); max-width: calc(100vw - min(330px, 80vw) - 230px); }   /* between the panel and the minimap */
 @media (min-width: 901px) and (max-width: 1100px) and (min-height: 521px) { .incolony .selchip { top: 92px; } }               /* under two rows of resource chips */
 @media (max-height: 520px) { .incolony .banner { top: 92px; left: calc((100vw + 144px) / 2); max-width: calc(100vw - 432px); } }   /* a phone: above the siege bar and the touch buttons */
+/* the jetpack and stamina bars sit under the vitals block (it ends at 116 px), not on its temperature row */
+@media (min-height: 521px) {
+  .jetbar { top: 124px; } .stambar { top: 132px; }
+  body.touch-on #helpbtn, body.touch-on #homebtn { top: 142px; }
+  body.touch-on .toasts { top: 192px; }
+}
+@media (max-width: 900px) and (min-height: 521px) { body.touch-on #helpbtn, body.touch-on #homebtn { top: 14px; } }   /* upright tablets: the gap at the top, as before */
+/* touch screens: the fire button is always there (it swings when there is no blaster), button names written as words */
+#t-fire { display: grid; }
+kbd.tk { font-size: .92em; padding: 0 6px; }
+body.touch-on .guide kbd.tk, body.touch-on .help kbd.tk { display: inline; }
+/* touch screens in the colony view: help and home would sit under the colony panel */
+body.touch-on .incolony #helpbtn, body.touch-on .incolony #homebtn { display: none; }
+/* Talk has its own place: with a rover and a trader both near, it sat on Drive */
+#t-talk { right: 120px; bottom: 296px; }
+@media (max-height: 520px) {
+  #t-talk { right: 152px; bottom: 176px; } #t-colony { right: 152px; bottom: 236px; }
+  .toasts .toast:nth-last-child(n+4) { display: none; }                                   /* three messages at most on a phone: four reach the stick */
+  body.touch-on .banner { left: calc((100vw + 126px) / 2); max-width: calc(100vw - 406px); }   /* clear of the messages on the left */
+  .incolony .resbar i { display: none; }                                                 /* no per-hour rates: the bar fits beside the clock */
+}
+@media (max-height: 520px) { body.touch-on .incolony .banner { top: 92px; left: calc((100vw + 144px) / 2); max-width: calc(100vw - 432px); } }
+.opening .tt { display: none; } body.touch-on .opening .tt { display: inline; } body.touch-on .opening .nt { display: none; }
+/* a phone held sideways: banners sit high, in smaller type, between the messages on the left and the touch buttons on the right */
+@media (max-height: 520px) {
+  .banner { top: 78px; } .banner small { font-size: 12px; }
+  body.touch-on .banner { left: calc(50vw + 28px); max-width: calc(100vw - 476px); }
+  body.touch-on .incolony .banner { top: 92px; left: calc(50vw + 39px); max-width: calc(100vw - 500px); }
+}
+/* the guide card never reaches the vitals block, which is 325 px wide with the credits */
+@media (min-width: 1101px) and (min-height: 521px) { .guide { max-width: min(540px, calc(100vw - 670px)); } }
+@media (min-width: 901px) and (max-width: 1100px) and (min-height: 521px) { .guide { left: 336px; } }
+/* touch tablets: banners clear of the messages on the left; upright, below them instead */
+@media (min-width: 901px) and (min-height: 521px) { body.touch-on .banner { max-width: calc(100vw - 660px); } }
+@media (max-width: 900px) and (min-height: 521px) { body.touch-on .banner { top: 226px; } }   /* upright tablets: under the guide card, clear of the player in the middle */
+/* an upright tablet: the jetpack and stamina bars between the vitals and the guide card, which moves down a little to make room */
+@media (max-width: 900px) and (min-height: 521px) { .jetbar { top: 122px; } .stambar { top: 130px; } .guide { top: 142px; } }
+/* phones: the colony's resource chips tighter, so six fit beside the clock on a small phone too */
+@media (max-height: 520px) { .incolony .resbar { gap: 4px; max-width: calc(100vw - 286px - 140px); } .incolony .resbar div { padding: 2px 5px; gap: 3px; } .incolony .resbar img { width: 16px; height: 16px; } }
+/* a phone held sideways: the weather warning is the guide card's (the chip under the minimap ran into the touch buttons);
+   the warden's bar above the power bar (a banner covered it at the top); banners below the guide card */
+@media (max-height: 520px) {
+  #weather { display: none !important; }
+  .bossbar { top: auto !important; bottom: 104px; width: min(400px, 48vw); }
+  .banner { top: 88px; }
+}
+/* a phone held sideways: the siege and warden bars centred between the stick and the touch buttons; banners compact; a smaller minimap,
+   so a clock line that wraps to three lines does not push it onto the Map button */
+@media (max-height: 520px) {
+  .siegebar, .bossbar { left: calc(50vw - 69px); width: min(360px, calc(100vw - 406px)); }
+  .bossbar { bottom: 110px; }
+  .incolony .siegebar { left: 290px; transform: none; width: min(380px, calc(100vw - 560px)); }
+  .banner { font-size: 15px; padding: 8px 14px; } .banner small { font-size: 11px; margin-top: 4px; }
+  #minimap { width: 80px; height: 80px; }
+}
+/* the colony view looks down from high above: the warden's bar is for the fight on the ground, and the build bar has its place */
+.incolony .bossbar { display: none !important; }
+@media (max-height: 520px) { .incolony .selchip { max-width: calc(100vw - 500px); } }   /* the guard chip leaves room for the minimap on a small phone */
+@media (max-width: 900px) and (min-height: 521px) { body.touch-on .toasts { top: auto; bottom: 250px; } }   /* upright tablets: messages stack up from above the stick, clear of the guide and banners */
+/* a phone: "Sheltered" leaves the clock line (the air ring refilling says it), and on the shortest screens the minimap is smaller,
+   so the top-right column never reaches the Drive button */
+@media (max-height: 520px) { #clock .sheltered { display: none; } }
+@media (max-height: 400px) { #minimap { width: 72px; height: 72px; } }
+.banner kbd, .story kbd { background: var(--amber); color: #1a1d24; border-radius: 4px; padding: 0 5px; font: inherit; font-size: .9em; font-weight: 700; }   /* keys and buttons named in a banner or story card look as they do in the guide */
+.bossbar b, .siegebar b { background: rgba(22, 26, 34, .78); border-radius: 6px; padding: 1px 10px; }   /* the bar's title stays readable over world labels and bright ground */
+@media (max-height: 520px) { .incolony .resbar { max-width: calc(100vw - min(330px, 80vw) - 168px); flex-wrap: wrap; } }   /* phones: from the colony panel's edge to the clock, a second row before it reaches the clock */
