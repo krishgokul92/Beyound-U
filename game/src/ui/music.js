@@ -27,7 +27,8 @@ export function createMusic(ctx, out, files) {
   echo.connect(fb).connect(echo); echo.connect(bus);
 
   let style = STYLE.ember, mood = { kind: 'ember', night: false, danger: false }, nextBar = 0, nextNote = 0, bar = 0, nextBeat = 0;
-  let recorded = null, recordedKey = '';
+  let recorded = null, recordedUrl = '';
+  const failed = new Set();                                          // files that would not load: the generated music plays instead
 
   function voice(freq, t, dur, vol, type, attack, to = bus) {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -74,20 +75,19 @@ export function createMusic(ctx, out, files) {
     }
   }
 
-  async function playFile(key) {
-    if (recordedKey === key) return;
-    recordedKey = key;
+  async function playFile(url) {                                     // by file, so worlds that share a track keep it playing
+    if (recordedUrl === url) return;
+    recordedUrl = url;
     if (recorded) { const old = recorded; old.gain.gain.setTargetAtTime(0, ctx.currentTime, 1.2); setTimeout(() => old.src.stop(), 5000); recorded = null; }
-    const url = files.music[key];
     if (!url) return;
     try {
       const buf = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
-      if (recordedKey !== key) return;
+      if (recordedUrl !== url) return;
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = buf; src.loop = true; gain.gain.value = 0; gain.gain.setTargetAtTime(0.9, ctx.currentTime, 1.5);
       src.connect(gain).connect(out); src.start();
       recorded = { src, gain };
-    } catch { recordedKey = ''; }
+    } catch { failed.add(url); recordedUrl = ''; }
   }
 
   return {
@@ -97,10 +97,10 @@ export function createMusic(ctx, out, files) {
       tone.frequency.setTargetAtTime(style.bright * (mood.night ? 0.55 : 1) * (mood.danger ? 1.3 : 1), ctx.currentTime, 2);
     },
     update() {
-      const key = `${mood.kind}_${mood.danger ? 'danger' : mood.night ? 'night' : 'day'}`, fallback = `${mood.kind}_day`;
-      const file = files.music[key] ? key : files.music[fallback] ? fallback : '';
-      // a world with only its day track recorded plays it at night and in danger too; danger keeps its heartbeat over it
-      if (file) { playFile(file); bus.gain.value = 0; heartbeat(mood.danger && file !== key); } else { if (recordedKey) playFile(''); bus.gain.value = 1; schedule(); }
+      // danger, else night or day; a world without that track plays the calmer one it has, and danger keeps its heartbeat over it
+      const calm = `${mood.kind}_${mood.night ? 'night' : 'day'}`, key = mood.danger ? `${mood.kind}_danger` : calm;
+      const file = [key, calm, `${mood.kind}_day`].find((k) => files.music[k] && !failed.has(files.music[k]));
+      if (file) { playFile(files.music[file]); bus.gain.value = 0; heartbeat(mood.danger && file !== key); } else { if (recordedUrl) playFile(''); bus.gain.value = 1; schedule(); }
     },
   };
 }

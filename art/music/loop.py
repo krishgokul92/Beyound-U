@@ -17,7 +17,11 @@ import numpy as np
 # The end comes before any fade-out, at a point whose chords match the opening's.
 TRACKS = {
     'ember_day': ('Ember - Day', 113.0, 8.0),
+    'ember_night': ('Ember - Night', 104.0, 8.0),
 }
+# For now every world plays Ember's music (decided 2026-12-13). A world's own track, once made, is used instead.
+SHARED = {'frost': 'ember', 'verdant': 'ember', 'ash': 'ember', 'earth': 'ember'}
+MOODS = ('day', 'night', 'danger')
 RATE = 44100
 LOUDNESS = -16.0          # every track is set to the same loudness (LUFS), so worlds sound alike in level
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -59,7 +63,7 @@ def write(x, path, title):
 def main():
     manifest_path = OUT / 'manifest.json'
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-    music = manifest.setdefault('music', {})
+    music = {}                                                  # rebuilt each run; the effects and ambience lists are kept
     for key, (title, end, blend) in TRACKS.items():
         x = loop(read(SRC / f'{key}.flac'), end, blend)
         gain = 10 ** ((LOUDNESS - loudness(x)) / 20)
@@ -67,6 +71,13 @@ def main():
         write(x, OUT / 'music' / f'{key}.m4a', title)
         music[key] = f'./audio/music/{key}.m4a'
         print(f'{key}: {len(x) / RATE:.1f} s loop, {loudness(x):.1f} LUFS')
+    for world, source in SHARED.items():
+        for mood in MOODS:
+            key, src = f'{world}_{mood}', f'{source}_{mood}'
+            if key in TRACKS:
+                continue
+            if src in music:
+                music[key] = music[src]
     manifest['music'] = dict(sorted(music.items()))
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
 
