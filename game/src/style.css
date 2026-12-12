@@ -847,3 +847,12 @@ body.touch-on .incolony #helpbtn, body.touch-on .incolony #homebtn { display: no
 .banner kbd, .story kbd { background: var(--amber); color: #1a1d24; border-radius: 4px; padding: 0 5px; font: inherit; font-size: .9em; font-weight: 700; }   /* keys and buttons named in a banner or story card look as they do in the guide */
 .bossbar b, .siegebar b { background: rgba(22, 26, 34, .78); border-radius: 6px; padding: 1px 10px; }   /* the bar's title stays readable over world labels and bright ground */
 @media (max-height: 520px) { .incolony .resbar { max-width: calc(100vw - min(330px, 80vw) - 168px); flex-wrap: wrap; } }   /* phones: from the colony panel's edge to the clock, a second row before it reaches the clock */
+/* scrollbars in the game's look, in every panel that scrolls (craft, colony, help, factions, building panel, build bar, star map, region map):
+   a thin rounded warm-grey thumb on no track, cyan while held. Chrome, Edge and Safari take the -webkit- rules; Firefox the standard ones */
+::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(241, 233, 220, .26); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(241, 233, 220, .42); }
+::-webkit-scrollbar-thumb:active { background-color: rgba(59, 243, 250, .7); }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgba(241, 233, 220, .3) transparent; } }

@@ -636,6 +636,13 @@ export function createHud(root, state, on) {
     const text = ids.length ? `<b>${ids.length} guard${ids.length > 1 ? 's' : ''} selected</b><span>Click open ground to station them · an enemy colony to attack · your shelter to guard home · Esc to clear</span>` : guardsOf(state).length && root.classList.contains('incolony') ? '<span>Drag a box around your guards to pick them · right-drag turns the view</span>' : '';
     if (selChip.innerHTML !== text) selChip.innerHTML = text;
     selChip.style.display = text ? 'grid' : 'none';
+    selChip.classList.toggle('picked', !!ids.length);
+    selChip.style.top = selChip.style.bottom = '';
+    if (!text || !root.classList.contains('incolony')) return;
+    const hit = (a, b) => b.height && a.left < b.right && a.right > b.left && a.top < b.bottom + 6 && a.bottom + 6 > b.top;
+    const rr = resEl.getBoundingClientRect();
+    if (hit(selChip.getBoundingClientRect(), rr)) { selChip.style.top = Math.round(rr.bottom + 6) + 'px'; selChip.style.bottom = 'auto'; }   // under the resource bar when it takes two rows
+    if (!ids.length && banner.style.display !== 'none' && hit(selChip.getBoundingClientRect(), banner.getBoundingClientRect())) selChip.style.display = 'none';   // the hint waits while a banner is up
   }
   // the war: the attack that matters most, as a chip under the clock, and a bar while the altar is fought over
   const threatEl = q('#threat'), siegebar = q('.siegebar');
@@ -944,11 +951,16 @@ export function createHud(root, state, on) {
       const top = Math.max(above ? gr.bottom + 8 : 0, besideVitals ? vr.bottom + 8 : 0);
       bossbar.style.top = top ? Math.round(top) + 'px' : '';
     }
-    if (banner.style.display !== 'none') {                                             // a banner goes under the guide card and the warden's and siege bars it would meet, as tall as they are this frame
+    if (banner.style.display !== 'none') {                    // a banner fits between what sits above it (guide card, resource bar) and below it (warden and siege bars), as tall as they are this frame
       banner.style.top = '';
-      let br = banner.getBoundingClientRect();
-      const over = [guideEl, bossbar, siegebar].filter((e) => e.style.display !== 'none').map((e) => e.getBoundingClientRect()).filter((r) => r.height).sort((a, b) => a.top - b.top);
-      for (const r of over) if (br.left < r.right && br.right > r.left && br.top < r.bottom + 8 && br.bottom + 8 > r.top) { banner.style.top = Math.round(r.bottom + 8) + 'px'; br = banner.getBoundingClientRect(); }
+      const br = banner.getBoundingClientRect(), mid = br.top + br.height / 2;
+      const near = [guideEl, bossbar, siegebar, resEl, selChip.classList.contains('picked') ? selChip : null]
+        .filter((e) => e && e.style.display !== 'none' && getComputedStyle(e).display !== 'none').map((e) => e.getBoundingClientRect()).filter((r) => r.height && r.left < br.right && r.right > br.left);
+      const minTop = Math.max(0, ...near.filter((r) => r.top + r.height / 2 < mid).map((r) => r.bottom + 8));
+      const maxBottom = Math.min(innerHeight, ...near.filter((r) => r.top + r.height / 2 >= mid).map((r) => r.top - 8));
+      let top = Math.max(br.top, minTop);
+      if (top + br.height > maxBottom) top = Math.max(minTop, maxBottom - br.height);       // up above the bar below, never over what is above
+      if (Math.abs(top - br.top) > 0.5) banner.style.top = Math.round(top) + 'px';
     }
     drawMap(s, view.cam.yaw);
     if (rm.open) drawRegion(s);
