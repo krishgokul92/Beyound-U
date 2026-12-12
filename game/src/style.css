@@ -699,3 +699,85 @@ body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 
 /* the banner reads over the name tags in the world and the guide */
 .banner { z-index: 30; }
+
+/* ---- found in the layout play-test of 2026-12-12 at 1920×1080, 1366×768, iPad (1180×820, touch) and a large phone held sideways (932×430) ---- */
+/* a banner goes behind an open menu instead of covering it */
+#hud:has(.craft.open, .help.open, .regionmap.open, .space.on, .factionpanel.open, .bpanel.open) .banner { z-index: 5; }
+/* the rover's battery sits under the minimap, clear of the guide card */
+.topright #battery { position: static; transform: none; width: 100%; text-align: center; font-size: 13px; }
+/* the colony view: survival buttons that do nothing there are put away; the hold-E prompt too */
+.incolony #stick, .incolony #act, .incolony #t-use, .incolony #t-fire, .incolony #t-jump, .incolony #t-scan, .incolony #t-sprint, .incolony #t-flare,
+.incolony #t-drive, .incolony #t-talk, .incolony .tcard.fixed { display: none !important; }
+/* the colony view on touch screens: its own button (there was none) */
+#t-colony { right: 120px; bottom: 230px; border-color: var(--cyan); }
+.incolony #t-colony { background: rgba(59, 243, 250, .32); }
+#t-craft { right: 120px; }                                                             /* clear of the Harvest button */
+/* the colony view: the guard chip under the resource bar, the siege bar above the build bar, the build bar clear of the round buttons,
+   the building panel under the minimap */
+.incolony .selchip { top: 52px; bottom: auto; }
+.incolony .siegebar { bottom: 150px; }
+.incolony .bpanel { top: 214px; max-height: calc(100vh - 360px); overflow: auto; }
+@media (min-width: 1221px) { .incolony .buildbar { right: 330px; } }
+/* narrower screens: the resource bar, the guard chip and the faction screen start right of the colony panel */
+@media (max-width: 1300px) {
+  .incolony .resbar { left: calc(min(330px, 80vw) + 28px); transform: none; }
+  .incolony .selchip { left: calc(min(330px, 80vw) + 28px); right: auto; transform: none; max-width: 46vw; }
+  .incolony .factionpanel { left: calc(min(330px, 80vw) + 28px); transform: translateY(-50%); width: min(620px, calc(100vw - min(330px, 80vw) - 42px)); }
+}
+/* tablets in touch mode: help and home under the vitals (not on the guide card), messages on the left, the stick above the goals,
+   the hotbar clear of the touch buttons */
+@media (min-height: 521px) {
+  body.touch-on #helpbtn { left: 14px; top: 124px; right: auto; bottom: auto; transform: none; }
+  body.touch-on #homebtn { left: 60px; top: 124px; right: auto; bottom: auto; }
+  body.touch-on .toasts { left: 14px; right: auto; top: 174px; bottom: auto; justify-items: start; max-width: 300px; }
+  body.touch-on #stick { bottom: 104px; }
+  body.touch-on .hotbar { left: 266px; transform: none; gap: 6px; }
+  body.touch-on .slot { width: 56px; height: 56px; }
+}
+@media (min-height: 521px) and (max-width: 1100px) {
+  body.touch-on .bottomleft { display: none; }
+  body.touch-on .hotbar { left: 168px; }
+  body.touch-on .slot { width: 50px; height: 50px; }
+}
+/* a phone held sideways */
+@media (max-height: 520px) {
+  #clock { white-space: normal; text-align: right; line-height: 1.25; }                 /* two lines rather than off the edge */
+  .siegebar { width: min(400px, 48vw); }
+  #t-colony { right: 152px; bottom: 176px; }
+  .incolony .buildbar { left: 286px; right: 262px; }
+  .incolony .siegebar { left: 290px; transform: none; width: min(380px, calc(100vw - 560px)); bottom: 170px; }
+  .incolony .bpanel { top: 132px; max-height: calc(100vh - 140px); }
+  .incolony .selchip { top: 40px; }
+  .store .row { grid-template-columns: 26px 1fr auto auto; }                             /* the counts are hidden here: no column left to stretch a button */
+  .topright #battery { position: fixed; left: 8px; top: 62px; width: auto; font-size: 11px; }   /* under the vitals: the right side is the touch buttons' */
+  .rmwrap .scale { bottom: auto; top: 8px; }                                             /* the map's foot can sit below the screen */
+  .regionmap .rmbody { max-height: calc(94vh - 62px); overflow: hidden; }
+  .regionmap .side { display: grid; align-content: start; overflow-y: auto; max-height: calc(94vh - 62px); }
+  .regionmap .side .centre { order: -1; }                                                /* Star map and Centre first: the filters scroll below them */
+}
+/* smaller iPads (up to 1100 wide): the guide card starts right of the vitals; the colony's resource bar drops its per-hour rates and wraps */
+@media (min-width: 901px) and (max-width: 1100px) and (min-height: 521px) { .guide { left: 316px; right: 186px; transform: none; max-width: none; } }
+@media (max-width: 1100px) and (min-height: 521px) {
+  .incolony .resbar { right: 196px; flex-wrap: wrap; } .incolony .resbar i { display: none; }
+}
+/* a tablet held upright: the touch buttons sit above the hotbar, help and home in the gap at the top, the colony chips wrap beside the panel */
+@media (max-width: 900px) and (min-height: 521px) {
+  body.touch-on #act, body.touch-on .mini { transform: translateY(-72px); }
+  body.touch-on #helpbtn { left: auto; right: 238px; top: 14px; }
+  body.touch-on #homebtn { left: auto; right: 192px; top: 14px; }
+  .incolony .selchip { top: 96px; right: 196px; max-width: none; }
+}
+@media (max-width: 900px) and (min-height: 521px) {
+  /* the prompt, the power bar and the siege bar centred over the space left of the touch buttons */
+  body.touch-on .tcard.fixed, body.touch-on .powers, body.touch-on .siegebar { left: calc(50vw - 81px); }          /* midway between the stick and the buttons */
+  body.touch-on .siegebar { width: 300px; }
+  /* the colony view: the build bar across the bottom, the resource chips above it, the panel above them */
+  .incolony .buildbar { left: 14px; right: 14px; }
+  .incolony .resbar { top: auto; bottom: 158px; left: 14px; right: 14px; justify-content: center; }
+  .incolony .colonypanel { max-height: calc(100vh - 300px); }
+  .incolony .siegebar { bottom: 236px; }                                                  /* above two rows of chips */
+}
+/* the colony view: a banner is centred in the space right of the colony panel, never on it */
+.incolony .banner { left: calc((100vw + min(330px, 80vw) - 170px) / 2); max-width: calc(100vw - min(330px, 80vw) - 230px); }   /* between the panel and the minimap */
+@media (min-width: 901px) and (max-width: 1100px) and (min-height: 521px) { .incolony .selchip { top: 92px; } }               /* under two rows of resource chips */
+@media (max-height: 520px) { .incolony .banner { top: 92px; left: calc((100vw + 144px) / 2); max-width: calc(100vw - 432px); } }   /* a phone: above the siege bar and the touch buttons */

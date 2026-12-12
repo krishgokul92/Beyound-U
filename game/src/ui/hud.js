@@ -110,6 +110,7 @@ export function createHud(root, state, on) {
     <div class="touch mini" id="t-use"><img src="./icons/medkit.png" alt=""><span>Use</span></div>
     <div class="touch mini" id="t-craft"><img src="./icons/craft.png" alt=""><span>Craft</span></div>
     <div class="touch mini" id="t-map"><img src="./icons/map.png" alt=""><span>Map</span></div>
+    <div class="touch mini" id="t-colony"><img src="./icons/build.png" alt=""><span>Colony</span></div>
     <div class="touch mini" id="t-drive"><img src="./icons/rover.png" alt=""><span>Drive</span></div>
     <div class="touch mini" id="t-talk"><img src="./icons/trade.png" alt=""><span>Talk</span></div>
     <div class="touch mini" id="t-jump"><img src="./icons/jetpack.png" alt=""><span>Jump</span></div>
@@ -323,6 +324,8 @@ export function createHud(root, state, on) {
   const colEl = q('.colonypanel'), colBody = q('.colonypanel .body');
   let colKey = '';
   q('#colonybtn').addEventListener('pointerdown', () => on.colony());
+  q('#t-colony').addEventListener('pointerdown', () => on.colony());                  // touch screens have no V key and no round buttons
+  q('.topright').appendChild(q('#battery'));                                      // the rover's battery: under the minimap, clear of the guide card
   q('.colonypanel .x').addEventListener('pointerdown', () => on.colony());
   colBody.addEventListener('change', (e) => {
     const sel = e.target.closest('select[data-guard]'); if (!sel) return;

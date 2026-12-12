@@ -136,8 +136,23 @@ export function createStarmap(host, { low = false } = {}) {
 
   // ---- labels: plain HTML pinned to points in space
   const tags = new Map();
-  const tag = (key, html, cls) => { let el = tags.get(key); if (!el) { el = document.createElement('div'); labels.appendChild(el); tags.set(key, el); } if (el._html !== html) { el.innerHTML = html; el._html = html; } el.className = 'smtag ' + (cls || ''); el._seen = true; return el; };
-  const place = (el, v) => { const p = v.clone().project(camera); const on = p.z < 1 && Math.abs(p.x) < 1.2 && Math.abs(p.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${((p.x + 1) / 2 * canvas.clientWidth).toFixed(0)}px, ${((1 - p.y) / 2 * canvas.clientHeight).toFixed(0)}px)`; return el; };
+  const tag = (key, html, cls) => { let el = tags.get(key); if (!el) { el = document.createElement('div'); el._key = key; labels.appendChild(el); tags.set(key, el); } if (el._html !== html) { el.innerHTML = html; el._html = html; } el.className = 'smtag ' + (cls || ''); el._seen = true; return el; };
+  const place = (el, v) => { const p = v.clone().project(camera); const on = p.z < 1 && Math.abs(p.x) < 1.2 && Math.abs(p.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) { el._x = Math.round((p.x + 1) / 2 * canvas.clientWidth); el._y = Math.round((1 - p.y) / 2 * canvas.clientHeight); el.style.transform = `translate(${el._x}px, ${el._y}px)`; } return el; };
+  /** Labels that land on each other (a wormhole and an army on the same two worlds): the lesser one steps down below the other. */
+  function spread() {
+    const rank = (el) => (el._key.startsWith('pl') ? 0 : el._key.startsWith('at') ? 1 : el._key.startsWith('wh') ? 2 : 3);
+    const shown = [...tags.values()].filter((el) => el._seen && el.style.display !== 'none' && el._x !== undefined).sort((a, b) => rank(a) - rank(b));
+    const done = [];
+    for (const el of shown) {
+      let r = el.getBoundingClientRect();
+      for (let k = 0; k < 6; k++) {
+        const hit = done.find((q) => r.left < q.right - 1 && r.right > q.left + 1 && r.top < q.bottom - 1 && r.bottom > q.top + 1);
+        if (!hit) break;
+        el._y += Math.ceil(hit.bottom - r.top) + 3; el.style.transform = `translate(${el._x}px, ${el._y}px)`; r = el.getBoundingClientRect();
+      }
+      done.push(r);
+    }
+  }
 
   function focus(level, id, instant) {
     const from = sel.level;
@@ -282,6 +297,7 @@ export function createStarmap(host, { low = false } = {}) {
       const rt = routes.userData.route;
       if (rt) place(tag('route', `${rt.n} jump${rt.n > 1 ? 's' : ''}`, 'route'), rt.at);
     }
+    spread();
     for (const [key, el] of tags) if (!el._seen) { el.remove(); tags.delete(key); }
     space.render(scene, camera);
   }
