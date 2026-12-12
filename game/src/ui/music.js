@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // Music and planet ambience, made in the browser: no audio files needed.
 // If a recorded track exists (listed in /audio/manifest.json), it is played instead of the generated one.
 

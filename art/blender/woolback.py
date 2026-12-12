@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Woolback: the ice planet's herd animal. A great mound of layered wool slabs on six short
 legs with snow-shoe feet, a small dark face low at the front with two long pale tusks.
 Rig, Idle, Walk, Flee and Graze."""

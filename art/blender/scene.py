@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Hero shot: the astronaut and a herd of grazers on the planet, built only from the kit.
 blender -b --factory-startup -P scene.py -- <out_dir> [preview|final]"""
 import math, os, random, sys

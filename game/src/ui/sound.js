@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // All the game's sound. Effects, music and ambience are made in the browser, so the game is never silent;
 // any recorded file listed in /audio/manifest.json is played instead of its generated stand-in.
 import { createMusic, createAmbience } from './music.js';

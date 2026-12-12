@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The powers of the shards. Each warden's shard carries one, and it works only while you hold the shard's planet.
 // Each power changes how you live (a passive) and gives you one thing to do (an ability on keys 5 to 8). Game rules only.
 import { HUNTERS, DAY_LENGTH, chargeMax, hitStalker, targetable, pushOut } from './sim.js';

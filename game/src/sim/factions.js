@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The rival factions from Earth, and who holds which planet. A warden's shard is control of its planet.
 // Factions race you to the wardens, attack the planets you hold (always announced, always with time to prepare),
 // and hold the altars they take until you take them back. Game rules only: no drawing.

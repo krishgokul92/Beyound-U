@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // Travel between the worlds. Every rocket can fly the jump route: one jump for each orbit between the two worlds, a game
 // day each. Two wormholes, fixed by the seed, join worlds far apart: a quarter of a day and little fuel, but they open
 // only two days in three and the flight through is rough. What a flight does to you (hull lost, salvage picked up) is

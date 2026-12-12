@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // Earth as it comes back to life: the sea filling the old seabed, the dry grass turning green, saplings growing across
 // the land and round the Engine plaza, the Engine's four shards lighting one by one, and the sky changing with each stage.
 // Draws only: it reads the game state and never changes it.

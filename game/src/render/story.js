@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The opening as a short film, and the title screen behind the menu. Four shots tell the story the cards speak:
 // Earth dying; the arks leaving it, each for a different star; the Halcyon reaching four worlds round one small sun; the
 // Halcyon breaking apart over Nerith while your pod falls. The title screen is the fifth: the four worlds turning.

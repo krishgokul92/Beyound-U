@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Build, check, export and render the plants, materials and scenery of the ice planet `frost`.
 blender -b --factory-startup -P export_frost.py -- <out_dir> [render_dir | norender] [only=name,name]
 
@@ -440,7 +441,7 @@ for idx, (name, fn, v, budget, shade_kw) in enumerate(MODELS):
         o.select_set(o is ob)
     bpy.context.view_layer.objects.active = ob
     path = os.path.join(OUT, name + '.glb')
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=True,
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=True,
                               export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
     tris = kit.tri_count(ob)
     ok = tris <= budget and nfloat == 0 and len(me.vertices) == len(used) and len(me.materials) <= 3

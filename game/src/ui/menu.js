@@ -1,5 +1,7 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The menus: the title screen (over the film's four worlds), the pause menu over the game, and what both open: settings
-// (sound, graphics) and the controls. The game itself waits while a menu is open.
+// (sound, graphics), the controls and the credits. The game itself waits while a menu is open.
+import { maker } from '../credits.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
 /** The graphics the player chose: 'full', 'light', or null (not chosen: phones and tablets start light, computers full). */
 export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
@@ -25,6 +27,15 @@ export function createMenu(opts) {
         <h4>Graphics</h4><div class="choice">${button('gfx-full', 'Full', choice === 'full' ? 'class="picked"' : '')}${button('gfx-light', 'Light', choice === 'light' ? 'class="picked"' : '')}</div>
         <p class="note">Light: no glow and no shadows, for slower graphics. ${changed ? `It takes effect when the game starts again. ${button('restart', 'Restart now', 'class="inline"')}` : ''}</p>
         <div class="row">${back}</div></div>`;
+    } else if (view === 'credits') {
+      const m = maker();
+      el.innerHTML = `<div class="panel credits"><h2>Credits</h2>
+        <div class="profile"><div class="avatar">${m.by[0]}</div><div><h3>${m.by}</h3><p class="job">${m.role}</p><p class="from">${m.from}</p></div></div>
+        <p class="skill"><span>Expertise</span>${m.expertise}</p>
+        <p class="made">${m.made}: <b>${m.by}</b></p>
+        <h4>Licence</h4><p class="note">${m.licence}. Share it and change it, keeping the credit "${m.game} by ${m.by}" (see NOTICE).</p>
+        <h4>Built with</h4><p class="note">three.js (MIT licence)</p>
+        <div class="row">${back}</div></div>`;
     } else if (view === 'controls') {
       el.innerHTML = `<div class="panel wide"><h2>Controls</h2><div class="keys">${opts.controls.map(([k, what]) => `<kbd>${k}</kbd><span>${what}</span>`).join('')}</div>
         <p class="note">On a touch screen the stick moves you and the buttons round it do the rest. Hold a finger on an item in the hotbar to find the nearest one.</p>
@@ -33,11 +44,11 @@ export function createMenu(opts) {
       el.innerHTML = `<div class="panel"><h2>Start a new game?</h2><p>Your game so far is replaced by the new one.</p>
         <div class="row">${button('new-yes', 'Start a new game', 'class="go"')}${button('new-no', 'Back', 'class="back"')}</div></div>`;
     } else if (mode === 'title') {
-      el.innerHTML = `<div class="titleblock"><h1>BEYOUND-U</h1><div class="buttons">
+      el.innerHTML = `<div class="titleblock"><div><h1>BEYOUND-U</h1><p class="by">a game by ${maker().by}</p></div><div class="buttons">
         ${opts.hasSave ? button('continue', 'Continue', 'class="go"') : ''}${button('new', 'New game', opts.hasSave ? '' : 'class="go"')}
-        ${button('settings', 'Settings')}${button('controls', 'Controls')}</div></div>`;
+        ${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}</div></div>`;
     } else {
-      el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('mainmenu', 'Main menu')}</div></div>`;
+      el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${button('mainmenu', 'Main menu')}</div></div>`;
     }
     el.querySelector('.go, .buttons button, .back')?.focus({ preventScroll: true });
   }
@@ -49,7 +60,7 @@ export function createMenu(opts) {
     else if (act === 'new') { if (opts.hasSave) { confirmNew = true; draw(); } else { close(); opts.onNew(); } }
     else if (act === 'new-yes') { close(); opts.onNew(); }
     else if (act === 'new-no') { confirmNew = false; draw(); }
-    else if (act === 'settings' || act === 'controls') { view = act; draw(); }
+    else if (act === 'settings' || act === 'controls' || act === 'credits') { view = act; draw(); }
     else if (act === 'back') { view = 'main'; draw(); }
     else if (act === 'mainmenu') opts.onMainMenu();
     else if (act === 'gfx-full' || act === 'gfx-light') { localStorage.setItem(GRAPHICS_KEY, act.slice(4)); draw(); }

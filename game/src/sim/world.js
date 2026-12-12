@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The generated region: ground shape and where things start. Everything comes from the seed.
 // Every kind of planet has its own terrain, its own plants and materials, its own animals and its own danger.
 import { rng, fbm, noise2, smooth } from './noise.js';

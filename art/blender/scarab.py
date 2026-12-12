@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Scarab: the herd animal of dying Earth. A big six-legged dune beetle that outlived the seas:
 a high domed wing-case shell in two halves with a raised seam down the back, a ribbed shield over
 the thorax, a broad flat shovel head with a toothed front edge, short mandibles and two stubby
@@ -880,7 +881,7 @@ def main(steps):
         arm.animation_data.action = idle_act
         scene.frame_set(1)
         path = os.path.join(models, 'Scarab.glb')
-        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False,
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=False,
                                   export_animations=True, export_animation_mode='ACTIONS', export_vertex_color='ACTIVE',
                                   export_all_vertex_colors=False, export_force_sampling=True, export_yup=True)
         print('GLB %s %.0f KB' % (path, os.path.getsize(path) / 1024))

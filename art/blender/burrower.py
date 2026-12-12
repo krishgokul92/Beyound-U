@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Six-limbed ice ambusher: flat arrowhead body, spade head with a shovel jaw, chevron back
 plates with glowing seams, sprawled digging limbs, short spiked tail.
 Rig, Idle, Walk, Run, Attack, Death, Emerge and Burrow."""

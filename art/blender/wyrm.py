@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Rime Wyrm: apex creature of the ice planet and guardian of the signal shard.
 A ten-metre armoured ice serpent-centipede: nine body segments, each on its own bone, joined by
 dark membrane rings; six short clawed legs on the front three segments; a broad horned head with a

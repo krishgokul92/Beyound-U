@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // How each kind of planet is coloured: ground, mountains, sky, haze, and a tint laid over its plants and rocks.
 export const PALETTES = {
   ember: { ground: '#F07A30', groundLt: '#F59448', groundDk: '#D9642A', dust: '#E8935A', mtn: '#D08A5A', mtnDk: '#A0606A',
@@ -25,3 +26,5 @@ export const EARTH_LOOKS = [
 export const earthLook = (stage) => EARTH_LOOKS[Math.max(0, Math.min(EARTH_LOOKS.length - 1, stage | 0))];
 PALETTES.earth = EARTH_LOOKS[0];
 PALETTES.earthAlive = EARTH_LOOKS[4];
+/** The maker's mark, written another way (see credits.js). */
+export const SIGN = 'R29rdWxhbg==';

@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The other people on the planet: rival colonies, their colonists, and a wandering trader.
 // They are run by the game for now; the same rules will later apply to real players.
 import { rng } from './noise.js';

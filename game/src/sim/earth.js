@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // Earth, at Sol: the dying home world. The Earth Engine, set down in the old city's plaza, brings it back in four stages,
 // each run by one power (so you must hold that power's world to start it) and paid for with Earth's scrap and glass and a
 // material from that power's world. Each stage changes Earth for good: warmth, then water, then life, then energy and air.

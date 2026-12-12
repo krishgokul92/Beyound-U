@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // What the star map and the flight share: one renderer on its own canvas over the game, glowing sprites, star fields,
 // and the worlds themselves as low-poly globes in their own ground colours.
 import * as THREE from 'three';

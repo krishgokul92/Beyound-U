@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Shellback: six-legged armoured herd animal of the volcanic planet. A heavy dome of
 six overlapping basalt shell bands that slide over each other around one cross axis,
 so the dome can close down to the ground. Rig, Idle, Walk, Graze, Curl and Uncurl."""

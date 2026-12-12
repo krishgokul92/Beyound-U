@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Six-legged jungle herd animal: a small teardrop body, big folded jumping legs at the back, two neat
 pairs of small legs in front, swept-back ear antennae and a long tail ending in a glowing leaf paddle.
 Rig, Idle, Walk, Flee and Graze. It moves by hopping, so the gaits are built from a ballistic body

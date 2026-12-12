@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Ridgeback Matriarch: apex charger of the ember planet. A colossal front-heavy six-legged
 body under layered maroon armour, a low wide ram-plate head with two forward tusks, a ridge
 of tall jagged spine-plates with the cyan signal shard wedged between the shoulders, pillar

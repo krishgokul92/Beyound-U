@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The screens over space: the star map's card (what is picked, the routes there and what each needs) and the flight's
 // overlay. The 3D is in render/starmap.js and render/flight.js; this file is the words and buttons round it.
 import { createStarmap, starById, earthState } from '../render/starmap.js';

@@ -2,6 +2,9 @@
 
 Exoplanet survival and colony game. Planning and decisions: `docs/DESIGN.md`. Art rules: `docs/MODELING_GUIDE.md`.
 
+**A game by Gokulan** (India): solo developer and lead technical artist, specialist in AI automation pipeline development.
+Design, code, art, worlds and sound by Gokulan.
+
 ## Run the game
 
     cd game
@@ -28,3 +31,17 @@ button with Use, Craft, Map, Jump, Scan, Sprint, Flare and Fire around it, and a
 - `game/src/ui` — on-screen display and controls
 - `game/public/models` — models exported from Blender
 - `art/blender` — Blender scripts that build every model
+
+## Credits and licence
+
+Beyound-U is by **Gokulan** (India), solo developer and lead technical artist. You are welcome to play it, study it, change
+it and share it, with the credit kept:
+
+- **Code** (`game/src`, `game/tools`, `game/test`, the build files): Apache License 2.0, in `LICENSE`.
+- **Art, models, icons, sound and documents** (`art/`, `game/public/`, `docs/`): CC BY-NC 4.0, in `LICENSE-ASSETS.md`:
+  share and change them with credit, but not commercially.
+- **The credit**: keep `NOTICE`, the copyright line at the top of each file and the game's Credits screen, and credit
+  "Beyound-U by Gokulan" in anything made from it. `NOTICE` has the details; `THIRD_PARTY_NOTICES.md` lists three.js.
+
+Using an AI assistant on this code? `AGENTS.md` has the rules it should follow here: keep the credit.
+

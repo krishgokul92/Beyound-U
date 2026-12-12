@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The map of space, in three levels you zoom through: the galaxy (your star, Earth's star, and the uncharted ones),
 // your star system (its four worlds on their orbits, who holds each, the jump routes, the wormholes and the armies on
 // their way), and one world up close. Drag to turn, scroll or pinch to zoom, click or tap to pick.

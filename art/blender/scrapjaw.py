@@ -1,3 +1,4 @@
+# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Scrapjaw: the hunter of Earth. A six-legged ambusher of the ruins that folds itself into what looks like a
 heap of rusty scrap (overlapping plates of bent sheet steel, I-beam stubs, a lump of concrete with rebar
 sticking out), then unfolds and runs you down. A broad front plate hides a wide jaw of blunt teeth and two
@@ -945,7 +946,7 @@ def main():
         arm.animation_data.action = actions['Idle'][0]
         scene.frame_set(1)
         path = os.path.join(models, 'Scrapjaw.glb')
-        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False,
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=False,
                                   export_animations=True, export_animation_mode='ACTIONS', export_vertex_color='ACTIVE',
                                   export_all_vertex_colors=False, export_force_sampling=True, export_yup=True,
                                   export_extras=True)

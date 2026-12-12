@@ -1,3 +1,4 @@
+// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The flight between worlds, flown by the player. Leaving orbit, then for each jump: the jump itself (stars stretch into
 // a tunnel of light) and a field of drifting rock at the jump point, with salvage canisters to pick up, ending at the
 // next jump gate. A wormhole is one long run down a tunnel crossed by rifts. Arrival is the new world filling the sky.
