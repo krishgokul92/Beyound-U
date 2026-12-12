@@ -5,6 +5,10 @@ import { createMusic, createAmbience } from './music.js';
 import { kindOf, envOf, lavaAt, LAVA_LEVEL } from '../sim/world.js';
 import { isNight } from '../sim/sim.js';
 const MUTE_KEY = 'beyound-u-mute', VOLUME_KEY = 'beyound-u-volume';
+/** What is picked as a plant. Ice, the things left behind on Earth, gems and ores are not. */
+const PLANTS = new Set(['oxy', 'food', 'water', 'lichen', 'snowberry', 'spore', 'gourd', 'dew', 'ventmoss', 'cinder', 'steam']);
+/** The recorded effect an event asks for: usually its own name. */
+const recordingOf = (ev) => (ev.type === 'harvest' && PLANTS.has(ev.item) ? 'harvest_plant' : ev.type);
 export const DEFAULT_VOLUME = { music: 0.55, ambience: 0.7, effects: 0.85 };
 
 export function createSound() {
@@ -13,7 +17,7 @@ export function createSound() {
   let volume = { ...DEFAULT_VOLUME };
   try { volume = { ...volume, ...JSON.parse(localStorage.getItem(VOLUME_KEY) || '{}') }; } catch { /* keep defaults */ }
   const files = { music: {}, amb: {}, sfx: {} }, buffers = {};
-  fetch('./audio/manifest.json').then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null)).then((m) => { if (m) Object.assign(files, m); }).catch(() => {});
+  fetch('./audio/manifest.json').then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null)).then((m) => { if (m) { Object.assign(files, m); loadEffects(); } }).catch(() => {});
 
   function start() {                                   // browsers only allow sound after the player does something
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -31,6 +35,16 @@ export function createSound() {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     music = createMusic(ctx, bus.music, files);
     ambience = createAmbience(ctx, bus.ambience, noise, files);
+    loadEffects();
+  }
+  /** Fetch the recorded effects ahead of time, so each plays the moment it is needed. One that will not load keeps its generated sound. */
+  function loadEffects() {
+    if (!ctx) return;
+    for (const url of Object.values(files.sfx).flat()) {
+      if (url in buffers) continue;
+      buffers[url] = null;                             // on its way
+      fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { buffers[url] = buf; }).catch(() => {});
+    }
   }
   for (const type of ['pointerdown', 'keydown', 'touchstart']) addEventListener(type, start, { passive: true });
 
@@ -160,14 +174,13 @@ export function createSound() {
     drive: (v, ev) => tone(ev.on ? 120 : 240, ev.on ? 240 : 120, 0.3, 0.2, 'sawtooth'),
   };
 
-  /** Play a recorded effect if one exists for this cue (several takes are picked at random). Returns false if there is none. */
+  /** Play a recorded effect if one is ready for this cue (several takes are picked at random). Returns false if there is none. */
   function recordedCue(type, vol) {
-    const list = files.sfx[type];
-    if (!list || !list.length) return false;
-    const url = list[Math.floor(Math.random() * list.length)];
-    const play = (buf) => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = vol; s.connect(g).connect(bus.effects); s.start(); };
-    if (buffers[url]) play(buffers[url]);
-    else fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { buffers[url] = buf; play(buf); }).catch(() => {});
+    const ready = (files.sfx[type] || []).map((url) => buffers[url]).filter(Boolean);
+    if (!ready.length) return false;
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = ready[Math.floor(Math.random() * ready.length)]; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = vol;
+    s.connect(g).connect(bus.effects); s.start();
     return true;
   }
   let lastStep = 0, lastMood = '';
@@ -175,9 +188,12 @@ export function createSound() {
     handle(ev, state) {
       const cue = CUES[ev.type];
       if (!ctx || !cue) return;
-      if (ev.by !== undefined && ev.type === 'harvest') return void tone(420, 700, 0.1, 0.08 * near(state, ev));   // someone else's work, faintly
-      const v = near(state, ev);
-      if (v > 0.02 && recordedCue(ev.type, v)) return;
+      const v = near(state, ev), name = recordingOf(ev);
+      if (ev.by !== undefined && ev.type === 'harvest') {                  // someone else's work, faintly
+        if (v <= 0.02 || !recordedCue(name, 0.35 * v)) tone(420, 700, 0.1, 0.08 * v);
+        return;
+      }
+      if (v > 0.02 && recordedCue(name, v)) return;
       cue(v, ev);
     },
     /** Footsteps and the rover's motor, driven by how the player is moving. */
