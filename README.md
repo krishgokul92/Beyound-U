@@ -1,4 +1,4 @@
-# Beyound-U
+<h1 align="center"><img src="art/logo/logo-wide.png" alt="Beyound-U" width="720"></h1>
 
 Exoplanet survival and colony game. Planning and decisions: `docs/DESIGN.md`. Art rules: `docs/MODELING_GUIDE.md`.
 
