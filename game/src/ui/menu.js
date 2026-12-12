@@ -1,7 +1,7 @@
 // Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The menus: the title screen (over the film's four worlds), the pause menu over the game, and what both open: settings
 // (sound, graphics), the controls and the credits. The game itself waits while a menu is open.
-import { maker, PROFILE } from '../credits.js';
+import { maker } from '../credits.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
 /** The graphics the player chose: 'full', 'light', or null (not chosen: phones and tablets start light, computers full). */
 export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
@@ -29,15 +29,12 @@ export function createMenu(opts) {
         <div class="row">${back}</div></div>`;
     } else if (view === 'credits') {
       const m = maker();
-      el.innerHTML = `<div class="panel wide credits"><h2>Credits</h2>
-        <div class="profile"><div class="avatar">${m.initials}</div><div><h3>${m.by}</h3><p class="job">${m.roles.join(' · ')}</p><p class="from">${m.from}</p></div></div>
-        <p class="summary">${PROFILE.summary}</p>
-        <div class="stats">${PROFILE.stats.map(([n, what]) => `<div><b>${n}</b><span>${what}</span></div>`).join('')}</div>
-        <h4>Technical profile</h4>
-        <div class="skills">${PROFILE.skills.map(([title, text]) => `<div><b>${title}</b><p>${text}</p></div>`).join('')}</div>
-        <p class="made">${m.made}: <b>${m.by}</b></p>
-        <h4>Licence</h4><p class="note">${m.licence}. Share it and change it, keeping the credit "${m.game} by ${m.by}" (see NOTICE).</p>
-        <h4>Built with</h4><p class="note">three.js (MIT licence)</p>
+      el.innerHTML = `<div class="panel credits"><h2>Credits</h2>
+        <div class="head"><p class="game">${m.game.toUpperCase()}</p><p class="by">A game by</p><h3>${m.by}</h3><p class="job">${[...m.roles, m.from].join(' · ')}</p></div>
+        <h4>${m.made}</h4><p>${m.by}</p>
+        <h4>Built with</h4><p>${m.built}</p>
+        ${m.thanks.length ? `<h4>Special thanks</h4><p>${m.thanks.join(' · ')}</p>` : ''}
+        <p class="note">${m.licence} · © ${m.year} ${m.by}</p>
         <div class="row">${back}</div></div>`;
     } else if (view === 'controls') {
       el.innerHTML = `<div class="panel wide"><h2>Controls</h2><div class="keys">${opts.controls.map(([k, what]) => `<kbd>${k}</kbd><span>${what}</span>`).join('')}</div>

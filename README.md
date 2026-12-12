@@ -3,7 +3,7 @@
 Exoplanet survival and colony game. Planning and decisions: `docs/DESIGN.md`. Art rules: `docs/MODELING_GUIDE.md`.
 
 **A game by Gokulan Krishnamoorthy** (India): solo developer and lead technical artist, specialist in AI automation pipeline development.
-Design, code, art, worlds and sound by Gokulan Krishnamoorthy. Technical profile: `CREDITS.md`.
+Design, code, art, worlds and sound by Gokulan Krishnamoorthy. Credits: `CREDITS.md`.
 
 ## Run the game
 
