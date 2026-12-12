@@ -2,13 +2,10 @@
 // All the game's sound. Effects, music and ambience are made in the browser, so the game is never silent;
 // any recorded file listed in /audio/manifest.json is played instead of its generated stand-in.
 import { createMusic, createAmbience } from './music.js';
+import { recordingsOf } from './recordings.js';
 import { kindOf, envOf, lavaAt, LAVA_LEVEL } from '../sim/world.js';
 import { isNight } from '../sim/sim.js';
 const MUTE_KEY = 'beyound-u-mute', VOLUME_KEY = 'beyound-u-volume';
-/** What is picked as a plant. Ice, the things left behind on Earth, gems and ores are not. */
-const PLANTS = new Set(['oxy', 'food', 'water', 'lichen', 'snowberry', 'spore', 'gourd', 'dew', 'ventmoss', 'cinder', 'steam']);
-/** The recorded effect an event asks for: usually its own name. */
-const recordingOf = (ev) => (ev.type === 'harvest' && PLANTS.has(ev.item) ? 'harvest_plant' : ev.type);
 export const DEFAULT_VOLUME = { music: 0.55, ambience: 0.7, effects: 0.85 };
 
 export function createSound() {
@@ -174,13 +171,13 @@ export function createSound() {
     drive: (v, ev) => tone(ev.on ? 120 : 240, ev.on ? 240 : 120, 0.3, 0.2, 'sawtooth'),
   };
 
-  /** Play a recorded effect if one is ready for this cue (several takes are picked at random). Returns false if there is none. */
-  function recordedCue(type, vol) {
-    const ready = (files.sfx[type] || []).map((url) => buffers[url]).filter(Boolean);
+  /** Play a recorded effect if one is ready (several takes are picked at random). Returns false if there is none. */
+  function recordedCue(name, vol, rate = 1, at = 0) {
+    const ready = (files.sfx[name] || []).map((url) => buffers[url]).filter(Boolean);
     if (!ready.length) return false;
     const s = ctx.createBufferSource(), g = ctx.createGain();
-    s.buffer = ready[Math.floor(Math.random() * ready.length)]; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = vol;
-    s.connect(g).connect(bus.effects); s.start();
+    s.buffer = ready[Math.floor(Math.random() * ready.length)]; s.playbackRate.value = rate * (0.95 + Math.random() * 0.1); g.gain.value = vol;
+    s.connect(g).connect(bus.effects); s.start(ctx.currentTime + at);
     return true;
   }
   let lastStep = 0, lastMood = '';
@@ -188,12 +185,16 @@ export function createSound() {
     handle(ev, state) {
       const cue = CUES[ev.type];
       if (!ctx || !cue) return;
-      const v = near(state, ev), name = recordingOf(ev);
-      if (ev.by !== undefined && ev.type === 'harvest') {                  // someone else's work, faintly
-        if (v <= 0.02 || !recordedCue(name, 0.35 * v)) tone(420, 700, 0.1, 0.08 * v);
-        return;
+      // a bite names only who bites: it is as far away as they are
+      const at = ev.type === 'lunge' ? state.predators.find((c) => c.id === ev.id) || ev : ev, v = near(state, at);
+      let played = false;
+      for (const r of recordingsOf(ev, kindOf(state.seed))) {
+        const vol = Math.max(v, r.min || 0) * (r.vol ?? 1);
+        if (vol > 0.02 && recordedCue(r.name, vol, r.rate, r.at)) played = !r.plus;
+        else if (vol <= 0.02) return;                                   // too far away to hear
       }
-      if (v > 0.02 && recordedCue(name, v)) return;
+      if (played) return;
+      if (ev.by !== undefined && ev.type === 'harvest') return void tone(420, 700, 0.1, 0.08 * v);   // someone else's work, faintly
       cue(v, ev);
     },
     /** Footsteps and the rover's motor, driven by how the player is moving. */

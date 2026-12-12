@@ -2216,3 +2216,22 @@ test('the credit: Beyound-U by Gokulan Krishnamoorthy, in the credits and in eve
   assert.equal(creditLine(), 'Beyound-U · a game by Gokulan Krishnamoorthy');
   assert.equal(JSON.parse(serialize(newGame(7))).madeIn, 'Beyound-U by Gokulan Krishnamoorthy');
 });
+
+test('recorded sound: every file listed is there, and every recording the game asks for is listed', async () => {
+  const { recordingsOf } = await import('../src/ui/recordings.js');
+  const { existsSync, readFileSync } = await import('node:fs');
+  const file = (path) => new URL('../public/' + path, import.meta.url);
+  const list = JSON.parse(readFileSync(file('audio/manifest.json'), 'utf8'));
+  for (const path of [...Object.values(list.music), ...Object.values(list.sfx).flat()]) assert.ok(existsSync(file(path)), path);
+  for (const kind of Object.keys(KINDS)) assert.ok(list.sfx['step_' + kind], 'footsteps on ' + kind);
+  const names = (ev, kind = 'ember') => recordingsOf(ev, kind).map((r) => { assert.ok(list.sfx[r.name], r.name); return r.name; });
+  for (const kind of Object.keys(KINDS)) for (const item of Object.keys(KINDS[kind].nodes)) assert.equal(names({ type: 'harvest', item }, kind).length, 1, item);
+  assert.deepEqual(names({ type: 'harvest', item: 'oxy' }), ['harvest_plant']);
+  assert.deepEqual(names({ type: 'harvest', item: 'icemelt' }), ['harvest_rock']);
+  assert.deepEqual(names({ type: 'harvest', item: 'seedtin' }), ['harvest_metal']);
+  for (const type of ['use', 'hurt', 'shot', 'hit', 'flare', 'spotted', 'lunge', 'spit', 'splash', 'emerge', 'burrow', 'dig', 'bosswake', 'enraged', 'bossdown', 'bossattack',
+    'hazardhit', 'spines', 'built', 'firstnight', 'siegestart', 'launch', 'flaunch', 'fjump', 'fworm', 'fexit', 'fhit', 'crash', 'swing']) assert.ok(names({ type }).length, type);
+  assert.deepEqual(names({ type: 'kill' }), ['kill']);
+  assert.deepEqual(names({ type: 'kill', colonist: 4 }), ['hurt'], 'a person who falls does not growl');
+  assert.deepEqual(names({ type: 'crafted' }), [], 'chimes stay as they are');
+});

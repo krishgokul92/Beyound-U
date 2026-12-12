@@ -12,9 +12,115 @@
     "verdant_night": "./audio/music/ember_night.m4a"
   },
   "sfx": {
+    "boom": [
+      "./audio/sfx/boom_1.m4a"
+    ],
+    "built": [
+      "./audio/sfx/built_1.m4a"
+    ],
+    "dig": [
+      "./audio/sfx/dig_1.m4a"
+    ],
+    "drive": [
+      "./audio/sfx/drive_1.m4a"
+    ],
+    "emerge": [
+      "./audio/sfx/emerge_1.m4a"
+    ],
+    "flare": [
+      "./audio/sfx/flare_1.m4a"
+    ],
+    "harvest_metal": [
+      "./audio/sfx/harvest_metal_1.m4a",
+      "./audio/sfx/harvest_metal_2.m4a",
+      "./audio/sfx/harvest_metal_3.m4a"
+    ],
     "harvest_plant": [
       "./audio/sfx/harvest_plant_1.m4a",
       "./audio/sfx/harvest_plant_2.m4a"
+    ],
+    "harvest_rock": [
+      "./audio/sfx/harvest_rock_1.m4a",
+      "./audio/sfx/harvest_rock_2.m4a"
+    ],
+    "hit": [
+      "./audio/sfx/hit_1.m4a",
+      "./audio/sfx/hit_2.m4a"
+    ],
+    "howl": [
+      "./audio/sfx/howl_1.m4a"
+    ],
+    "hurt": [
+      "./audio/sfx/hurt_1.m4a",
+      "./audio/sfx/hurt_2.m4a"
+    ],
+    "jump": [
+      "./audio/sfx/jump_1.m4a"
+    ],
+    "kill": [
+      "./audio/sfx/kill_1.m4a"
+    ],
+    "lunge": [
+      "./audio/sfx/lunge_1.m4a",
+      "./audio/sfx/lunge_2.m4a"
+    ],
+    "roar": [
+      "./audio/sfx/roar_1.m4a"
+    ],
+    "rocket": [
+      "./audio/sfx/rocket_1.m4a"
+    ],
+    "scrapjaw": [
+      "./audio/sfx/scrapjaw_1.m4a"
+    ],
+    "shot": [
+      "./audio/sfx/shot_1.m4a",
+      "./audio/sfx/shot_2.m4a"
+    ],
+    "spit": [
+      "./audio/sfx/spit_1.m4a",
+      "./audio/sfx/spit_2.m4a"
+    ],
+    "splash": [
+      "./audio/sfx/splash_1.m4a",
+      "./audio/sfx/splash_2.m4a"
+    ],
+    "spotted": [
+      "./audio/sfx/spotted_1.m4a"
+    ],
+    "step_ash": [
+      "./audio/sfx/step_ash_1.m4a",
+      "./audio/sfx/step_ash_2.m4a",
+      "./audio/sfx/step_ash_3.m4a"
+    ],
+    "step_earth": [
+      "./audio/sfx/step_earth_1.m4a",
+      "./audio/sfx/step_earth_2.m4a"
+    ],
+    "step_ember": [
+      "./audio/sfx/step_ember_1.m4a",
+      "./audio/sfx/step_ember_2.m4a",
+      "./audio/sfx/step_ember_3.m4a",
+      "./audio/sfx/step_ember_4.m4a"
+    ],
+    "step_frost": [
+      "./audio/sfx/step_frost_1.m4a",
+      "./audio/sfx/step_frost_2.m4a",
+      "./audio/sfx/step_frost_3.m4a"
+    ],
+    "step_verdant": [
+      "./audio/sfx/step_verdant_1.m4a",
+      "./audio/sfx/step_verdant_2.m4a",
+      "./audio/sfx/step_verdant_3.m4a"
+    ],
+    "swing": [
+      "./audio/sfx/swing_1.m4a",
+      "./audio/sfx/swing_2.m4a",
+      "./audio/sfx/swing_3.m4a"
+    ],
+    "use": [
+      "./audio/sfx/use_1.m4a",
+      "./audio/sfx/use_2.m4a"
     ]
   }
 }
