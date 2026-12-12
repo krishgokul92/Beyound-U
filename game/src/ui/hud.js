@@ -101,11 +101,11 @@ export function createHud(root, state, on) {
     <div class="guide"><i class="dir"><svg viewBox="0 0 20 20"><path d="M10 1 L18 18 L10 13 L2 18 Z"/></svg></i><div><b></b><span></span></div><em></em></div>
     <div class="round" id="helpbtn"><b>?</b><kbd>H</kbd></div>
     <div class="round" id="homebtn" title="Back to base: the guide leads you home"><img src="./icons/rocket.png" alt=""><kbd>B</kbd></div>
-    <div class="help"><header>How to play<button class="x">×</button></header><div class="body"></div></div>
+    <div class="help"><header>How to play<button class="menubtn">Menu</button><button class="x">×</button></header><div class="body"></div></div>
     <div class="round" id="colonybtn"><img src="./icons/build.png" alt=""><kbd>V</kbd></div>
     <div class="colonypanel"><header><img src="./icons/build.png" alt="">Your colony<button class="x">×</button></header><div class="body"></div></div>
     <div class="craft talk"><header><img src="./icons/trade.png" alt=""><span class="who"></span><button class="x">×</button></header><div class="body"></div></div>
-    <div class="touch" id="stick"><i></i></div>
+    <div class="touch" id="stick"><i></i><b id="t-walk" title="Walk on"><img src="./icons/sprint.png" alt=""><span>Walk</span></b></div>
     <div class="touch" id="act"><img src="./icons/oxy.png" alt=""><span>Harvest</span></div>
     <div class="touch mini" id="t-use"><img src="./icons/medkit.png" alt=""><span>Use</span></div>
     <div class="touch mini" id="t-craft"><img src="./icons/craft.png" alt=""><span>Craft</span></div>
@@ -121,7 +121,7 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
-    <div class="opening"><div class="card"><h2></h2><p></p></div><em><span class="nt">Click or press any key to skip</span><span class="tt">Tap to skip</span></em></div>
+    <div class="opening"><div class="card"><h2></h2><p></p></div><em><span class="nt">Click or Space for the next · Esc skips</span><span class="tt">Tap for the next</span></em><button class="skip">Skip</button><i class="flash"></i></div>
     <div class="powers"></div>
     <div class="resbar"></div><div class="buildbar"></div>
     <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
@@ -134,7 +134,27 @@ export function createHud(root, state, on) {
   const vitals = Object.fromEntries([...root.querySelectorAll('.gauge')].map((el) => [el.dataset.k, el]));
   const needle = q('.thermo .scale i'), tval = q('.thermo b');
   const slots = Object.fromEntries([...root.querySelectorAll('.slot')].map((el) => [el.dataset.k, el]));
-  for (const [k, el] of Object.entries(slots)) el.addEventListener('pointerdown', () => { if (['air', 'food', 'water', 'heal', 'flare'].includes(k)) onUse(k); });
+  // a slot: a tap uses it (air, food, water, healing, a flare); gems, ore and an empty slot find the nearest instead. A right-click,
+  // or a finger held on it, finds the nearest any time. Healing and flares are made, not found: they say where.
+  const FINDS = ['air', 'food', 'water', 'gem', 'ore'], USES = ['air', 'food', 'water', 'heal', 'flare'];
+  const find = (k) => (FINDS.includes(k) ? on.seek?.(k) : USES.includes(k) ? toast(`${k === 'heal' ? 'Medkits' : 'Flares'} are made, not found: C at your workbench`, 'craft') : null);
+  for (const [k, el] of Object.entries(slots)) {
+    let held = 0, long = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      long = false; clearTimeout(held);
+      held = setTimeout(() => { long = true; find(k); }, 450);
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (e.button === 2) return;
+      clearTimeout(held);
+      if (long) return;
+      const n = Number(el.querySelector('.n').textContent.replace(/\D/g, '')) || 0;
+      if (USES.includes(k) && n > 0) onUse(k); else find(k);
+    });
+    el.addEventListener('pointerleave', () => clearTimeout(held));
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); find(k); });
+  }
   const reticle = { style: {} }, card = q('.tcard'), toasts = q('.toasts'), banner = q('.banner'), clock = q('#clock');
   const roleEl = q('.rolename'), objEl = q('.olist'), vignette = q('.vignette');
   const map = q('#minimap'), mctx = map.getContext('2d');
@@ -519,6 +539,7 @@ export function createHud(root, state, on) {
   q('#helpbtn').addEventListener('pointerdown', () => setHelp(!helpEl.classList.contains('open')));
   helpBody.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) on.setVolume?.(k, e.target.value / 100); });
   q('.help .x').addEventListener('pointerdown', () => setHelp(false));
+  q('.help .menubtn').addEventListener('pointerdown', () => { setHelp(false); on.menu?.(); });     // the pause menu, for touch screens (no Esc)
 
   const storeEl = q('.craft .store'), rowsEl = q('.craft .rows'), battery = q('#battery');
   let storeKey = '';
@@ -688,32 +709,44 @@ export function createHud(root, state, on) {
       el.querySelector('b').textContent = held[i] && cd[i] ? cd[i] : '';
     });
   }
-  // ---- the opening: the story of Earth in four cards, before the crash
+  // ---- the opening: the story of Earth in four cards, each over a shot of the film (render/story.js), then the crash
   const INTRO = [
-    ['Earth', 'For a hundred years the air thinned and the seas rose. Then nothing would grow.'],
-    ['The exodus', 'The last of us left in arks, each one for a different star.'],
-    ['The Halcyon', 'Ours found four worlds round one small sun, and on every world an altar older than us.'],
-    ['Something went wrong', 'The Halcyon broke apart in orbit. Your pod is going down.'],
+    ['earth', 'Earth', 'For a hundred years the air thinned and the seas rose. Then nothing would grow.'],
+    ['exodus', 'The exodus', 'The last of us left in arks, each one for a different star.'],
+    ['halcyon', 'The Halcyon', 'Ours found four worlds round one small sun, and on every world an altar older than us.'],
+    ['fall', 'Something went wrong', 'The Halcyon broke apart in orbit. Your pod is going down.'],
   ];
   const introEl = q('.opening');
-  function playIntro(done) {
-    let i = -1, shown = 0, last = 0, frame = 0, over = false;
-    const finish = () => { if (over) return; over = true; cancelAnimationFrame(frame); introEl.classList.remove('open'); removeEventListener('keydown', finish); introEl.removeEventListener('pointerdown', finish); done(); };
+  /** film: { show(shot), update(dt), render() } or null (the cards alone, on black); seconds: how long each shot runs. */
+  function playIntro(film, seconds, done) {
+    let i = -1, shown = 0, last = 0, frame = 0, over = false, ending = 0;
+    const finish = () => {
+      if (over) return; over = true; cancelAnimationFrame(frame);
+      introEl.classList.remove('open', 'film', 'flashing'); removeEventListener('keydown', key); introEl.removeEventListener('pointerdown', tap); done();
+    };
     const next = () => {
-      if (++i >= INTRO.length) return finish();
-      introEl.querySelector('h2').textContent = INTRO[i][0]; introEl.querySelector('p').textContent = INTRO[i][1];
-      const card = introEl.querySelector('.card'); card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+      if (ending) return;
+      if (++i >= INTRO.length) { ending = 1; introEl.classList.add('flashing'); return; }          // a white flash, then the ground
+      const [shot, title, text] = INTRO[i], len = seconds[shot] || 6;
+      film?.show(shot);
+      introEl.querySelector('h2').textContent = title; introEl.querySelector('p').textContent = text;
+      const card = introEl.querySelector('.card'); card.style.setProperty('--len', len + 's'); card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
       shown = 0;
     };
-    // each card stays 4.2 s on screen: the time counts only in frames that are drawn, so a hidden tab or window holds the story where it is
+    const key = (e) => { if (e.code === 'Escape') finish(); else if (['Space', 'Enter', 'ArrowRight', 'NumpadEnter'].includes(e.code)) next(); };
+    const tap = (e) => { if (e.target.closest('.skip')) finish(); else next(); };
+    // the time counts only in frames that are drawn, so a hidden tab or window holds the story where it is
     const tick = (now) => {
       if (over) return;
-      shown += last ? Math.min(50, now - last) : 0; last = now;
-      if (shown >= 4200) next();
+      const dt = last ? Math.min(50, now - last) : 0; last = now;
+      if (ending) { if ((ending += dt) > 900) return finish(); }
+      else if ((shown += dt) >= (seconds[INTRO[i][0]] || 6) * 1000) next();
+      if (film) { film.update(dt / 1000); film.render(); }
       if (!over) frame = requestAnimationFrame(tick);
     };
+    introEl.classList.toggle('film', !!film);
     introEl.classList.add('open');
-    addEventListener('keydown', finish); introEl.addEventListener('pointerdown', finish);
+    addEventListener('keydown', key); introEl.addEventListener('pointerdown', tap);
     next();
     frame = requestAnimationFrame(tick);
   }
@@ -736,6 +769,7 @@ export function createHud(root, state, on) {
     if (ev.type === 'news') toast(ev.text, /war|raid|loot|down|quarrel|enemy/.test(ev.text) ? 'war' : /deal/.test(ev.text) ? 'trade' : 'alliance');
     else if (ev.type === 'trade') toast(`${ev.n > 0 ? 'Bought' : 'Sold'} ${Math.abs(ev.n)} ${ITEMS[ev.key].name}`, 'credits');
     else if (ev.type === 'harvest') toast(`+${ev.amount} ${ITEMS[ev.item].name}`, ICON[ev.item]);
+    else if (ev.type === 'hunterloot') toast(`${ev.name} down: +${ev.credits} credits${Object.entries(ev.items).map(([k, n]) => `, +${n} ${ITEMS[k].name}`).join('')}`, 'credits');
     else if (ev.type === 'crafted' && ev.id === 'rover') toast(`Building started: Rover (${Math.round(BUILD_TIME.rover / 60)} min)`, 'rover');
     else if (ev.type === 'crafted') toast(`Crafted: ${ITEMS[ev.id]?.name || TOOLS[ev.id]}`, ICON[ev.id]);
     else if (ev.type === 'built') toast(`Building started: ${BUILDINGS[ev.id].name} (${Math.round(BUILD_TIME[ev.id] / 60)} min)`, 'build');
@@ -862,9 +896,10 @@ export function createHud(root, state, on) {
       n.textContent = tool ? (k === 'blaster' && p.tools.blaster ? Math.floor(p.charge) + '/' + chargeMax(s) : '') : '×' + count;
       slots[k].classList.toggle('empty', tool ? !p.tools[k] : count === 0);
       slots[k].classList.toggle('tool', tool && p.tools[k]);
+      slots[k].classList.toggle('seek', !!(s.seek && s.seek.cls === k));     // the kind the guide is finding for you
       if (!tool) {                                           // show the item of this kind you actually carry
         const best = itemsFor(s, k).find((item) => p.inventory[item] > 0), file = best ? ICON[best] : ICON[k], img = slots[k].querySelector('img');
-        if (img.dataset.file !== file) { img.dataset.file = file; delete img.dataset.fallback; img.src = `./icons/${file}.png`; slots[k].title = best ? ITEMS[best].name : CLASS_NAME[k] || ITEMS[k]?.name || k; }
+        if (img.dataset.file !== file) { img.dataset.file = file; delete img.dataset.fallback; img.src = `./icons/${file}.png`; slots[k].title = (best ? ITEMS[best].name : CLASS_NAME[k] || ITEMS[k]?.name || k) + (USES.includes(k) ? ' · click to use, right-click to find the nearest' : FINDS.includes(k) ? ' · click to find the nearest' : ''); }
       }
     }
     const hazard = envOf(s.seed).hazard, inLava = lavaAt(s.seed, p.x, p.z) && !p.driving;
@@ -958,6 +993,11 @@ export function createHud(root, state, on) {
       const bw = bossbar.getBoundingClientRect(), vr = q('.vitals').getBoundingClientRect(), besideVitals = bw.left < vr.right + 8;   // and below the vitals too, where it would reach them
       const top = Math.max(above ? gr.bottom + 8 : 0, besideVitals ? vr.bottom + 8 : 0);
       bossbar.style.top = top ? Math.round(top) + 'px' : '';
+    }
+    siegebar.style.bottom = '';                               // the siege bar rises above a prompt card where they would meet (phones)
+    if (siegebar.style.display !== 'none' && getComputedStyle(card).display !== 'none') {
+      const sr = siegebar.getBoundingClientRect(), cr = card.getBoundingClientRect();
+      if (cr.height && sr.left < cr.right && sr.right > cr.left && sr.top < cr.bottom && sr.bottom > cr.top - 6) siegebar.style.bottom = Math.round(innerHeight - cr.top + 6) + 'px';
     }
     if (banner.style.display !== 'none') {                    // a banner fits between what sits above it (guide card, resource bar) and below it (warden and siege bars), as tall as they are this frame
       banner.style.top = '';
@@ -1100,7 +1140,7 @@ export function createHud(root, state, on) {
     ctx.fillStyle = '#f1e9dc'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('N', nx, ny + 1);
   }
-  return { get storyOpen() { return storyEl.classList.contains('open'); }, closeStory: () => { const b = storyEl.querySelector('button[data-end="continue"]'); if (b) storyEl.className = 'story'; }, update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
+  return { get storyOpen() { return storyEl.classList.contains('open'); }, closeStory: () => { const b = storyEl.querySelector('button[data-end="continue"]'); if (b) storyEl.className = 'story'; }, update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), walkBtn: q('#t-walk'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
     toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
     toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, playIntro, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

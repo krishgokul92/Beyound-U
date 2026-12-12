@@ -647,6 +647,17 @@ export async function createView(canvas, state, opts = {}) {
   flameCore.rotation.x = Math.PI; flameCore.position.y = -1.2;
   flame.add(flameCone, flameCore); flame.visible = false; scene.add(flame);
   const ease = (k) => k * k * (3 - 2 * k);
+  // ---- climbing out after the crash: from inside the open hatch to where you start, at a dazed walk
+  const OUT = { wait: 1.0, from: 0.5, speed: 1.35, after: 0.6 };              // seconds after the impact; metres from the pod's middle; m/s
+  /** Where you are while climbing out: null outside the crash, { shown: false } before you appear, else your place and facing. */
+  function stepOut(s) {
+    if (!cine || cine.kind !== 'crash') return null;
+    const c = cine, p = s.player, dx = p.x - POD.x, dz = p.z - POD.z, d = Math.hypot(dx, dz) || 1, hx = dx / d, hz = dz / d;
+    const t0 = c.dur + OUT.wait, len = Math.max(0.5, d - OUT.from), walk = len / OUT.speed;
+    if (c.t < t0) return { shown: false, t0, walk, hx, hz };
+    const k = Math.min(1, (c.t - t0) / walk), at = OUT.from + len * k;
+    return { shown: true, x: POD.x + hx * at, z: POD.z + hz * at, yaw: Math.atan2(hx, hz), k, done: k >= 1, t0, walk, hx, hz };
+  }
   function runCine(s, dt) {
     const c = cine;
     c.t += dt;
@@ -659,8 +670,17 @@ export async function createView(canvas, state, opts = {}) {
       if (k2 < 1) { if (Math.random() < 0.9) { fx.puff(c.m.position.x, c.m.position.y + 1, c.m.position.z, '#4A3A3A', 0.9); fx.burst(c.m.position.x, c.m.position.y, c.m.position.z, '#FF8A2A', 2, 1.5); } }
       else if (!c.done) { c.done = true; c.m.rotation.z = 0.12; shakeAt(POD.x, POD.z, 1.6); fx.shockwave({ position: c.m.position.clone() }, '#FF8A2A'); fx.burst(POD.x, ground + 1, POD.z, '#FF8A2A', 30, 6);
         for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283; fx.puff(POD.x + Math.sin(a) * 3, ground + 0.3, POD.z + Math.cos(a) * 3, look.dust, 1); } }
+      const out = stepOut(s), homeDist = cam.dist, homePitch = cam.pitch;
       focus.copy(c.m.position); focus.y += 1.5; cam.dist = 16 + 40 * fall; cam.pitch = 0.22 + 0.3 * fall;
-      if (c.t >= c.dur + 1.2) { cine = null; c.resolve(); }
+      if (out.shown) {                                         // you climb out: the camera comes down behind you
+        const e = out.k * out.k * (3 - 2 * out.k), y = heightAt(seed, out.x, out.z) + 1.35;
+        if (c.yaw0 === undefined) c.yaw0 = cam.yaw;
+        const behind = Math.atan2(-out.hx, -out.hz), turn = ((behind - c.yaw0) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+        cam.yaw = c.yaw0 + turn * e;
+        focus.set(c.m.position.x + (out.x - c.m.position.x) * (0.35 + 0.65 * e), (c.m.position.y + 1.5) + (y - c.m.position.y - 1.5) * e, c.m.position.z + (out.z - c.m.position.z) * (0.35 + 0.65 * e));
+        cam.dist = 16 + (homeDist - 16) * e; cam.pitch = 0.22 + (homePitch - 0.22) * e;
+      }
+      if (out.done && c.t >= out.t0 + out.walk + OUT.after) { cine = null; c.resolve(); }
       return;
     }
     if (c.kind === 'launch') lift = c.t < 0.9 ? 0 : (c.t - 0.9) ** 2.2 * 7;                  // engines roar, then it climbs faster and faster
@@ -886,14 +906,17 @@ export async function createView(canvas, state, opts = {}) {
       astro.root.position.set(SEAT[0], SEAT[1], SEAT[2]).applyEuler(rover.rotation).add(rover.position);
       astro.root.rotation.copy(rover.rotation);
     } else astro.root.position.set(p.x, py + (p.y || 0), p.z);
-    astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur) || (cine.kind === 'crash' && cine.t < cine.dur + 0.6)));     // you are inside the rocket
+    astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur)));     // you are inside the rocket
+    const out = stepOut(s);                            // the opening: in the pod, then climbing out of it
+    if (out) { astro.root.visible = out.shown; if (out.shown) { astro.root.position.set(out.x, standAt(s, out.x, out.z), out.z); astro.root.rotation.set(0, out.yaw, 0); } }
     const swinging = p.swingTimer > 0, mining = (!!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined) || (swinging && (p.tools.pickaxe || p.tools.drill));
     held.pickaxe.visible = mining && p.dead <= 0;
     held.blaster.visible = p.fireTimer > 0 && p.speed === 0 && p.dead <= 0;
     oneShotT = Math.max(0, oneShotT - dt);
     const carrying = p.inventory.part > 0 && !s.buildings.some((b) => b.type === 'rocket') && astro.has('Carry');   // rocket parts are carried home in your arms
     carried.visible = carrying && p.speed > 0 && !p.harvest && !swinging && oneShotT <= 0 && p.dead <= 0 && !p.driving && !((p.y || 0) > 0.25);
-    if (oneShotT > 0 && p.dead <= 0 && !p.driving) { /* a one-shot clip (a flinch, a hop, a wave) plays to its end */ }
+    if (out && out.shown) astro.play(out.done ? 'Idle' : 'Walk', out.done ? 1 : OUT.speed / 0.94);
+    else if (oneShotT > 0 && p.dead <= 0 && !p.driving) { /* a one-shot clip (a flinch, a hop, a wave) plays to its end */ }
     else if (p.dead > 0) astro.play('Death', 1.25, true);
     else if ((p.y || 0) > 0.25 && p.tools.jetpack && astro.has('Fly')) astro.play('Fly', 1);
     else if (carrying && p.speed > 0 && !p.harvest && !swinging) astro.play('Carry', Math.min(2.4, p.speed / 0.94));

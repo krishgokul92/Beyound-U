@@ -1,4 +1,4 @@
-import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare } from './sim/sim.js';
+import { ready, travel, travelProblem, travelCost, planetNow, useClass, throwFlare, seek, localName } from './sim/sim.js';
 import { newGame, tick, serialize, deserialize, nearestNode, useItem, craft, craftCheck, chooseCheckpoint, stash, toggleDrive, placementSpot, placeProblem, snapSpot, RECIPES, BUILDINGS } from './sim/sim.js';
 import { trade, gift, proposeAlliance, declareEnemy, inviteSettler, raiseShield, trainGuard, setOrders, setGuardOrder, guardsOf, LAND } from './sim/society.js';
 import { createView, materials } from './render/view.js';
@@ -7,6 +7,10 @@ import { flown, rocketHere } from './sim/travel.js';
 import { createHud } from './ui/hud.js';
 import { createInput } from './ui/input.js';
 import { createSound } from './ui/sound.js';
+import { createMenu, graphicsChoice } from './ui/menu.js';
+import { createStory, SHOTS } from './render/story.js';
+import { CONTROLS } from './sim/guide.js';
+import { POD } from './sim/world.js';
 
 const SAVE_KEY = 'beyound-u-save-v1';
 const params = new URLSearchParams(location.search);
@@ -15,10 +19,13 @@ const canvas = document.getElementById('game');
 const raw = localStorage.getItem(SAVE_KEY) || '';
 let state = params.has('new') ? null : deserialize(raw);
 if (!state && raw && !params.has('new')) localStorage.setItem(SAVE_KEY + '-unreadable', raw);   // never overwrite a save we could not read
+const hasSave = !!state;                          // a game to continue, from the title screen
 if (!state) state = newGame(Number(params.get('seed')) || 1337, { opening: !params.has('skipintro') });
+if (params.has('new')) history.replaceState(null, '', location.pathname);     // started: loading the page again continues this game
 const save = () => { try { localStorage.setItem(SAVE_KEY, serialize(state)); } catch { /* storage full or blocked: keep playing */ } };
 
-const low = params.get('q') === 'low' || (params.get('q') !== 'high' && /Android|iPhone|iPad/i.test(navigator.userAgent));
+const choice = graphicsChoice();                 // Settings: full or light; not chosen, phones and tablets start light
+const low = params.get('q') === 'low' || (params.get('q') !== 'high' && (choice ? choice === 'light' : /Android|iPhone|iPad/i.test(navigator.userAgent)));
 const input = createInput(canvas);
 const sound = createSound();
 /**
@@ -91,18 +98,60 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   politics: (act, id) => (act === 'travel' ? fly(id) : ({ gift, ally: proposeAlliance, war: declareEnemy, invite: inviteSettler })[act](state, id)),
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
-  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), power: (kind) => { powerNow = kind; }, waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
+  guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), power: (kind) => { powerNow = kind; },
+  menu: () => menu.pause(),
+  seek: (cls) => { const r = seek(state, cls), name = localName(state, cls); hud.toast(r === 'on' ? `Finding the nearest ${name}: follow the guide` : r === 'off' ? 'Stopped finding' : `No ${name} is ready on this world just now`, 'map'); }, waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
 const space = createSpaceUi(document.getElementById('hud'), { low, materials, sound: (type) => sound.handle({ type }, state), openFaction: (id) => hud.openFaction(id), onFly: (id, kind) => fly(id, kind) });
-input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn);
+input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn, hud.walkBtn);
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-on');
 
 document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
 const view = await createView(canvas, state, { low });
-const firstTime = state.played < 1 && !localStorage.getItem('beyound-u-seen-help');
-// a new game opens on the story of Earth, then the crash; the world waits while the cards are read
-let intro = state.story.step === 'crash' && state.played < 0.5;
-const startCrash = () => { cinematic = true; view.crash().then(() => { cinematic = false; }); setTimeout(() => sound.handle({ type: 'crash' }, state), 200); };
-if (intro) hud.playIntro(() => { intro = false; startCrash(); }); else if (state.story.step === 'crash') startCrash();
+
+// ---- the film (the opening's story, and the title screen's four worlds) has its own canvas over the game's
+let film = null, filmCanvas = null;
+async function openFilm() {
+  if (!film) {                                       // a fresh canvas each time: the last one's context was let go
+    filmCanvas?.remove();
+    filmCanvas = document.createElement('canvas'); filmCanvas.id = 'film';
+    document.getElementById('hud').prepend(filmCanvas);                       // in the HUD's layer, under the opening's cards
+    film = await createStory(filmCanvas, { low, materials, planets: state.planets }).catch((e) => { console.warn('The film could not start', e); return null; });
+  }
+  filmCanvas.classList.toggle('on', !!film);
+  return film;
+}
+function closeFilm() { filmCanvas?.classList.remove('on'); film?.dispose(); film = null; }
+
+// a new game opens on the story of Earth, then the crash, then you climb out of the pod; the world waits for all of it
+let intro = false, started = false;
+const startCrash = () => {
+  cinematic = true; state.story.hold = true;                         // the suit alarm waits until you are out
+  view.crash().then(() => {
+    cinematic = false; state.story.hold = false;
+    const p = state.player; p.yaw = Math.atan2(p.x - POD.x, p.z - POD.z);    // facing the way you walked out
+  });
+  setTimeout(() => sound.handle({ type: 'crash' }, state), 200);
+};
+async function playStory() {
+  intro = true;
+  hud.playIntro(await openFilm(), SHOTS, () => { intro = false; closeFilm(); startCrash(); });
+}
+/** Into the game: the opening for a new game, the crash for one saved mid-crash, or straight on. */
+function begin() {
+  started = true;
+  if (state.story.step === 'crash' && state.played < 0.5) playStory();
+  else if (state.story.step === 'crash') startCrash();
+}
+const menu = createMenu({
+  hasSave, low, controls: CONTROLS, volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
+  onContinue: () => { input.read(); if (started) return; closeFilm(); begin(); },
+  onNew: () => { if (hasSave || started) { save(); location.replace(location.pathname + '?new'); } else { closeFilm(); begin(); } },
+  onMainMenu: async () => { save(); menu.close(); (await openFilm())?.show('title'); menu.title(); },
+  onRestart: () => { save(); location.reload(); },
+});
+// a page loaded to go on after a flight, or to start at once (?new, ?play), skips the title screen
+if (state.justLanded || params.has('new') || params.has('play') || params.has('skipintro')) begin();
+else { (await openFilm())?.show('title'); menu.title(); }
 if (state.justLanded) {
   delete state.justLanded;
   cinematic = true;
@@ -123,7 +172,12 @@ function react(ev) {
   hitstop = Math.max(hitstop, stop);
 }
 function frame(dt) {
-  if (intro) { input.read(); view.render(); return; }
+  if (intro) { input.read(); return; }                 // the opening's film has the screen
+  if (menu.open) {                                     // a menu: the world waits behind it, or the film's four worlds turn
+    input.read();
+    if (film && menu.mode === 'title') { film.update(dt); film.render(); } else view.render();
+    return;
+  }
   if (flying) { input.read(); return; }
   if (space.mapOpen) {                             // the star map has the screen; the world waits
     for (const code of input.read().pressed) if (code === 'Escape' || code === 'KeyJ') space.closeMap();
@@ -144,7 +198,7 @@ function frame(dt) {
     else if (['Digit5', 'Digit6', 'Digit7', 'Digit8'].includes(code)) powerNow = ['ember', 'frost', 'verdant', 'ash'][Number(code.slice(5)) - 5];   // the powers' abilities
     else if (code === 'KeyB') hud.toggleHome();
     else if (code === 'KeyN') hud.toast(sound.toggle() ? 'Sound off' : 'Sound on');
-    else if (code === 'KeyX' && !colony && !(state.player.dead > 0)) { walkOn = !walkOn; hud.toast(walkOn ? 'Walking on · X, W or S stops' : 'Stopped'); }
+    else if (code === 'KeyX' && !colony && !(state.player.dead > 0)) { walkOn = !walkOn; hud.toast(walkOn ? (document.body.classList.contains('touch-on') ? 'Walking on · tap Walk again or push the stick to stop' : 'Walking on · X, W or S stops') : 'Stopped'); }
     else if (code === 'KeyR') { if (placing) placeTurn += Math.PI / 4; else toggleDrive(state); }   // while placing, R turns the piece
     else if (code === 'KeyV') toggleColony();
     else if (code === 'Click' && colony && pickingSpot) { const at = view.pick(inp.pointer.x, inp.pointer.y); if (at) { pickingSpot(at); pickingSpot = null; } }
@@ -157,7 +211,10 @@ function frame(dt) {
     else if (code === 'Click' && colony) confirm = true;
     else if (code === 'KeyT') { const was = hud.talking; hud.toggleTalk(); if (!was && hud.talking) view.onEvent({ type: 'wave' }, state); }   // a wave as you greet someone
     else if (code === 'Escape' && colony && selected.length && !placing) selected = [];
-    else if (code === 'Escape') { if (!placing && !hud.closeFaction() && !hud.closeMap() && !hud.closeHelp() && !hud.closeCraft() && colony) toggleColony(); placing = null; }
+    else if (code === 'Escape') {                     // Esc closes what is open, leaves the colony view, and otherwise pauses
+      if (!placing && !hud.closeFaction() && !hud.closeMap() && !hud.closeHelp() && !hud.closeCraft()) { if (colony) toggleColony(); else if (!hud.storyOpen && !cinematic) menu.pause(); }
+      placing = null;
+    }
     else if ((code === 'KeyE' || code === 'Space' || code === 'Enter') && !colony) confirm = true;
   }
   if (placing && (state.player.dead > 0 || !craftCheck(state, placing).ok)) placing = null;
@@ -176,6 +233,7 @@ function frame(dt) {
   // walking again, and E (to harvest), a fall, a cut scene, a story card, the colony view or sleep stops it
   if (walkOn && (inp.y !== 0 || inp.harvest || colony || cinematic || hud.storyOpen || state.player.dead > 0 || state.player.resting)) walkOn = false;
   if (walkOn) inp.y = 1;
+  document.body.classList.toggle('walking-on', walkOn);
   const yaw = view.cam.yaw;                       // move relative to where the camera looks
   const mx = Math.cos(yaw) * inp.x - Math.sin(yaw) * inp.y, mz = -Math.sin(yaw) * inp.x - Math.cos(yaw) * inp.y;
   if (colony && (state.player.dead > 0 || state.player.driving)) toggleColony();
@@ -218,7 +276,6 @@ function loop(now) {
   if ((sinceSave += dt) > 10) { sinceSave = 0; save(); }
   requestAnimationFrame(loop);
 }
-if (firstTime) { localStorage.setItem('beyound-u-seen-help', '1'); setTimeout(() => hud.toggleHelp(), 1200); }
 requestAnimationFrame(loop);
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
@@ -229,7 +286,7 @@ window.__game = {
   sound,
   drive: () => toggleDrive(state), stash: (k, n) => stash(state, k, n),
   craft: startCraft, get placing() { return placing; },
-  get state() { return state; }, view, save, fps: () => fps,
+  get state() { return state; }, view, save, fps: () => fps, menu,
   space, frame: (dt) => frame(dt), fly: (id, kind) => fly(id, kind),
   step(seconds, inp = {}, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) { tick(state, dt, inp); for (const ev of state.events) react(ev); state.events.length = 0; view.update(state, dt, null); } frame(0.0001); },
   setPhase(p) { state.time = (Math.floor(state.time / 720) + p) * 720; frame(0.0001); },

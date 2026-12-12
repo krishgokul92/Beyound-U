@@ -10,6 +10,7 @@ import { inTerritory } from '../src/sim/sim.js';
 import { kindOf, envOf, seedFor, makePlanets, KINDS, POD } from '../src/sim/world.js';
 import { travel, travelCost, travelProblem, planetNow, temperature, newWorld, HUNTERS, hurt, useClass, chargeMax } from '../src/sim/sim.js';
 import { lavaAt } from '../src/sim/world.js';
+import { seek, ITEMS as ALL_ITEMS } from '../src/sim/sim.js';
 
 import { trainGuard, setOrders, setGuardOrder, guardsOf, guardRoom, GUARD, friendly, CAPTURE_TIME } from '../src/sim/society.js';
 
@@ -193,6 +194,26 @@ test('a stalker cannot hurt you in a shelter and gives up', () => {
   assert.ok(!['chase', 'attack'].includes(c.state));
 });
 
+test('finding the nearest of a kind: the guide leads there until one is collected', () => {
+  const s = newGame(7);
+  s.player.x = 0; s.player.z = 0;
+  assert.equal(seek(s, 'ore'), 'on');
+  let a = advise(s);
+  assert.equal(a.id, 'seek');
+  const ores = s.nodes.filter((n) => ALL_ITEMS[n.type].cls === 'ore'), first = ores.reduce((b, n) => (Math.hypot(n.x, n.z) < Math.hypot(b.x, b.z) ? n : b));
+  assert.equal(a.target.x, first.x, 'the nearest ore');
+  first.readyAt = s.time + 1e6;                                     // taken by someone else: the next nearest
+  a = advise(s);
+  assert.notEqual(a.target.x, first.x);
+  const next = s.nodes.find((n) => n.x === a.target.x && n.z === a.target.z);
+  s.player.x = next.x + 1.2; s.player.z = next.z;
+  s.player.tools.pickaxe = true;
+  run(s, 30, { harvest: true });
+  assert.equal(s.seek, null, 'collecting one ends it');
+  assert.equal(seek(s, 'water'), 'on');
+  assert.equal(seek(s, 'water'), 'off', 'asked again, it stops');
+});
+
 test('the blaster needs charge, hits the nearest stalker and three shots drop it', () => {
   const s = newGame(7);
   const c = s.predators[0];
@@ -201,9 +222,12 @@ test('the blaster needs charge, hits the nearest stalker and three shots drop it
   run(s, 0.2, { fire: true });
   assert.equal(c.hp, STALKER.hp, 'no blaster, no shot');
   s.player.tools.blaster = true;
+  const credits = s.credits, ore = s.player.inventory.stone;
   run(s, 1.2, { fire: true });
   assert.equal(c.state, 'dead');
   assert.equal(s.stats.kills, 1);
+  assert.ok(s.credits >= credits + 8 && s.credits <= credits + 12, 'a stalker pays about 10 credits');
+  assert.ok(s.player.inventory.stone - ore >= 1, 'and the ore it swallowed');
   assert.equal(Math.round(BLASTER.charge - s.player.charge), 3);
   run(s, 10, {});
   assert.equal(c.state, 'gone');

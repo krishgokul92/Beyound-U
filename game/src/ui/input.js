@@ -47,7 +47,8 @@ export function createInput(canvas) {
 
   /** Keep a finger's moves even when it slides off the button; some browsers refuse, and the button still works without it. */
   const grab = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* not every pointer can be captured */ } };
-  function bindTouch(stickEl, actEl, fireEl, jumpEl, scanEl, sprintEl, flareEl) {
+  function bindTouch(stickEl, actEl, fireEl, jumpEl, scanEl, sprintEl, flareEl, walkEl) {
+    walkEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); st.pressed.push('KeyX'); });   // walk on (or stop): sits on the stick, but is not the stick
     sprintEl.addEventListener('pointerdown', (e) => { touch.sprint = true; grab(sprintEl, e); });
     for (const type of ['pointerup', 'pointercancel']) sprintEl.addEventListener(type, () => { touch.sprint = false; });
     flareEl.addEventListener('pointerdown', () => st.pressed.push('KeyG'));

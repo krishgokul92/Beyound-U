@@ -25,7 +25,8 @@ export function legsFor(plan) {
 export const flightLength = (plan) => legsFor(plan).reduce((t, l) => t + LEG[l.kind], 0);
 
 let shipModel = null;
-async function loadShip(materials) {
+/** The rocket as a ship in space, nose leading along its -Z (made once, then cloned). Also used by the opening's film. */
+export async function loadShip(materials) {
   if (shipModel) return shipModel.clone();
   try {
     const gltf = await new GLTFLoader().loadAsync('./models/rocket.glb');

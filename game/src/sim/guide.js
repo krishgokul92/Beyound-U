@@ -138,7 +138,9 @@ export function advise(s, opts = {}) {
   // ---- asked to go home (B)
   if (opts.home) return { level: 'home', id: 'home', title: 'Back to base', text: 'Follow the arrow and the light. Press B again to stop.', target: homeTarget(s) };
 
-  // ---- a marker you set yourself on the map comes before the standing goals
+  // ---- something you asked to find (its slot in the hotbar), then a marker you set yourself on the map, before the standing goals
+  const sk = s.seek && s.seek.planet === s.planet && st.night1 !== 'active' ? nearestOf(s, s.seek.cls) : null;
+  if (sk) return { level: 'goal', id: 'seek', title: `Nearest ${sk.label}`, text: `Hold E beside it to ${['gem', 'ore'].includes(s.seek.cls) ? 'mine' : 'harvest'} it. Choose its slot again to stop.`, target: sk };
   const w = s.waypoint;
   if (w && w.planet === s.planet && st.night1 !== 'active') return { level: 'goal', id: 'waypoint', title: 'Your marker', text: 'You set this on the map (M). Walk there, or click it on the map to take it away.', target: { x: w.x, z: w.z, label: 'Marker' } };
   // ---- the opening and the Silent Signal
@@ -234,7 +236,7 @@ function earthGoal(s, p) {
 
 /** Every control, for the help screen. */
 export const CONTROLS = [
-  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['X', 'Walk on without holding W · W, S or X stops'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building · call the rover home at its bay · wake the Engine on Earth'],
+  ['W A S D', 'Move'], ['Shift', 'Sprint (uses stamina)'], ['X', 'Walk on without holding W · W, S or X stops'], ['Right-click an item', 'Find the nearest: the guide leads you there (gems, ore and empty slots: a plain click)'], ['Drag mouse', 'Look around · wheel zooms'], ['E', 'Harvest or mine (hold) · place a building · call the rover home at its bay · wake the Engine on Earth'],
   ['1 2 3 4', 'Use air, food, water, healing'], ['C', 'Craft and build · shelter storage'], ['F', 'Fire the blaster, or swing your pickaxe'], ['T', 'Talk, trade, star map at your rocket'], ['G', 'Throw a flare: hunters keep out of its light'], ['J', 'Star map: the galaxy, your worlds, the routes and wormholes between them'], ['5 6 7 8', 'Powers of the worlds you hold: fire wave, frost lock, renewal, overcharge'], ['Q', 'Scan for places and new creatures'], ['Space', 'Jump · fly with a jetpack'],
   ['R', 'Get in or out of the rover'], ['V', 'Colony view · drag a box to pick guards, click to send them, right-drag to turn'], ['M', 'Map · click it to set a marker the guide leads you to'], ['N', 'Sound on or off'], ['H', 'This help'], ['Esc', 'Close or cancel'],
 ];

@@ -39,7 +39,7 @@
       if (cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight) { out.push(`${lab(c)} has its middle off the screen`); continue; }
       const hit = document.elementFromPoint(cx, cy);
       if (!hit || c.contains(hit) || hit.contains(c)) continue;
-      if (hit.closest('.opening, .story, .space, .rotate, .restveil')) continue;          // a full-screen card or the star map covers everything on purpose
+      if (hit.closest('.opening, .story, .space, .rotate, .restveil, .menu.on, #film')) continue;   // a full-screen card, the star map or a menu covers everything on purpose
       if (hit.closest('.craft, .help, .regionmap, .factionpanel, .bpanel') && !c.closest('.craft, .help, .regionmap, .factionpanel, .bpanel')) continue;   // an open menu over the HUD: expected
       out.push(`${lab(c)} is under ${lab(hit)}`);
     }
@@ -97,6 +97,7 @@
     if (G().colony) G().toggleColony();
     if (G().space.mapOpen) G().space.closeMap();
     frames(2);
+    if (G().menu?.open) G().menu.close();                 // Esc with nothing left to close pauses the game: take the pause menu away again
   }
   const MENUS = {
     craft: () => key('KeyC'),
@@ -371,7 +372,7 @@
     landing: (s) => { s.events.push({ type: 'landed', planet: s.planet, flight: { hull: 62, lost: 38, salvage: { crystal: 2 }, repair: 228, from: 0, to: s.planet }, first: false }); },
     home: () => key('KeyB'),
     placing: () => { G().craft('wall'); },
-    tribute: (s) => { s.events.push({ type: 'tribute', credits: 80 }, { type: 'rovercalled', d: 120 }, { type: 'codex', kind: 'grazer', count: 3 }); },
+    tribute: (s) => { s.events.push({ type: 'tribute', credits: 80 }, { type: 'rovercalled', d: 120 }, { type: 'codex', key: 'grazer', name: 'Grazer', credits: 15, count: 3 }); },
   };
   function scenes() {
     const out = [];

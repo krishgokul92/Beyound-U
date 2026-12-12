@@ -225,7 +225,7 @@ export function travel(s, to, kind = 'jump', flight = null) {
   if (travelProblem(s, to, kind)) return false;
   const p = s.player, cost = travelCost(s, to, kind), from = s.planet;
   spend(s, { fuel: cost.fuel, food: cost.food });
-  s.waypoint = null;
+  s.waypoint = null; s.seek = null;
   const rocket = nearBuilding(s, 'rocket', 8);
   s.buildings.splice(s.buildings.indexOf(rocket), 1);
   s.worlds[from] = { ...Object.fromEntries(WORLD_KEYS.map((k) => [k, s[k]])), leftAt: s.time, leftClock: s.clock };
@@ -711,6 +711,7 @@ function updateHarvest(s, dt, input) {
     const def = nodeDef(s.seed, node.type), mined = !!def.mined;
     const amount = def.yield[0] + Math.floor(rand(s) * (def.yield[1] - def.yield[0] + 1)) + (mined && p.tools.drill ? 2 : mined && p.tools.pickaxe ? 1 : 0);
     p.inventory[node.type] += amount;
+    if (s.seek && s.seek.cls === def.cls) s.seek = null;                       // found what you were looking for
     node.readyAt = s.time + def.respawn * (hasPower(s, 'verdant') ? 0.5 : 1) * (climate(s)?.life ? 0.5 : 1);
     p.harvest = null;
     s.stats[node.type] = (s.stats[node.type] || 0) + 1; s.stats.got[def.cls]++;
@@ -731,14 +732,27 @@ export function fireTarget(s) {
   return best;
 }
 
-/** Damage a stalker. byPlayer: counts towards the player's record and makes it turn on them. */
+/** What a hunter you bring down leaves you: credits by how hard it was to kill, the ore it had swallowed, and now and then a gem. */
+export const LOOT = { credits: 1 / 6, gem: 0.35 };
+function lootHunter(s, c) {
+  const H = HUNTERS[c.kind] || STALKER, nodes = envOf(s.seed).nodes, of = (cls) => Object.keys(nodes).find((k) => nodes[k].cls === cls);
+  const credits = Math.round(H.hp * LOOT.credits * (0.8 + 0.4 * rand(s))), items = {};
+  const ore = of('ore'), gem = of('gem');
+  if (ore) items[ore] = 1 + (rand(s) < 0.5 ? 1 : 0);
+  if (gem && rand(s) < LOOT.gem) items[gem] = 1;
+  s.credits += credits;
+  for (const [k, n] of Object.entries(items)) s.player.inventory[k] += n;
+  s.events.push({ type: 'hunterloot', name: H.name, credits, items, x: c.x, z: c.z });   // not 'loot': that is a crate or a wreck opened
+}
+
+/** Damage a stalker. byPlayer: counts towards the player's record, makes it turn on them, and its loot is theirs. */
 export function hitStalker(s, c, damage, byPlayer) {
   c.hp -= damage; c.stagger = 0.3;
   if (byPlayer) s.events.push({ type: 'hit', x: c.x, z: c.z, amount: damage, kill: c.hp <= 0, high: 1.2 });
   if (c.hp <= 0) {
     c.state = 'dead'; c.timer = 8; c.speed = 0; c.respawnAt = s.time + 900;
     s.events.push({ type: 'hunterdown', id: c.id });
-    if (byPlayer) { s.stats.kills++; stalkerKilledNear(s, c.x, c.z); }
+    if (byPlayer) { s.stats.kills++; stalkerKilledNear(s, c.x, c.z); lootHunter(s, c); }
     s.events.push({ type: 'kill', x: c.x, z: c.z });
   } else if (byPlayer && c.state !== 'attack' && c.state !== 'spit' && c.state !== 'emerge' && c.state !== 'burrow') { c.state = 'chase'; c.chase = 0; }
 }
@@ -1085,6 +1099,16 @@ const plural = (name) => (/s$/.test(name) ? name : name.replace(/y$/, 'ie') + 's
 const dist = (s, t) => Math.hypot(t.x - s.player.x, t.z - s.player.z);
 const nearest = (s, list) => list.reduce((best, t) => (!best || dist(s, t) < dist(s, best) ? t : best), null);
 /** The nearest ready plant or mineral of a class, as a place to go. */
+/**
+ * Find the nearest of a kind (air, food, water, gem, ore): the guide leads there until you collect one, retargeting if it is
+ * taken first. Asked again for the same kind, it stops. Returns 'on', 'off' or 'none' (none of that kind ready on this world).
+ */
+export function seek(s, cls) {
+  if (s.seek && s.seek.cls === cls && s.seek.planet === s.planet) { s.seek = null; return 'off'; }
+  if (!nearestOf(s, cls)) return 'none';
+  s.seek = { cls, planet: s.planet };
+  return 'on';
+}
 export const nearestOf = (s, cls) => { const n = nearest(s, s.nodes.filter((k) => nodeReady(s, k) && ITEMS[k.type].cls === cls)); return n && { x: n.x, z: n.z, label: ITEMS[n.type].name }; };
 const mine = (s, type) => { const b = nearest(s, s.buildings.filter((k) => k.type === type)); return b && { x: b.x, z: b.z, label: 'Your ' + BUILDINGS[type].name.toLowerCase() }; };
 const benchIfFar = (s) => (nearBuilding(s, 'workbench', 6) ? null : mine(s, 'workbench'));

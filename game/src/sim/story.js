@@ -227,7 +227,7 @@ function advance(s, step) {
 function updateOpening(s, dt) {
   const st = s.story, p = s.player;
   st.t += dt;
-  if (st.step === 'crash' && st.t > 4.5) advance(s, 'leak');            // the crash itself is shown by the view; then the alarm starts
+  if (st.step === 'crash' && st.t > 4.5 && !st.hold) advance(s, 'leak');   // the crash itself is shown by the view (hold: you are still climbing out); then the alarm starts
   // the first night: stalkers come to look at the pod, but cannot reach you beside it
   if (s.planet === 0 && st.night1 !== 'done') {
     const phase = dayPhase(s);
