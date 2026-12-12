@@ -1,12 +1,12 @@
 // Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
-// The menus: the title screen (over its picture), the pause menu over the game, and what both open: settings
+// The menus: the title screen (over its living picture, render/titlescene.js), the pause menu over the game, and what both open: settings
 // (sound, camera, screen, graphics, the saved game), the controls and changing their keys, and the credits. The game
 // itself waits while a menu is open.
 import { maker } from '../credits.js';
+import { createTitleScene } from '../render/titlescene.js';
 import { ACTIONS, PAD_CONTROLS, actionOfEvent, controlRows, keyName, keyOf, keysChanged, resetKeys, setKey, cameraSpeed, setCameraSpeed, usingPad } from './controls.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
-const TITLE_PIC = './title.webp';                 // the title screen: the logo and the title are in the picture
-new Image().src = TITLE_PIC;                      // fetched while the game loads, so the title screen opens on it
+const TITLE_PIC = './title.webp';                 // the title screen as a still picture: shown only where the living one cannot be drawn
 /** The graphics the player chose: 'full', 'light', or null (not chosen: phones and tablets start light, computers full). */
 export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
 
@@ -32,7 +32,7 @@ export function createMenu(opts) {
   function draw(focus = '') {
     const page = mode + view + confirmNew + !!copy, kept = page === drawn ? el.querySelector('.panel')?.scrollTop || 0 : 0; drawn = page;
     el.className = `menu on ${mode}`;
-    el.style.backgroundImage = mode === 'title' ? `url(${TITLE_PIC})` : '';
+    showStill();
     const back = button('back', 'Back', 'class="back"');
     if (copy) {
       el.innerHTML = `<div class="panel"><h2>Load this copy?</h2><p>${copy.about}</p><p>It replaces the game you have now. To keep that one too, go back and save a copy of it first.</p>
@@ -75,14 +75,27 @@ export function createMenu(opts) {
         <div class="row">${button('new-yes', 'Start a new game', 'class="go"')}${button('new-no', 'Back', 'class="back"')}</div></div>`;
     } else if (mode === 'title') {
       el.innerHTML = `<div class="titleblock"><div><h1>BEYOUND-U</h1><p class="by">a game by ${maker().by}</p></div><div class="buttons">
-        ${opts.hasSave ? button('continue', 'Continue', 'class="go"') : ''}${button('new', 'New game', opts.hasSave ? '' : 'class="go"')}
+        ${opts.hasSave ? button('continue', 'Continue', 'class="go"') : ''}${button('new', 'New game', opts.hasSave ? '' : 'class="go"')}<i class="line"></i>
         ${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}</div></div>`;
     } else {
       el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${button('mainmenu', 'Main menu')}</div></div>`;
     }
+    if (canvas) el.prepend(canvas);                                      // the living picture stays behind every page of the title screen
     const panel = el.querySelector('.panel'); if (panel && kept) panel.scrollTop = kept;
     (focus && el.querySelector(focus) || el.querySelector('.go, .buttons button') || el.querySelector('.picked, [data-bind]') || el.querySelector('.back'))?.focus({ preventScroll: true });
   }
+  // the title screen's living picture: made when the title opens, let go when it closes
+  let canvas = null, scene = null, noScene = false;
+  const showStill = () => { const on = mode === 'title' && noScene; el.classList.toggle('still', on); el.style.backgroundImage = on ? `url(${TITLE_PIC})` : ''; };
+  function showScene() {
+    if (canvas || noScene) return;
+    const mine = canvas = document.createElement('canvas'); mine.id = 'titlescene'; mine.setAttribute('aria-hidden', 'true');
+    createTitleScene(mine, { low: opts.low }).then((s) => {
+      if (canvas !== mine) return s.dispose();
+      scene = s; mine.classList.add('on');
+    }).catch((e) => { console.warn('The title screen is shown as a still picture', e); if (canvas === mine) { mine.remove(); canvas = null; } noScene = true; showStill(); });
+  }
+  function dropScene() { scene?.dispose(); canvas?.remove(); scene = canvas = null; }
   const leave = () => { waiting = said = ''; copy = null; refused = false; };
   /** Back from a page: changing keys goes back to the page it was opened from. */
   let keysFrom = 'settings';
@@ -148,15 +161,23 @@ export function createMenu(opts) {
     else if (view !== 'main' || confirmNew) goBack();
     else if (mode === 'pause') { close(); opts.onContinue(); }
   });
+  // up and down (or the player's own keys for walking) go through a menu's buttons, as in any game; Enter picks
+  addEventListener('keydown', (e) => {
+    if (!mode || waiting) return;
+    const code = actionOfEvent(e), step = code === 'ArrowDown' || code === 'KeyS' ? 1 : code === 'ArrowUp' || code === 'KeyW' ? -1 : 0, list = [...el.querySelectorAll('.buttons button')];
+    if (!step || !list.length) return;
+    e.preventDefault(); list[(list.indexOf(document.activeElement) + step + list.length) % list.length].focus();
+  });
 
-  function open(m) { leave(); mode = m; view = 'main'; confirmNew = false; draw(); }
-  function close() { leave(); mode = null; drawn = ''; el.className = 'menu'; el.innerHTML = ''; el.style.backgroundImage = ''; }
+  function open(m, page = 'main') { leave(); if (m === 'title') showScene(); else dropScene(); mode = m; view = page; confirmNew = false; draw(); }
+  function close() { leave(); dropScene(); mode = null; drawn = ''; el.className = 'menu'; el.innerHTML = ''; el.style.backgroundImage = ''; }
   return {
     title: () => open('title'),
-    pause: () => open('pause'),
+    pause: (page) => open('pause', page),
     close,
     get open() { return !!mode; },
     get mode() { return mode; },
+    get scene() { return scene; },
     set hasSave(v) { opts.hasSave = v; },
   };
 }

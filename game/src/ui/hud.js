@@ -96,6 +96,8 @@ export function createHud(root, state, on) {
       </div>
     </div>
     <div class="topright"><div class="chip" id="clock"></div><div class="chip threat" id="threat"></div><canvas id="minimap" width="300" height="300"></canvas><div class="chip" id="weather"></div></div>
+    <div class="sys"><button id="pausebtn" title="Pause" aria-label="Pause"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg></button>
+      <button id="setbtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M10.3 2h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9L1.5 14.3v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4L8 5.4l1.9-.8zM12 8.6a3.9 3.9 0 1 0 0 7.8 3.9 3.9 0 0 0 0-7.8z"/></svg></button></div>
     <div class="bottomleft"><div class="objectives"><div class="ohead"><img src="./icons/pickaxe.png" alt=""><span class="rolename"></span><h5>Goals</h5></div><div class="olist"></div></div></div>
     <div class="tcard"><span class="label"></span><div class="bar"><i></i></div></div>
     <div class="toasts"></div>
@@ -542,6 +544,8 @@ export function createHud(root, state, on) {
       <h4>Sound</h4><div class="volumes">${[['music', 'Music'], ['ambience', 'Surroundings'], ['effects', 'Effects']].map(([k, label]) => `<label>${label}<input type="range" min="0" max="100" data-vol="${k}" value="${Math.round((on.volume?.()[k] ?? 0.7) * 100)}"></label>`).join('')}</div>
       <h4>Controls</h4><div class="keys">${(usingPad() ? PAD_CONTROLS : controlRows(CONTROLS)).map(([k, what]) => `<kbd>${k}</kbd><span>${what}</span>`).join('')}</div>`;
   }
+  q('#pausebtn').addEventListener('click', () => on.menu?.());
+  q('#setbtn').addEventListener('click', () => on.menu?.('settings'));
   q('#helpbtn').addEventListener('pointerdown', () => setHelp(!helpEl.classList.contains('open')));
   helpBody.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) on.setVolume?.(k, e.target.value / 100); });
   q('.help .x').addEventListener('pointerdown', () => setHelp(false));

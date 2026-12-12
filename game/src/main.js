@@ -110,7 +110,7 @@ const hud = createHud(document.getElementById('hud'), state, { use: (key) => inp
   volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   shield: () => raiseShield(state), train: () => trainGuard(state), orders: (kind, col) => setOrders(state, kind, col),
   guardOrder: (id, kind, arg) => setGuardOrder(state, id, kind, arg), power: (kind) => { powerNow = kind; },
-  menu: () => menu.pause(),
+  menu: (page) => menu.pause(page),
   seek: (cls) => { const r = seek(state, cls), name = localName(state, cls); hud.toast(r === 'on' ? `Finding the nearest ${name}: follow the guide` : r === 'off' ? 'Stopped finding' : `No ${name} is ready on this world just now`, 'map'); }, waypoint: (x, z) => { state.waypoint = x === null ? null : { x, z, planet: state.planet }; }, pickSpot: (then) => { pickingSpot = then; if (!colony) toggleColony(); }, colony: () => toggleColony() });
 const space = createSpaceUi(document.getElementById('hud'), { low, materials, sound: (type) => sound.handle({ type }, state), openFaction: (id) => hud.openFaction(id), onFly: (id, kind) => fly(id, kind) });
 input.bindTouch(hud.stick, hud.act, hud.fire, hud.jump, hud.scanBtn, hud.sprintBtn, hud.flareBtn, hud.walkBtn);
