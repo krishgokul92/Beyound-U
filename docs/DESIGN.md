@@ -25,7 +25,8 @@ and hold it against everyone who comes for it. The world keeps running when you 
 | Liveliness | The world is full of computer-controlled inhabitants: creatures, traders, settlers, raiders and rival colonists that behave like players |
 | Timers | Real hours, as in most online games |
 | Look | Chunky low-poly 3D, following `MODELING_GUIDE.md`. Close camera for survival, zoomed-out camera for colony and strategy |
-| Assets | Made with Blender scripts only. Every model must pass `integrity.py` |
+| Assets | Made with Blender scripts only. Every model must pass `integrity.py`. The logo and title screen are the exception: made with GPT Image |
+| Music | Each world has its own music for day, night and danger, plus a title theme. Made with OpenArt from a written brief, one track at a time, each approved before the next (from 2026-12-12; Ember's day track is the first). `art/music/loop.py` blends a track's ending into its opening so it repeats with no gap, and lists it in `game/public/audio/manifest.json`. Where no track exists yet, the game's own generated music plays; a world with only its day track plays it at night and in danger too, and danger keeps its heartbeat drum. The logo, title screen and music are AI-generated: declare them in the Steam page's AI disclosure |
 | Platforms | PC first, tested in the browser. Phones work with touch controls, held sideways |
 | Release | Single-player on Steam. First launch: four planets and Earth (decided 2026-12-10). Multiplayer is not planned for now: it is costly |
 | Engine | Three.js in the browser, as long as performance and results hold up. Wrapped as a desktop app for Steam |

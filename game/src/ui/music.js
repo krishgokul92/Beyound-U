@@ -59,14 +59,19 @@ export function createMusic(ctx, out, files) {
       }
       nextNote += gap * (1 + Math.floor(Math.random() * 3));
     }
-    while (danger && nextBeat < now + 0.3) {                           // danger: a low heartbeat drum
+    heartbeat(danger);
+  }
+
+  function heartbeat(on) {                                             // danger: a low heartbeat drum
+    const now = ctx.currentTime;
+    if (!on) { nextBeat = now; return; }
+    while (nextBeat < now + 0.3) {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.setValueAtTime(95, nextBeat); o.frequency.exponentialRampToValueAtTime(42, nextBeat + 0.18);
       g.gain.setValueAtTime(0.22, nextBeat); g.gain.exponentialRampToValueAtTime(0.0001, nextBeat + 0.3);
       o.connect(g).connect(out); o.start(nextBeat); o.stop(nextBeat + 0.32);
       nextBeat += 0.45;
     }
-    if (!danger) nextBeat = now;
   }
 
   async function playFile(key) {
@@ -94,7 +99,8 @@ export function createMusic(ctx, out, files) {
     update() {
       const key = `${mood.kind}_${mood.danger ? 'danger' : mood.night ? 'night' : 'day'}`, fallback = `${mood.kind}_day`;
       const file = files.music[key] ? key : files.music[fallback] ? fallback : '';
-      if (file) { playFile(file); bus.gain.value = 0; } else { if (recordedKey) playFile(''); bus.gain.value = 1; schedule(); }
+      // a world with only its day track recorded plays it at night and in danger too; danger keeps its heartbeat over it
+      if (file) { playFile(file); bus.gain.value = 0; heartbeat(mood.danger && file !== key); } else { if (recordedKey) playFile(''); bus.gain.value = 1; schedule(); }
     },
   };
 }
