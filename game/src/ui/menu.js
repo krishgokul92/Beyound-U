@@ -1,7 +1,9 @@
 // Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The menus: the title screen (over its picture), the pause menu over the game, and what both open: settings
-// (sound, graphics), the controls and the credits. The game itself waits while a menu is open.
+// (sound, camera, screen, graphics, the saved game), the controls and changing their keys, and the credits. The game
+// itself waits while a menu is open.
 import { maker } from '../credits.js';
+import { ACTIONS, PAD_CONTROLS, actionOfEvent, controlRows, keyName, keyOf, keysChanged, resetKeys, setKey, cameraSpeed, setCameraSpeed, usingPad } from './controls.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
 const TITLE_PIC = './title.webp';                 // the title screen: the logo and the title are in the picture
 new Image().src = TITLE_PIC;                      // fetched while the game loads, so the title screen opens on it
@@ -10,26 +12,50 @@ export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
 
 /**
  * opts: { hasSave, low (the graphics now), controls ([[key, what]]), volume() and setVolume(part, v) for the sound,
- * onContinue(), onNew(), onMainMenu(), onRestart() (save and load the page again, for a graphics change) }.
+ * muted() and setMuted(on), canBackup() (there is a game to copy), onContinue(), onNew(), onMainMenu(),
+ * onRestart() (save and load the page again, for a graphics change), backup() (a copy of the game, as a file),
+ * readBackup(text) (what a copy holds, or null if it is not one), onRestore(text) }.
  */
+const escaped = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export function createMenu(opts) {
   const el = document.createElement('div');
   el.className = 'menu';
   document.body.appendChild(el);
-  let mode = null, view = 'main', confirmNew = false;
+  let mode = null, view = 'main', confirmNew = false, waiting = '', said = '', copy = null, refused = false;      // waiting: the control that takes the next key pressed; said: what just happened; copy: a saved copy, read and waiting for a yes
 
   const button = (act, label, extra = '') => `<button data-act="${act}" ${extra}>${label}</button>`;
-  function draw() {
+  const choice = (label, options) => `<div class="pick"><span>${label}</span><div class="choice">${options.map(([act, name, on]) => button(act, name, on ? 'class="picked" aria-pressed="true"' : 'aria-pressed="false"')).join('')}</div></div>`;
+  const slider = (label, data, value, min = 0, max = 100) => `<label>${label}<input type="range" min="${min}" max="${max}" ${data} value="${Math.round(value)}"></label>`;
+  const full = () => !!document.fullscreenElement;
+  let drawn = '';
+  /** focus: the button to stay on, when only part of a page changed. */
+  function draw(focus = '') {
+    const page = mode + view + confirmNew + !!copy, kept = page === drawn ? el.querySelector('.panel')?.scrollTop || 0 : 0; drawn = page;
     el.className = `menu on ${mode}`;
     el.style.backgroundImage = mode === 'title' ? `url(${TITLE_PIC})` : '';
     const back = button('back', 'Back', 'class="back"');
-    if (view === 'settings') {
-      const v = opts.volume(), choice = graphicsChoice() || (opts.low ? 'light' : 'full'), changed = (choice === 'light') !== opts.low;
-      el.innerHTML = `<div class="panel"><h2>Settings</h2>
-        <h4>Sound</h4><div class="volumes">${[['music', 'Music'], ['ambience', 'Surroundings'], ['effects', 'Effects']].map(([k, label]) => `<label>${label}<input type="range" min="0" max="100" data-vol="${k}" value="${Math.round((v[k] ?? 0.7) * 100)}"></label>`).join('')}</div>
-        <h4>Graphics</h4><div class="choice">${button('gfx-full', 'Full', choice === 'full' ? 'class="picked"' : '')}${button('gfx-light', 'Light', choice === 'light' ? 'class="picked"' : '')}</div>
+    if (copy) {
+      el.innerHTML = `<div class="panel"><h2>Load this copy?</h2><p>${copy.about}</p><p>It replaces the game you have now. To keep that one too, go back and save a copy of it first.</p>
+        <div class="row">${button('restore-yes', 'Load the copy', 'class="go"')}${button('restore-no', 'Back', 'class="back"')}</div></div>`;
+    } else if (view === 'settings') {
+      const v = opts.volume(), gfx = graphicsChoice() || (opts.low ? 'light' : 'full'), changed = (gfx === 'light') !== opts.low;
+      el.innerHTML = `<div class="panel settings"><h2>Settings</h2>
+        <h4>Sound</h4>${choice('All sound', [['sound-on', 'On', !opts.muted()], ['sound-off', 'Off', opts.muted()]])}
+        <div class="volumes${opts.muted() ? ' off' : ''}">${[['music', 'Music'], ['ambience', 'Surroundings'], ['effects', 'Effects']].map(([k, label]) => slider(label, `data-vol="${k}"`, (v[k] ?? 0.7) * 100)).join('')}</div>
+        <h4>Camera and controls</h4><div class="volumes">${slider('Camera speed', 'data-camera', cameraSpeed() * 100, 20, 200)}</div>
+        <div class="row keysrow">${button('keys', 'Change keys')}</div>
+        <h4>Screen</h4>${document.fullscreenEnabled ? choice('Show the game', [['screen-full', 'Full screen', full()], ['screen-window', 'In a window', !full()]]) : ''}
+        ${refused ? '<p class="note"><b class="bad">Full screen is not allowed here.</b> Open the game in your own browser to use it.</p>' : ''}
+        ${choice('Graphics', [['gfx-full', 'Full', gfx === 'full'], ['gfx-light', 'Light', gfx === 'light']])}
         <p class="note">Light: no glow and no shadows, for slower graphics. ${changed ? `It takes effect when the game starts again. ${button('restart', 'Restart now', 'class="inline"')}` : ''}</p>
+        <h4>Saved game</h4><div class="row two">${button('backup', 'Save a copy', opts.canBackup() ? '' : 'disabled')}${button('restore', 'Load a copy')}</div>
+        <p class="note">${said || 'The game saves itself in this browser. A copy is a file you keep: clearing the browser does not touch it, and it moves your game to another computer.'}</p>
+        <input type="file" accept=".json,application/json" hidden>
         <div class="row">${back}</div></div>`;
+    } else if (view === 'keys') {
+      el.innerHTML = `<div class="panel wide"><h2>Change keys</h2><p class="note" role="status">${said || (waiting ? 'Press the new key. Esc keeps the old one.' : 'Choose a control, then press the key you want for it. The arrow keys also move, and Esc always closes and pauses.')}</p>
+        <div class="binds">${ACTIONS.map(([a, what]) => `<button data-act="bind" data-bind="${a}" class="${waiting === a ? 'waiting' : ''}"><span>${what}</span><kbd class="${keyOf(a) === a ? '' : 'own'}">${waiting === a ? '…' : escaped(keyName(keyOf(a)))}</kbd></button>`).join('')}</div>
+        <div class="row">${button('keys-reset', 'Back to the first keys', keysChanged() ? '' : 'disabled')}${button('back', 'Done', 'class="back"')}</div></div>`;
     } else if (view === 'credits') {
       const m = maker();
       el.innerHTML = `<div class="panel credits"><h2>Credits</h2>
@@ -40,9 +66,10 @@ export function createMenu(opts) {
         <p class="note">${m.licence} · © ${m.year} ${m.by}</p>
         <div class="row">${back}</div></div>`;
     } else if (view === 'controls') {
-      el.innerHTML = `<div class="panel wide"><h2>Controls</h2><div class="keys">${opts.controls.map(([k, what]) => `<kbd>${k}</kbd><span>${what}</span>`).join('')}</div>
+      el.innerHTML = `<div class="panel wide"><h2>Controls</h2>${[['Keyboard and mouse', controlRows(opts.controls)], ['Controller', PAD_CONTROLS]].sort((a, b) => (usingPad() ? (a[0] === 'Controller' ? -1 : 1) : 0))
+        .map(([title, rows]) => `<h4>${title}</h4><div class="keys">${rows.map(([k, what]) => `<kbd>${escaped(k)}</kbd><span>${what}</span>`).join('')}</div>`).join('')}
         <p class="note">On a touch screen the stick moves you and the buttons round it do the rest. Hold a finger on an item in the hotbar to find the nearest one.</p>
-        <div class="row">${back}</div></div>`;
+        <div class="row">${button('keys', 'Change keys')}${back}</div></div>`;
     } else if (confirmNew) {
       el.innerHTML = `<div class="panel"><h2>Start a new game?</h2><p>Your game so far is replaced by the new one.</p>
         <div class="row">${button('new-yes', 'Start a new game', 'class="go"')}${button('new-no', 'Back', 'class="back"')}</div></div>`;
@@ -53,7 +80,29 @@ export function createMenu(opts) {
     } else {
       el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${button('mainmenu', 'Main menu')}</div></div>`;
     }
-    el.querySelector('.go, .buttons button, .back')?.focus({ preventScroll: true });
+    const panel = el.querySelector('.panel'); if (panel && kept) panel.scrollTop = kept;
+    (focus && el.querySelector(focus) || el.querySelector('.go, .buttons button') || el.querySelector('.picked, [data-bind]') || el.querySelector('.back'))?.focus({ preventScroll: true });
+  }
+  const leave = () => { waiting = said = ''; copy = null; refused = false; };
+  /** Back from a page: changing keys goes back to the page it was opened from. */
+  let keysFrom = 'settings';
+  const goBack = () => { const to = view === 'keys' ? keysFrom : 'main'; leave(); view = to; confirmNew = false; draw(); };
+  /** A copy of the game, saved as a file. */
+  function saveCopy() {
+    const { name, text } = opts.backup(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    said = `Saved as ${name}, where your browser puts downloads.`; draw('[data-act="backup"]');
+  }
+  async function openCopy(file) {
+    const text = await file.text().catch(() => ''), about = opts.readBackup(text);
+    if (about) copy = { text, about }; else said = '<b class="bad">That file is not a Beyound-U game, or it is damaged. Nothing was changed.</b>';
+    draw('[data-act="restore"]');
+  }
+  function screen(on) {
+    refused = false;
+    (on ? document.documentElement.requestFullscreen() : full() ? document.exitFullscreen() : Promise.resolve())?.catch?.(() => {});
+    if (on) setTimeout(() => { if (!full() && mode && view === 'settings') { refused = true; draw('[data-act="screen-full"]'); } }, 900);       // some browsers say no, some say nothing at all
   }
 
   el.addEventListener('click', (e) => {
@@ -63,21 +112,45 @@ export function createMenu(opts) {
     else if (act === 'new') { if (opts.hasSave) { confirmNew = true; draw(); } else { close(); opts.onNew(); } }
     else if (act === 'new-yes') { close(); opts.onNew(); }
     else if (act === 'new-no') { confirmNew = false; draw(); }
-    else if (act === 'settings' || act === 'controls' || act === 'credits') { view = act; draw(); }
-    else if (act === 'back') { view = 'main'; draw(); }
+    else if (act === 'settings' || act === 'controls' || act === 'credits') { leave(); view = act; draw(); }
+    else if (act === 'back') goBack();
+    else if (act === 'sound-on' || act === 'sound-off') { opts.setMuted(act === 'sound-off'); draw(`[data-act="${act}"]`); }
+    else if (act === 'screen-full' || act === 'screen-window') screen(act === 'screen-full');
+    else if (act === 'keys') { keysFrom = view; leave(); view = 'keys'; draw(); }
+    else if (act === 'bind') { said = ''; waiting = waiting === b.dataset.bind ? '' : b.dataset.bind; draw(`[data-bind="${b.dataset.bind}"]`); }
+    else if (act === 'keys-reset') { leave(); resetKeys(); said = 'Every control has its first key again.'; draw('.back'); }
+    else if (act === 'backup') saveCopy();
+    else if (act === 'restore') { said = ''; el.querySelector('input[type=file]').click(); }
+    else if (act === 'restore-yes') opts.onRestore(copy.text);
+    else if (act === 'restore-no') { copy = null; draw('[data-act="restore"]'); }
     else if (act === 'mainmenu') opts.onMainMenu();
-    else if (act === 'gfx-full' || act === 'gfx-light') { localStorage.setItem(GRAPHICS_KEY, act.slice(4)); draw(); }
+    else if (act === 'gfx-full' || act === 'gfx-light') { localStorage.setItem(GRAPHICS_KEY, act.slice(4)); draw(`[data-act="${act}"]`); }
     else if (act === 'restart') opts.onRestart();
   });
-  el.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) opts.setVolume(k, e.target.value / 100); });
+  el.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) opts.setVolume(k, e.target.value / 100); if ('camera' in e.target.dataset) setCameraSpeed(e.target.value / 100); });
+  el.addEventListener('change', (e) => { if (e.target.type === 'file' && e.target.files[0]) openCopy(e.target.files[0]); });
+  document.addEventListener('fullscreenchange', () => { if (mode && view === 'settings' && !copy) draw(full() ? '[data-act="screen-full"]' : '[data-act="screen-window"]'); });
+  addEventListener('beyound-keys', () => { if (mode && view === 'controls') draw(); });
+  // the new key for a control: taken before anything else hears it
   addEventListener('keydown', (e) => {
-    if (!mode || e.code !== 'Escape') return;
-    if (view !== 'main' || confirmNew) { view = 'main'; confirmNew = false; draw(); }
+    if (!mode || !waiting || e.repeat) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const a = waiting, name = (x) => ACTIONS.find(([k]) => k === x)[1];
+    if (e.code === 'Escape' || e.padAction) { waiting = ''; return draw(`[data-bind="${a}"]`); }
+    const got = setKey(a, e.code);
+    if (!got) { said = '<b class="bad">That key belongs to the browser or the game. Press another one.</b>'; return draw(`[data-bind="${a}"]`); }
+    waiting = ''; said = got === 'ok' ? `${name(a)}: ${escaped(keyName(keyOf(a)))}.` : `${name(a)}: ${escaped(keyName(keyOf(a)))}. ${name(got)} used that key and has ${escaped(keyName(keyOf(got)))} now.`;
+    draw(`[data-bind="${a}"]`);
+  }, true);
+  addEventListener('keydown', (e) => {
+    if (!mode || actionOfEvent(e) !== 'Escape') return;
+    if (copy) { copy = null; draw('[data-act="restore"]'); }
+    else if (view !== 'main' || confirmNew) goBack();
     else if (mode === 'pause') { close(); opts.onContinue(); }
   });
 
-  function open(m) { mode = m; view = 'main'; confirmNew = false; draw(); }
-  function close() { mode = null; el.className = 'menu'; el.innerHTML = ''; el.style.backgroundImage = ''; }
+  function open(m) { leave(); mode = m; view = 'main'; confirmNew = false; draw(); }
+  function close() { leave(); mode = null; drawn = ''; el.className = 'menu'; el.innerHTML = ''; el.style.backgroundImage = ''; }
   return {
     title: () => open('title'),
     pause: () => open('pause'),

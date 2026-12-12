@@ -219,8 +219,9 @@ export function createSound() {
     /** Volume of one part of the sound, 0..1: music, ambience or effects. Saved for next time. */
     setVolume(part, v) { volume[part] = v; localStorage.setItem(VOLUME_KEY, JSON.stringify(volume)); if (bus[part]) bus[part].gain.setTargetAtTime(v, ctx.currentTime, 0.05); },
     get volume() { return { ...volume }; },
-    toggle() {
-      muted = !muted;
+    toggle() { return this.setMuted(!muted); },
+    setMuted(on) {
+      muted = on;
       localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
       if (master) master.gain.value = muted ? 0 : 1;
       return muted;

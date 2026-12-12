@@ -172,7 +172,7 @@ export function createStarmap(host, { low = false } = {}) {
   // ---- input: drag turns, wheel and pinch zoom, a click picks
   const ptrs = new Map(); let down = null, pinch = 0;
   const live = () => host.classList.contains('map');
-  canvas.addEventListener('pointerdown', (e) => { if (!live()) return; canvas.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); down = { x: e.clientX, y: e.clientY, moved: 0 }; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+  canvas.addEventListener('pointerdown', (e) => { if (!live()) return; try { canvas.setPointerCapture(e.pointerId); } catch { /* not every pointer can be captured */ } ptrs.set(e.pointerId, [e.clientX, e.clientY]); down = { x: e.clientX, y: e.clientY, moved: 0 }; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
   canvas.addEventListener('pointermove', (e) => {
     const was = ptrs.get(e.pointerId); if (!was) return;
     const dx = e.clientX - was[0], dy = e.clientY - was[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]);

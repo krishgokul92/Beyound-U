@@ -935,3 +935,24 @@ body:not(.touch-on) .incolony .toasts { bottom: 166px; }   /* the colony view: m
   .menu .credits h3 { font-size: 21px; } .menu .credits .head { padding-bottom: 8px; } .menu .credits h4 { margin-top: 8px; margin-bottom: 4px; }
   .menu .credits h4 + p { font-size: 15px; line-height: 1.35; } .menu .credits .note { margin-top: 10px; } .menu .credits .row { margin-top: 10px; } }
 .story .by { margin-top: 14px; color: var(--dim); font-size: 13px; letter-spacing: .06em; }
+
+/* ---- settings, changing keys, and the controller's pointer */
+.menu .panel.settings { width: min(470px, 92vw); padding: 16px 22px; }
+.menu .settings h2 { margin-bottom: 4px; } .menu .settings h4 { margin: 11px 0 5px; } .menu .settings .note { margin: 6px 0; line-height: 1.4; } .menu .settings .row { margin-top: 10px; } .menu .settings .row button { padding: 9px 14px; }
+.menu .pick { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 10px; margin: 6px 0; }
+.menu .pick .choice button { padding: 8px 10px; font-size: 15px; }
+.menu .volumes.off { opacity: .45; }
+.menu .panel.settings .row button { font-size: 15px; }
+.menu .note { overflow-wrap: anywhere; } .menu .bad { color: #ff8d98; font-weight: 600; }
+.menu button:disabled { opacity: .45; cursor: default; }
+.menu .binds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.menu .binds button { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 10px; font-size: 14px; }
+.menu .binds kbd { min-width: 14px; text-align: center; }
+.menu .binds kbd.own { background: var(--cyan); }
+.menu .binds button.waiting { border-color: var(--cyan); } .menu .binds button.waiting kbd { background: var(--cyan); }
+@media (max-width: 520px) { .menu .binds { grid-template-columns: 1fr; } .menu .pick, .menu .volumes label { grid-template-columns: 100px 1fr; } }
+.padpoint { position: fixed; left: -15px; top: -15px; z-index: 120; width: 26px; height: 26px; border: 2px solid var(--cyan); border-radius: 50%; box-shadow: 0 0 0 1px rgba(8, 10, 16, .7), inset 0 0 0 1px rgba(8, 10, 16, .5); pointer-events: none; display: none; }
+.padpoint::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--cyan); }
+.padpoint.on { display: block; }
+body.pad-on { cursor: none; } body.pad-on kbd, body.pad-on .slot .key { white-space: nowrap; } body.pad-on .touch { display: none; }
+.opening em .nt b { color: inherit; }

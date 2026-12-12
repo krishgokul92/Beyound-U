@@ -3,6 +3,8 @@
 // a tunnel of light) and a field of drifting rock at the jump point, with salvage canisters to pick up, ending at the
 // next jump gate. A wormhole is one long run down a tunnel crossed by rifts. Arrival is the new world filling the sky.
 // Steer with WASD or the arrow keys, the mouse, or a finger. Rocks and rifts cost hull; the sim decides what that means.
+import { actionOfEvent, kbd, nameOf, usingPad } from '../ui/controls.js';
+import { sticks } from '../ui/pad.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { spaceRenderer, starShell, sprite, makeWorld, swirlTexture, pointCloud } from './space.js';
@@ -117,8 +119,8 @@ export function createFlight(host, { low = false, materials = null, sound = () =
     // ---- steering
     const keys = new Set(), aim = { x: 0, y: 0 }, vel = { x: 0, y: 0 };
     let touchAt = null;
-    const kd = (e) => { keys.add(e.code); if (e.code === 'Escape' && plan.canSkip) skip(); };
-    const ku = (e) => keys.delete(e.code);
+    const kd = (e) => { const code = actionOfEvent(e); keys.add(code); if (code === 'Escape' && plan.canSkip) skip(); };
+    const ku = (e) => keys.delete(actionOfEvent(e));
     const pm = (e) => {
       if (e.pointerType === 'mouse') { const rc = canvas.getBoundingClientRect(); aim.x = ((e.clientX - rc.left) / rc.width * 2 - 1) * BOUND.x * 1.15; aim.y = -((e.clientY - rc.top) / rc.height * 2 - 1) * BOUND.y * 1.25; return; }
       if (!touchAt) return;
@@ -133,8 +135,8 @@ export function createFlight(host, { low = false, materials = null, sound = () =
     const legs = legsFor(plan), total = flightLength(plan), jumps = legs.filter((l) => l.kind === 'jump').length;
     ui.innerHTML = `<div class="ftop"><b>${plan.fromName} <span>→</span> ${plan.toName}</b><em class="fleg"></em><div class="fbar"><i></i></div></div>
       <div class="fhull"><span>Hull</span><div><i></i></div><b>100%</b></div><div class="fsalv"><img src="./icons/crate.png" alt=""><b>0</b><span>salvage</span></div>
-      <div class="fhint">${matchMedia('(pointer: coarse)').matches ? 'Drag to steer' : 'Steer with the mouse, or WASD'} · pick up the glowing canisters · ${plan.kind === 'wormhole' ? 'dodge the orange rifts' : 'miss the rocks'}</div>
-      ${plan.canSkip ? '<button class="fskip">Skip flight <kbd>Esc</kbd></button>' : '<small class="fnoskip">Fly this route once to be able to skip it</small>'}<div class="fflash"></div><div class="ffade"></div>`;
+      <div class="fhint">${matchMedia('(pointer: coarse)').matches ? 'Drag to steer' : usingPad() ? 'Steer with the left stick' : `Steer with the mouse, or ${['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(nameOf).join(' ')}`} · pick up the glowing canisters · ${plan.kind === 'wormhole' ? 'dodge the orange rifts' : 'miss the rocks'}</div>
+      ${plan.canSkip ? '<button class="fskip">Skip flight ' + kbd('Escape') + '</button>' : '<small class="fnoskip">Fly this route once to be able to skip it</small>'}<div class="fflash"></div><div class="ffade"></div>`;
     const skipBtn = q('.fskip'); let skipped = false;
     const skip = () => { skipped = true; };
     if (skipBtn) skipBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); skip(); });
@@ -166,7 +168,7 @@ export function createFlight(host, { low = false, materials = null, sound = () =
         const k = legT / LEG[leg.kind];
         // steering, inside the lane (or the tunnel)
         const kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0), ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-        aim.x += kx * 13 * dt; aim.y += ky * 10 * dt;
+        aim.x += (kx || sticks.x) * 13 * dt; aim.y += (ky || sticks.y) * 10 * dt;
         aim.x = Math.max(-BOUND.x, Math.min(BOUND.x, aim.x)); aim.y = Math.max(-BOUND.y, Math.min(BOUND.y, aim.y));
         if (leg.kind === 'wormhole') { const d = Math.hypot(aim.x, aim.y); if (d > TUNNEL) { aim.x *= TUNNEL / d; aim.y *= TUNNEL / d; } }
         const ax = (aim.x - ship.position.x) * 9 - vel.x * 5.2, ay = (aim.y - ship.position.y) * 9 - vel.y * 5.2;

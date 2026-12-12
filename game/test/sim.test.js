@@ -2235,3 +2235,28 @@ test('recorded sound: every file listed is there, and every recording the game a
   assert.deepEqual(names({ type: 'kill', colonist: 4 }), ['hurt'], 'a person who falls does not growl');
   assert.deepEqual(names({ type: 'crafted' }), [], 'chimes stay as they are');
 });
+
+test('changing keys: prompts say the new key, two controls swap, and kept keys are refused', async () => {
+  const { setKey, resetKeys, actionOf, keyText, readKeys, controlRows, keyOf, ACTIONS } = await import('../src/ui/controls.js');
+  const { CONTROLS } = await import('../src/sim/guide.js');
+  for (const text of ['Press E to place it', 'Move with W A S D (or the left stick). Hold Shift.', 'stand beside it and hold E', 'Throw a flare (G): (hold E)', 'Press 1 2 3 to use them', 'Throw it with G: hunters stay away', 'H shows all controls'])
+    assert.equal(keyText(text), text, 'the first keys leave the text as it was');
+  assert.deepEqual(controlRows(CONTROLS), CONTROLS);
+  assert.equal(setKey('KeyE', 'KeyP'), 'ok');
+  assert.equal(actionOf('KeyP'), 'KeyE'); assert.equal(actionOf('KeyE'), '', 'the old key does nothing now'); assert.equal(actionOf('ArrowUp'), 'ArrowUp');
+  assert.equal(keyText('Press E, then hold E (hold E) beside (E)'), 'Press P, then hold P (hold P) beside (P)');
+  setKey('KeyW', 'KeyZ'); assert.equal(keyText('Move with W A S D and look'), 'Move with Z A S D and look'); setKey('KeyW', 'KeyW');
+  assert.equal(setKey('KeyE', 'KeyC'), 'KeyC', 'craft had that key');
+  assert.equal(actionOf('KeyC'), 'KeyE'); assert.equal(actionOf('KeyP'), 'KeyC', 'the two swapped');
+  assert.equal(setKey('KeyE', 'Escape'), ''); assert.equal(setKey('KeyE', 'F5'), ''); assert.equal(keyOf('KeyE'), 'KeyC');
+  resetKeys();
+  for (const [a] of ACTIONS) assert.equal(actionOf(a), a);
+  assert.deepEqual(readKeys('{"KeyE":"KeyC"}'), {}, 'one key for two controls: the first keys instead');
+  assert.deepEqual(readKeys('{"KeyE":"KeyP","Nonsense":"KeyK","KeyC":"Escape"}'), { KeyE: 'KeyP' });
+  assert.deepEqual(readKeys('not json'), {});
+});
+
+test('a saved game has no page code in it, so a copy that does can be refused', () => {
+  const s = newGame(1337); for (let i = 0; i < 200; i++) tick(s, 0.05, {});
+  assert.ok(!/<[a-z!/]/i.test(serialize(s)));
+});
