@@ -51,7 +51,6 @@ const RECORDINGS = {
   fworm: () => ({ name: 'jump', rate: 0.75 }),
   fexit: () => ({ name: 'boom', vol: 0.5, rate: 1.4 }),
   fhit: () => [{ name: 'boom', vol: 0.6, rate: 1.6 }, { name: 'harvest_metal', vol: 1.2, rate: 0.6 }],
-  crash: () => [{ name: 'rocket', vol: 0.8, rate: 1.2 }, { name: 'boom', at: 3.2 }],
 };
 
 /** The recordings an event plays on a world of this kind, or an empty list if it keeps its generated sound. */

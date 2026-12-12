@@ -28,7 +28,7 @@ export function legsFor(plan) {
 export const flightLength = (plan) => legsFor(plan).reduce((t, l) => t + LEG[l.kind], 0);
 
 let shipModel = null;
-/** The rocket as a ship in space, nose leading along its -Z (made once, then cloned). Also used by the opening's film. */
+/** The rocket as a ship in space, nose leading along its -Z (made once, then cloned). */
 export async function loadShip(materials) {
   if (shipModel) return shipModel.clone();
   try {

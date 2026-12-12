@@ -2230,7 +2230,7 @@ test('recorded sound: every file listed is there, and every recording the game a
   assert.deepEqual(names({ type: 'harvest', item: 'icemelt' }), ['harvest_rock']);
   assert.deepEqual(names({ type: 'harvest', item: 'seedtin' }), ['harvest_metal']);
   for (const type of ['use', 'hurt', 'shot', 'hit', 'flare', 'spotted', 'lunge', 'spit', 'splash', 'emerge', 'burrow', 'dig', 'bosswake', 'enraged', 'bossdown', 'bossattack',
-    'hazardhit', 'spines', 'built', 'firstnight', 'siegestart', 'launch', 'flaunch', 'fjump', 'fworm', 'fexit', 'fhit', 'crash', 'swing']) assert.ok(names({ type }).length, type);
+    'hazardhit', 'spines', 'built', 'firstnight', 'siegestart', 'launch', 'flaunch', 'fjump', 'fworm', 'fexit', 'fhit', 'swing']) assert.ok(names({ type }).length, type);
   assert.deepEqual(names({ type: 'kill' }), ['kill']);
   assert.deepEqual(names({ type: 'kill', colonist: 4 }), ['hurt'], 'a person who falls does not growl');
   assert.deepEqual(names({ type: 'crafted' }), [], 'chimes stay as they are');

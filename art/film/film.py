@@ -1,7 +1,8 @@
 # Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """The opening film, cut together: the shots in order, how one goes into the next, and the sound.
 
-Run from the repository root: python art/film/film.py <out.mp4> [--words]
+Run from the repository root: python art/film/film.py --game          (the game's two copies, in game/public/film/)
+                          or: python art/film/film.py <out.mp4> [--words]
 Needs opencv, numpy and ffmpeg. Reads art/film/shots/ and the game's own sounds (game/public/audio/); --words draws the
 opening line into the picture (the game writes it itself, so it can be read in any language).
 """
@@ -154,4 +155,11 @@ if __name__ == '__main__':
     wav = pathlib.Path(tempfile.mkdtemp()) / 'film.wav'
     sound(wav)
     if '--sound' in sys.argv: pathlib.Path(sys.argv[1]).write_bytes(wav.read_bytes())
+    elif '--game' in sys.argv:
+        whole, to = wav.with_name('film.mp4'), HERE.parents[1] / 'game' / 'public' / 'film'; to.mkdir(exist_ok=True)
+        picture(whole, wav, False)
+        tags = ['-metadata', 'title=Beyound-U - Opening film', '-metadata', 'artist=Gokulan Krishnamoorthy', '-metadata', 'copyright=(c) 2026 Gokulan Krishnamoorthy - Beyound-U - CC BY-NC 4.0 (LICENSE-ASSETS.md) - keep the credit (see NOTICE)']
+        for name, height, crf in (('opening', 1080, 25), ('opening-small', 720, 26)):
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(whole), '-vf', f'scale=-2:{height}:flags=lanczos', '-c:v', 'libx264', '-profile:v', 'high', '-crf', str(crf), '-preset', 'slower', '-pix_fmt', 'yuv420p', '-g', '48', '-c:a', 'aac', '-b:a', '160k',
+                            '-movflags', '+faststart', *tags, str(to / f'{name}.mp4')], check=True); print(name, (to / f'{name}.mp4').stat().st_size // 1024, 'KB')
     else: picture(sys.argv[1], wav, '--words' in sys.argv)

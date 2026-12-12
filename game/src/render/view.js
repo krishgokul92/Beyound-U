@@ -651,40 +651,18 @@ export async function createView(canvas, state, opts = {}) {
   flameCore.rotation.x = Math.PI; flameCore.position.y = -1.2;
   flame.add(flameCone, flameCore); flame.visible = false; scene.add(flame);
   const ease = (k) => k * k * (3 - 2 * k);
-  // ---- climbing out after the crash: from inside the open hatch to where you start, at a dazed walk
-  const OUT = { wait: 1.0, from: 0.5, speed: 1.35, after: 0.6 };              // seconds after the impact; metres from the pod's middle; m/s
-  /** Where you are while climbing out: null outside the crash, { shown: false } before you appear, else your place and facing. */
-  function stepOut(s) {
-    if (!cine || cine.kind !== 'crash') return null;
-    const c = cine, p = s.player, dx = p.x - POD.x, dz = p.z - POD.z, d = Math.hypot(dx, dz) || 1, hx = dx / d, hz = dz / d;
-    const t0 = c.dur + OUT.wait, len = Math.max(0.5, d - OUT.from), walk = len / OUT.speed;
-    if (c.t < t0) return { shown: false, t0, walk, hx, hz };
-    const k = Math.min(1, (c.t - t0) / walk), at = OUT.from + len * k;
-    return { shown: true, x: POD.x + hx * at, z: POD.z + hz * at, yaw: Math.atan2(hx, hz), k, done: k >= 1, t0, walk, hx, hz };
-  }
+  // ---- after the opening film, which ends on your hand in the sand: you get up, your pod burning behind you, and the view draws back to where you play from
+  const WAKE = { kneel: 1.5, dur: 4.6 };
   function runCine(s, dt) {
     const c = cine;
     c.t += dt;
     const k = Math.min(1, c.t / c.dur), ground = heightAt(seed, c.m.position.x, c.m.position.z);
     let lift;
-    if (c.kind === 'crash') {                                                                  // your pod comes in hot and hits hard
-      const k2 = Math.min(1, c.t / c.dur), fall = (1 - k2) ** 1.5;
-      c.m.position.set(POD.x + 40 * fall, ground + 90 * fall, POD.z - 25 * fall);
-      c.m.rotation.z = 0.5 * fall; flame.visible = false;
-      if (k2 < 1) { if (Math.random() < 0.9) { fx.puff(c.m.position.x, c.m.position.y + 1, c.m.position.z, '#4A3A3A', 0.9); fx.burst(c.m.position.x, c.m.position.y, c.m.position.z, '#FF8A2A', 2, 1.5); } }
-      else if (!c.done) { c.done = true; c.m.rotation.z = 0.12; shakeAt(POD.x, POD.z, 1.6); fx.shockwave({ position: c.m.position.clone() }, '#FF8A2A'); fx.burst(POD.x, ground + 1, POD.z, '#FF8A2A', 30, 6);
-        for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283; fx.puff(POD.x + Math.sin(a) * 3, ground + 0.3, POD.z + Math.cos(a) * 3, look.dust, 1); } }
-      const out = stepOut(s), homeDist = cam.dist, homePitch = cam.pitch;
-      focus.copy(c.m.position); focus.y += 1.5; cam.dist = 16 + 40 * fall; cam.pitch = 0.22 + 0.3 * fall;
-      if (out.shown) {                                         // you climb out: the camera comes down behind you
-        const e = out.k * out.k * (3 - 2 * out.k), y = heightAt(seed, out.x, out.z) + 1.35;
-        if (c.yaw0 === undefined) c.yaw0 = cam.yaw;
-        const behind = Math.atan2(-out.hx, -out.hz), turn = ((behind - c.yaw0) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
-        cam.yaw = c.yaw0 + turn * e;
-        focus.set(c.m.position.x + (out.x - c.m.position.x) * (0.35 + 0.65 * e), (c.m.position.y + 1.5) + (y - c.m.position.y - 1.5) * e, c.m.position.z + (out.z - c.m.position.z) * (0.35 + 0.65 * e));
-        cam.dist = 16 + (homeDist - 16) * e; cam.pitch = 0.22 + (homePitch - 0.22) * e;
-      }
-      if (out.done && c.t >= out.t0 + out.walk + OUT.after) { cine = null; c.resolve(); }
+    if (c.kind === 'wake') {
+      const p = s.player, e = ease(Math.min(1, c.t / c.dur)), dist = cam.dist, pitch = cam.pitch;
+      focus.set(p.x, standAt(s, p.x, p.z) + 0.55 + 0.8 * e, p.z);
+      cam.yaw = c.yaw + 1.05 * (1 - e); cam.dist = 2.5 + (dist - 2.5) * e; cam.pitch = 0.05 + (pitch - 0.05) * e;
+      if (c.t >= c.dur) { cine = null; c.resolve(); }
       return;
     }
     if (c.kind === 'launch') lift = c.t < 0.9 ? 0 : (c.t - 0.9) ** 2.2 * 7;                  // engines roar, then it climbs faster and faster
@@ -707,8 +685,12 @@ export async function createView(canvas, state, opts = {}) {
     if ((c.kind === 'launch' && c.t >= c.dur) || (c.kind === 'land' && c.t >= c.dur + 1.2)) { cine = null; flame.visible = false; c.resolve(); }
   }
   /** Lift off: resolves when the rocket is out of sight. */
-  /** The opening: your pod falls burning from the sky. Resolves when you climb out. */
-  const crash = () => new Promise((resolve) => { cine = { kind: 'crash', t: 0, dur: 3.2, m: pod, resolve }; });
+  /** The first moments of a new game. Resolves when you may move. */
+  const wake = () => new Promise((resolve) => {
+    const p = state.player, away = Math.atan2(p.x - POD.x, p.z - POD.z);
+    p.yaw = away + Math.PI; pod.rotation.z = 0.12;                            // you face the pod, which came down crooked
+    cine = { kind: 'wake', t: 0, dur: WAKE.dur, m: pod, yaw: away + 0.3, resolve };
+  });
   const launch = (building) => new Promise((resolve) => { const v = built.get(building.id); if (!v) return resolve(); cine = { kind: 'launch', t: 0, dur: 4.2, m: v.m, resolve }; });
   /** Come down onto the rocket's spot: resolves once you have stepped out. */
   const landing = () => new Promise((resolve) => { pendingLanding = resolve; });
@@ -911,15 +893,13 @@ export async function createView(canvas, state, opts = {}) {
       astro.root.rotation.copy(rover.rotation);
     } else astro.root.position.set(p.x, py + (p.y || 0), p.z);
     astro.root.visible = !(cine && (cine.kind === 'launch' || (cine.kind === 'land' && cine.t < cine.dur)));     // you are inside the rocket
-    const out = stepOut(s);                            // the opening: in the pod, then climbing out of it
-    if (out) { astro.root.visible = out.shown; if (out.shown) { astro.root.position.set(out.x, standAt(s, out.x, out.z), out.z); astro.root.rotation.set(0, out.yaw, 0); } }
     const swinging = p.swingTimer > 0, mining = (!!p.harvest && p.tools.pickaxe && !!env.nodes[p.harvest.type]?.mined) || (swinging && (p.tools.pickaxe || p.tools.drill));
     held.pickaxe.visible = mining && p.dead <= 0;
     held.blaster.visible = p.fireTimer > 0 && p.speed === 0 && p.dead <= 0;
     oneShotT = Math.max(0, oneShotT - dt);
     const carrying = p.inventory.part > 0 && !s.buildings.some((b) => b.type === 'rocket') && astro.has('Carry');   // rocket parts are carried home in your arms
     carried.visible = carrying && p.speed > 0 && !p.harvest && !swinging && oneShotT <= 0 && p.dead <= 0 && !p.driving && !((p.y || 0) > 0.25);
-    if (out && out.shown) astro.play(out.done ? 'Idle' : 'Walk', out.done ? 1 : OUT.speed / 0.94);
+    if (cine && cine.kind === 'wake') { if (cine.t < WAKE.kneel) astro.play('Harvest', 0.7); else astro.play('Idle'); }
     else if (oneShotT > 0 && p.dead <= 0 && !p.driving) { /* a one-shot clip (a flinch, a hop, a wave) plays to its end */ }
     else if (p.dead > 0) astro.play('Death', 1.25, true);
     else if ((p.y || 0) > 0.25 && p.tools.jetpack && astro.has('Fly')) astro.play('Fly', 1);
@@ -982,7 +962,10 @@ export async function createView(canvas, state, opts = {}) {
     jetpack.visible = !!p.tools.jetpack && !p.driving;
     jetFlame.visible = jetpack.visible && !!p.thrusting;
     if (jetFlame.visible) { jetpack.getWorldPosition(jetFlame.position); jetFlame.position.y -= 0.45; jetFlame.scale.set(1, 0.8 + Math.random() * 0.6, 1); if (Math.random() < 0.4) fx.puff(jetFlame.position.x, jetFlame.position.y - 0.4, jetFlame.position.z, '#FFD2A0', 0.12); }
-    if (s.planet === 0 && ['crash', 'leak', 'beacon'].includes(s.story.step) && Math.random() < dt * 5 && !cine) fx.puff(POD.x + (Math.random() - 0.5), heightAt(seed, POD.x, POD.z) + 2.4, POD.z + (Math.random() - 0.5), '#3A3438', 0.35);
+    if (s.planet === 0 && ['crash', 'leak', 'beacon'].includes(s.story.step) && (!cine || cine.kind === 'wake')) {                  // your pod burns until its beacon is mended
+      if (Math.random() < dt * 14) fx.puff(POD.x + (Math.random() - 0.5), heightAt(seed, POD.x, POD.z) + 2.4, POD.z + (Math.random() - 0.5), '#3A3438', 0.35);
+      if (Math.random() < dt * 5) fx.burst(POD.x + (Math.random() - 0.5), heightAt(seed, POD.x, POD.z) + 2.2, POD.z + (Math.random() - 0.5), '#FF8A2A', 2, 1.4);
+    }
     if (lava) lava.material.color.setRGB(1.45 + 0.2 * Math.sin(t * 1.3), 0.4 + 0.07 * Math.sin(t * 2.1), 0.06);
     weather(s, dt);
     syncNodes(s);
@@ -1055,5 +1038,5 @@ export async function createView(canvas, state, opts = {}) {
   renderer.info.autoReset = false;
   let stats = { calls: 0, triangles: 0 };
   const render = () => { renderer.info.reset(); composer ? composer.render() : renderer.render(scene, camera); stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
-  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, crash, setSelected, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
+  return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, wake, setSelected, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
 }

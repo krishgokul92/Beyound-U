@@ -129,7 +129,6 @@ export function createHud(root, state, on) {
     <div class="restveil"><b>Resting</b><span></span><em>Move to get up</em></div>
     <div class="story"></div>
     <div class="dmg"></div>
-    <div class="opening"><div class="card"><h2></h2><p></p></div><em><span class="nt">Click or ${kbd('Space', 'b')} for the next · ${kbd('Escape', 'b')} skips</span><span class="tt">Tap for the next</span></em><button class="skip">Skip</button><i class="flash"></i></div>
     <div class="powers"></div>
     <div class="resbar"></div><div class="buildbar"></div>
     <div class="bpanel"><header><img alt=""><span class="t"></span><button class="x">×</button></header><div class="body"></div></div>
@@ -719,47 +718,6 @@ export function createHud(root, state, on) {
       el.querySelector('b').textContent = held[i] && cd[i] ? cd[i] : '';
     });
   }
-  // ---- the opening: the story of Earth in four cards, each over a shot of the film (render/story.js), then the crash
-  const INTRO = [
-    ['earth', 'Earth', 'For a hundred years the air thinned and the seas rose. Then nothing would grow.'],
-    ['exodus', 'The exodus', 'The last of us left in arks, each one for a different star.'],
-    ['halcyon', 'The Halcyon', 'Ours found four worlds round one small sun, and on every world an altar older than us.'],
-    ['fall', 'Something went wrong', 'The Halcyon broke apart in orbit. Your pod is going down.'],
-  ];
-  const introEl = q('.opening');
-  /** film: { show(shot), update(dt), render() } or null (the cards alone, on black); seconds: how long each shot runs. */
-  function playIntro(film, seconds, done) {
-    let i = -1, shown = 0, last = 0, frame = 0, over = false, ending = 0;
-    const finish = () => {
-      if (over) return; over = true; cancelAnimationFrame(frame);
-      introEl.classList.remove('open', 'film', 'flashing'); removeEventListener('keydown', key); introEl.removeEventListener('pointerdown', tap); done();
-    };
-    const next = () => {
-      if (ending) return;
-      if (++i >= INTRO.length) { ending = 1; introEl.classList.add('flashing'); return; }          // a white flash, then the ground
-      const [shot, title, text] = INTRO[i], len = seconds[shot] || 6;
-      film?.show(shot);
-      introEl.querySelector('h2').textContent = title; introEl.querySelector('p').textContent = text;
-      const card = introEl.querySelector('.card'); card.style.setProperty('--len', len + 's'); card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
-      shown = 0;
-    };
-    const key = (e) => { const code = actionOfEvent(e); if (code === 'Escape') finish(); else if (['Space', 'Enter', 'ArrowRight', 'NumpadEnter'].includes(code)) next(); };
-    const tap = (e) => { if (e.target.closest('.skip')) finish(); else next(); };
-    // the time counts only in frames that are drawn, so a hidden tab or window holds the story where it is
-    const tick = (now) => {
-      if (over) return;
-      const dt = last ? Math.min(50, now - last) : 0; last = now;
-      if (ending) { if ((ending += dt) > 900) return finish(); }
-      else if ((shown += dt) >= (seconds[INTRO[i][0]] || 6) * 1000) next();
-      if (film) { film.update(dt / 1000); film.render(); }
-      if (!over) frame = requestAnimationFrame(tick);
-    };
-    introEl.classList.toggle('film', !!film);
-    introEl.classList.add('open');
-    addEventListener('keydown', key); introEl.addEventListener('pointerdown', tap);
-    next();
-    frame = requestAnimationFrame(tick);
-  }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
   let bannerRaw = '';
@@ -1157,5 +1115,5 @@ export function createHud(root, state, on) {
   }
   return { get storyOpen() { return storyEl.classList.contains('open'); }, closeStory: () => { const b = storyEl.querySelector('button[data-end="continue"]'); if (b) storyEl.className = 'story'; }, update, handle, toast, stick: q('#stick'), act: q('#act'), fire: q('#t-fire'), jump: q('#t-jump'), scanBtn: q('#t-scan'), walkBtn: q('#t-walk'), sprintBtn: q('#t-sprint'), flareBtn: q('#t-flare'), toggleCraft: () => setCraft(!craftOpen), closeCraft: () => { const was = craftOpen || talkOpen; setCraft(false); setTalk(false); return was; }, get advice() { return advice; }, toggleHome: () => setHome(!goingHome),
     toggleHelp: () => setHelp(!helpEl.classList.contains('open')), closeHelp: () => { const was = helpEl.classList.contains('open'); setHelp(false); return was; },
-    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, playIntro, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
+    toggleTalk: () => setTalk(!talkOpen && !!talkTarget(state)), get talking() { return talkOpen; }, selectBuilding, openFaction, closeFaction: () => { const was = fSel !== null; fSel = null; fpanel.classList.remove('open'); return was; }, toggleMap, selection: drawSelection, closeMap: () => { const was = rm.open; setMap(false); return was; } };
 }

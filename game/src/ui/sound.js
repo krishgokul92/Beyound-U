@@ -140,7 +140,6 @@ export function createSound() {
     rescued: () => chime([392, 523, 659, 784, 1047], 0.2, 0.12, 'sine'),
     codex: () => { tone(1320, 1760, 0.12, 0.12, 'sine'); tone(1760, 1760, 0.2, 0.1, 'sine', 0.12); },
     collection: () => { for (const [i, f] of [523, 659, 784, 1047, 1319].entries()) tone(f, f, 1.6, 0.11, 'sine', i * 0.12); },
-    crash: () => { hiss(80, 3, 0.6, 0, 0.5); tone(900, 120, 3, 0.18, 'sawtooth'); hiss(200, 1.6, 1.0, 3.2, 0.6); tone(70, 30, 1.6, 0.6, 'sine', 3.2); },
     scan: () => { tone(1200, 2400, 0.5, 0.16, 'sine'); tone(600, 1200, 0.9, 0.1, 'triangle', 0.1); },
     found: () => chime([988, 1319], 0.12, 0.08, 'sine'),
     loot: (v, ev) => ({ common: () => chime([660, 880], 0.16), rare: () => chime([660, 880, 1175], 0.2), epic: () => chime([523, 784, 1047, 1568], 0.22, 0.09), legendary: () => chime([523, 659, 784, 1047, 1319, 1568], 0.24, 0.08) }[ev.rarity])(),

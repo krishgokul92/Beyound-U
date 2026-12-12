@@ -606,15 +606,6 @@ body.resting .guide, body.resting .tcard, body.resting .toasts { opacity: .35; }
 .haspowers .siegebar { bottom: 204px; }
 @media (max-height: 520px) { .powers { bottom: 58px; } .siegebar { bottom: 64px; } .haspowers .siegebar { bottom: 104px; } }
 
-/* ---- the opening cards ---- */
-.opening { position: fixed; inset: 0; display: none; place-content: center; justify-items: center; background: radial-gradient(ellipse at center, #141a2a 0%, #05060b 70%); z-index: 90; pointer-events: auto; text-align: center; padding: 30px; }
-.opening.open { display: grid; }
-.opening .card { max-width: 620px; opacity: 0; }
-.opening .card.show { animation: introcard var(--len, 4.2s) ease both; }
-@keyframes introcard { 0% { opacity: 0; transform: translateY(8px); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-.opening h2 { margin: 0 0 12px; font-size: 32px; letter-spacing: 4px; color: #ffd8a8; text-transform: uppercase; font-weight: 600; }
-.opening p { margin: 0; font-size: 19px; line-height: 1.55; color: #d9d2c6; font-family: Georgia, serif; }
-.opening em { position: absolute; bottom: 24px; left: 0; right: 0; color: var(--dim); font-style: normal; font-size: 13px; }
 
 /* ---- space: the star map and the flight, on their own canvas over the game ---- */
 .space { position: absolute; inset: 0; z-index: 95; display: none; background: #03040a; pointer-events: auto; }
@@ -804,7 +795,6 @@ body.touch-on .incolony #helpbtn, body.touch-on .incolony #homebtn { display: no
   .incolony .resbar i { display: none; }                                                 /* no per-hour rates: the bar fits beside the clock */
 }
 @media (max-height: 520px) { body.touch-on .incolony .banner { top: 92px; left: calc((100vw + 144px) / 2); max-width: calc(100vw - 432px); } }
-.opening .tt { display: none; } body.touch-on .opening .tt { display: inline; } body.touch-on .opening .nt { display: none; }
 /* a phone held sideways: banners sit high, in smaller type, between the messages on the left and the touch buttons on the right */
 @media (max-height: 520px) {
   .banner { top: 78px; } .banner small { font-size: 12px; }
@@ -864,20 +854,6 @@ body.touch-on .incolony #helpbtn, body.touch-on .incolony #homebtn { display: no
 #t-walk img { width: 20px; height: 20px; } #t-walk span { font-size: 9px; line-height: 1; }
 body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan), 0 0 14px rgba(59, 243, 250, .5); color: var(--cyan); }
 
-/* ---- the opening's film: the cards become subtitles over it, low on the screen; Skip in the corner; a white flash to the ground */
-#film { position: fixed; inset: 0; width: 100%; height: 100%; display: none; z-index: 89; }
-#film.on { display: block; }
-.opening.film { background: none; place-content: end center; padding-bottom: 11vh; }
-.opening.film .card { max-width: min(720px, 88vw); padding: 14px 26px 16px; border-radius: 14px; background: radial-gradient(ellipse at center, rgba(5, 6, 11, .62) 0%, rgba(5, 6, 11, 0) 72%); }
-.opening.film h2 { font-size: clamp(22px, 3.2vw, 30px); text-shadow: 0 2px 12px #000; }
-.opening.film p { font-size: clamp(15px, 2vw, 19px); text-shadow: 0 1px 8px #000; }
-.opening .skip { position: absolute; right: 22px; bottom: 18px; font: inherit; font-size: 14px; padding: 7px 16px; border-radius: 10px; border: 1px solid var(--line);
-  background: rgba(22, 26, 34, .6); color: var(--dim); cursor: pointer; }
-.opening .skip:hover { color: var(--text); border-color: var(--amber); }
-.opening .flash { position: absolute; inset: 0; background: #fff3e0; opacity: 0; pointer-events: none; }
-.opening.flashing .flash { animation: introflash .9s ease-in forwards; }
-@keyframes introflash { to { opacity: 1; } }
-@media (max-height: 520px) { .opening.film { padding-bottom: 6vh; } .opening .skip { right: 14px; bottom: 10px; } }
 
 /* ---- the menus: the title screen over the four worlds, the pause menu over the game, and settings and controls from either */
 .menu { position: fixed; inset: 0; z-index: 93; display: none; color: var(--text); }
@@ -940,7 +916,7 @@ body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(-
 .sys { position: absolute; top: 14px; right: 194px; display: flex; gap: 8px; z-index: 3; }
 .sys button { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; pointer-events: auto; }
 .sys button:hover, .sys button:focus-visible { color: var(--amber); border-color: var(--amber); outline: none; } .sys svg { width: 20px; height: 20px; }
-body.cine .sys { display: none; }
+body.cine .sys, body.cine .tags { display: none; }
 body.touch-on .sys button { width: 40px; height: 40px; border-radius: 50%; }
 @media (min-width: 901px) and (max-width: 1180px) and (min-height: 521px) { body:not(.touch-on) .guide { left: 316px; right: 290px; transform: none; max-width: none; } }
 @media (min-height: 521px) { body.touch-on .sys { left: 106px; right: auto; top: 142px; } }                              /* touch screens: in a row with help and home */
@@ -983,4 +959,18 @@ body:not(.touch-on) .incolony .toasts { bottom: 166px; }   /* the colony view: m
 .padpoint::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--cyan); }
 .padpoint.on { display: block; }
 body.pad-on { cursor: none; } body.pad-on kbd, body.pad-on .slot .key { white-space: nowrap; } body.pad-on .touch { display: none; }
-.opening em .nt b { color: inherit; }
+
+/* ---- the opening film: over everything, black round it; its words low in the picture; Skip in the corner, gone while nobody moves */
+.film { position: fixed; inset: 0; z-index: 92; background: #000; display: grid; overflow: hidden; }
+.film video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@media (max-aspect-ratio: 3/2), (min-aspect-ratio: 22/10) { .film video { object-fit: contain; } }          /* far from the film's shape: all of it, with black beside it */
+.film .words { position: absolute; left: 0; right: 0; bottom: max(8vh, 30px); margin: 0; padding: 0 20px; text-align: center; font: italic clamp(15px, 2.3vw, 34px)/1.5 Georgia, serif; color: #fbeede; text-shadow: 0 1px 3px #000, 0 0 16px rgba(0, 0, 0, .9), 0 0 40px rgba(0, 0, 0, .6); pointer-events: none; }
+.film .words span { display: block; }
+.film .skip, .film .begin { position: absolute; font: inherit; font-size: 14px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: rgba(22, 26, 34, .6); color: var(--text); cursor: pointer; transition: opacity .4s; }
+.film .skip { right: max(22px, env(safe-area-inset-right)); bottom: 18px; } .film .skip:hover { border-color: var(--amber); } .film kbd { background: var(--amber); color: #1a1d24; border-radius: 5px; padding: 1px 6px; margin-left: 4px; font: inherit; font-size: 12px; font-weight: 700; }
+.film.idle { cursor: none; } .film.idle .skip { opacity: 0; } body.touch-on .film.idle .skip { opacity: .45; }
+.film .begin { place-self: center; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 18px; padding: 14px 26px; display: none; } .film.ask .begin { display: block; } .film.ask .begin:hover { border-color: var(--amber); }
+.film .wait { position: absolute; left: 50%; top: 50%; opacity: 0; transition: opacity .5s .8s; } .film.waiting:not(.ask) .wait { opacity: 1; } .film .wait i { display: block; width: 34px; height: 34px; margin: -17px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .18); border-top-color: var(--amber); animation: filmwait 1s linear infinite; }
+@keyframes filmwait { to { transform: rotate(1turn); } }
+.film.leaving { pointer-events: none; animation: filmleave 1.4s ease-in forwards; } .film.leaving > * { opacity: 0 !important; transition: none; }
+@keyframes filmleave { 25% { opacity: 1; } to { opacity: 0; } }

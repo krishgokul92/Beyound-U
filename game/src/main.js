@@ -15,7 +15,7 @@ import { createSound } from './ui/sound.js';
 import { createMenu, graphicsChoice } from './ui/menu.js';
 import { createPad } from './ui/pad.js';
 import { announce } from './credits.js';
-import { createStory, SHOTS } from './render/story.js';
+import { playFilm } from './ui/film.js';
 import { CONTROLS } from './sim/guide.js';
 import { POD } from './sim/world.js';
 
@@ -119,40 +119,23 @@ if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-
 document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
 const view = await createView(canvas, state, { low });
 
-// ---- the film (the opening's story) has its own canvas over the game's
-let film = null, filmCanvas = null;
-async function openFilm() {
-  if (!film) {                                       // a fresh canvas each time: the last one's context was let go
-    filmCanvas?.remove();
-    filmCanvas = document.createElement('canvas'); filmCanvas.id = 'film';
-    document.getElementById('hud').prepend(filmCanvas);                       // in the HUD's layer, under the opening's cards
-    film = await createStory(filmCanvas, { low, materials, planets: state.planets }).catch((e) => { console.warn('The film could not start', e); return null; });
-  }
-  filmCanvas.classList.toggle('on', !!film);
-  return film;
-}
-function closeFilm() { filmCanvas?.classList.remove('on'); film?.dispose(); film = null; }
-
-// a new game opens on the story of Earth, then the crash, then you climb out of the pod; the world waits for all of it
+// ---- a new game opens on the film (ui/film.js), which ends with your hand in the sand; then you get up beside your pod
 let intro = false;
-const startCrash = () => {
-  cinematic = true; state.story.hold = true;                         // the suit alarm waits until you are out
-  view.crash().then(() => {
-    cinematic = false; state.story.hold = false;
-    const p = state.player; p.yaw = Math.atan2(p.x - POD.x, p.z - POD.z);    // facing the way you walked out
-  });
-  setTimeout(() => sound.handle({ type: 'crash' }, state), 200);
-};
-async function playStory() {
-  intro = true;
-  hud.playIntro(await openFilm(), SHOTS, () => { intro = false; closeFilm(); startCrash(); });
+function wakeUp() {
+  cinematic = true; state.story.hold = true;                         // the suit alarm waits until you stand
+  view.wake().then(() => { cinematic = false; state.story.hold = false; });
 }
-/** Into the game: the opening for a new game, the crash for one saved mid-crash, or straight on. */
+function playOpening() {
+  intro = true;
+  const v = sound.volume;
+  playFilm(document.body, { small: low || Math.min(innerWidth, innerHeight) < 520, volume: sound.muted ? 0 : Math.max(v.music, v.effects), done: () => { intro = false; wakeUp(); } });
+}
+/** Into the game: the opening film for a new game, getting up for one saved before you stood, or straight on. */
 function begin() {
   started = true;
   if (navigator.userAgentData) navigator.storage?.persist?.();          // ask the browser not to clear the saved game to make room (Chromium decides by itself; others would ask the player)
-  if (state.story.step === 'crash' && state.played < 0.5) playStory();
-  else if (state.story.step === 'crash') startCrash();
+  if (state.story.step === 'crash' && state.played < 0.5) playOpening();
+  else if (state.story.step === 'crash') wakeUp();
 }
 const dayOf = (s) => Math.floor(s.time / DAY_LENGTH) + 1;
 /** What a saved copy holds, in a line, or null if it is not one. The game never writes page code into a save, so a file with any was changed to slip it onto the page. */
@@ -161,8 +144,8 @@ function readBackup(text) {
 }
 const menu = createMenu({
   hasSave, low, controls: CONTROLS, volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
-  onContinue: () => { input.read(); if (started) return; closeFilm(); begin(); },
-  onNew: () => { if (hasSave || started) { save(); location.replace(location.pathname + '?new'); } else { closeFilm(); begin(); } },
+  onContinue: () => { input.read(); if (!started) begin(); },
+  onNew: () => { if (hasSave || started) { save(); location.replace(location.pathname + '?new'); } else begin(); },
   onMainMenu: () => { save(); menu.title(); },
   onRestart: () => { save(); location.reload(); },
   muted: () => sound.muted, setMuted: (on) => sound.setMuted(on),
