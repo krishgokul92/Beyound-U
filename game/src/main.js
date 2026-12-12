@@ -115,7 +115,7 @@ if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-
 document.getElementById('loading-text').textContent = `Landing on ${planetNow(state).name}…`;
 const view = await createView(canvas, state, { low });
 
-// ---- the film (the opening's story, and the title screen's four worlds) has its own canvas over the game's
+// ---- the film (the opening's story) has its own canvas over the game's
 let film = null, filmCanvas = null;
 async function openFilm() {
   if (!film) {                                       // a fresh canvas each time: the last one's context was let go
@@ -153,12 +153,12 @@ const menu = createMenu({
   hasSave, low, controls: CONTROLS, volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   onContinue: () => { input.read(); if (started) return; closeFilm(); begin(); },
   onNew: () => { if (hasSave || started) { save(); location.replace(location.pathname + '?new'); } else { closeFilm(); begin(); } },
-  onMainMenu: async () => { save(); menu.close(); (await openFilm())?.show('title'); menu.title(); },
+  onMainMenu: () => { save(); menu.title(); },
   onRestart: () => { save(); location.reload(); },
 });
 // a page loaded to go on after a flight, or to start at once (?new, ?play), skips the title screen
 if (state.justLanded || params.has('new') || params.has('play') || params.has('skipintro')) begin();
-else { (await openFilm())?.show('title'); menu.title(); }
+else menu.title();
 if (state.justLanded) {
   delete state.justLanded;
   cinematic = true;
@@ -180,9 +180,9 @@ function react(ev) {
 }
 function frame(dt) {
   if (intro) { input.read(); return; }                 // the opening's film has the screen
-  if (menu.open) {                                     // a menu: the world waits behind it, or the film's four worlds turn
+  if (menu.open) {                                     // a menu: the world waits behind it (the title screen covers it all)
     input.read();
-    if (film && menu.mode === 'title') { film.update(dt); film.render(); } else view.render();
+    if (menu.mode !== 'title') view.render();
     return;
   }
   if (flying) { input.read(); return; }

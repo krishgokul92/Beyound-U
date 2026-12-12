@@ -1,8 +1,10 @@
 // Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
-// The menus: the title screen (over the film's four worlds), the pause menu over the game, and what both open: settings
+// The menus: the title screen (over its picture), the pause menu over the game, and what both open: settings
 // (sound, graphics), the controls and the credits. The game itself waits while a menu is open.
 import { maker } from '../credits.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
+const TITLE_PIC = './title.webp';                 // the title screen: the logo and the title are in the picture
+new Image().src = TITLE_PIC;                      // fetched while the game loads, so the title screen opens on it
 /** The graphics the player chose: 'full', 'light', or null (not chosen: phones and tablets start light, computers full). */
 export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
 
@@ -19,6 +21,7 @@ export function createMenu(opts) {
   const button = (act, label, extra = '') => `<button data-act="${act}" ${extra}>${label}</button>`;
   function draw() {
     el.className = `menu on ${mode}`;
+    el.style.backgroundImage = mode === 'title' ? `url(${TITLE_PIC})` : '';
     const back = button('back', 'Back', 'class="back"');
     if (view === 'settings') {
       const v = opts.volume(), choice = graphicsChoice() || (opts.low ? 'light' : 'full'), changed = (choice === 'light') !== opts.low;
@@ -74,7 +77,7 @@ export function createMenu(opts) {
   });
 
   function open(m) { mode = m; view = 'main'; confirmNew = false; draw(); }
-  function close() { mode = null; el.className = 'menu'; el.innerHTML = ''; }
+  function close() { mode = null; el.className = 'menu'; el.innerHTML = ''; el.style.backgroundImage = ''; }
   return {
     title: () => open('title'),
     pause: () => open('pause'),

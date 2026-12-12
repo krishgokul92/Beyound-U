@@ -8,3 +8,5 @@ __pycache__/
 # machine-specific
 .DS_Store
 Thumbs.db
+# logo and title screen drafts that were not chosen (art/logo/title-screen.png is the one in the game)
+art/logo/options/

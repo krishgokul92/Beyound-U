@@ -11,7 +11,7 @@ Design, code, art, worlds and sound by Gokulan Krishnamoorthy. Credits: `CREDITS
     npm install
     npm run dev        # then open http://localhost:5183
 
-The game opens on its title screen: Continue, New game, Settings (sound, and Full or Light graphics) and Controls. A new game plays the opening film (Earth dying, the arks leaving, the Halcyon reaching its four worlds and breaking apart over Nerith), then the crash, then you climb out of the pod. Esc pauses (or Menu in the help panel on a touch screen). Add `?new` to the address to start a fresh game at once, `?q=low` for the low-quality mode.
+The game opens on its title screen: Continue, New game, Settings (sound, and Full or Light graphics), Controls and Credits. A new game plays the opening film (Earth dying, the arks leaving, the Halcyon reaching its four worlds and breaking apart over Nerith), then the crash, then you climb out of the pod. Esc pauses (or Menu in the help panel on a touch screen). Add `?new` to the address to start a fresh game at once, `?q=low` for the low-quality mode.
 
 Controls: WASD or arrows to move (hold Shift to sprint, which uses stamina; X walks on without holding W, and W, S or X stops it), Space to jump (or fly, with a jetpack), drag to turn the camera, wheel to zoom,
 hold E to harvest or mine (at a rover bay, hold E to call your rover home; on Earth, hold E at the Engine to wake its next stage), 1 / 2 / 3 / 4 to use whatever you carry for air, food, water and healing (each planet has its own plants), C to craft, E to place a

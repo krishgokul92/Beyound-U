@@ -883,8 +883,11 @@ body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(-
 .menu { position: fixed; inset: 0; z-index: 93; display: none; color: var(--text); }
 .menu.on { display: grid; }
 .menu.pause { background: rgba(8, 10, 16, .55); }
-.menu .titleblock { align-self: center; justify-self: start; margin-left: 8vw; display: grid; gap: 30px; }
-.menu h1 { margin: 0; font-size: clamp(40px, 7vw, 86px); letter-spacing: .16em; color: var(--amber); font-weight: 600; text-shadow: 0 4px 30px rgba(0, 0, 0, .7); }
+/* the title screen is a picture with the logo and the title in it; --ih is how tall the picture is drawn */
+.menu.title { background: #381b13 50% 0 / cover no-repeat; --ih: max(100vh, 66.667vw); }
+.menu .titleblock { position: absolute; inset: 0; }
+.menu h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* for screen readers */
+.menu .titleblock .buttons { position: absolute; right: max(24px, 6vw); top: calc(var(--ih) * .45); width: min(270px, 34vw); }
 .menu .buttons { display: grid; gap: 10px; width: min(290px, 72vw); }
 .menu button { font: inherit; font-size: 17px; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: left; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { border-color: var(--amber); outline: none; }
@@ -903,16 +906,23 @@ body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(-
 .menu kbd { background: var(--amber); color: #1a1d24; border-radius: 5px; padding: 2px 7px; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; justify-self: start; }
 .menu button.inline { display: inline-block; padding: 4px 10px; font-size: 13px; margin-left: 6px; }
 @media (max-height: 520px) {
-  .menu .titleblock { gap: 16px; margin-left: 6vw; } .menu h1 { font-size: 44px; }
   .menu button { padding: 9px 16px; font-size: 15px; } .menu .panel { padding: 16px 18px; max-height: 94vh; } .menu .buttons { gap: 8px; }
 }
-@media (max-width: 700px) { .menu .titleblock { justify-self: center; margin-left: 0; text-align: center; } .menu .titleblock .buttons { justify-self: center; } }
+@media (min-aspect-ratio: 19/10), (max-height: 560px) {   /* wide or short screens: the buttons two by two, low on the right */
+  .menu .titleblock .buttons { top: auto; bottom: 14px; right: max(14px, 3vw); width: min(340px, 46vw); grid-template-columns: 1fr 1fr; }
+  .menu .titleblock .buttons button { text-align: center; }
+}
+@media (max-aspect-ratio: 11/10) {   /* narrow screens: the whole picture across the top, the buttons under it */
+  .menu.title { background-size: 100% auto; --ih: 66.667vw; }
+  .menu .titleblock .buttons { top: calc(66.667vw + 20px); bottom: auto; left: 0; right: 0; margin: 0 auto; width: min(290px, 80vw); grid-template-columns: 1fr; }
+}
 .help .menubtn { margin-left: auto; font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--dim); cursor: pointer; }
 .help .menubtn + .x { margin-left: 8px; }
 .menu input[type=range], .help input[type=range] { accent-color: var(--amber); }   /* sliders in the game's colour */
 body:not(.touch-on) .incolony .toasts { bottom: 166px; }   /* the colony view: messages above the build bar, however long they run */
 /* the title's credit line, and the Credits screen: one short screen, as in most games */
-.menu .titleblock .by { margin: 6px 0 0 4px; color: var(--text); opacity: .8; font-size: clamp(14px, 1.6vw, 18px); letter-spacing: .08em; text-shadow: 0 2px 12px rgba(0, 0, 0, .8); }
+.menu .titleblock .by { position: absolute; left: 0; right: 0; top: calc(var(--ih) * .385); margin: 0; text-align: center; color: #fbeedd;   /* under the title in the picture */
+  font-size: clamp(12px, calc(var(--ih) * .018), 19px); letter-spacing: .12em; text-shadow: 0 1px 3px rgba(0, 0, 0, .95), 0 0 16px rgba(0, 0, 0, .75); }
 .menu .panel.credits { width: min(460px, 92vw); }
 .menu .credits .head { text-align: center; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .menu .credits .game { margin: 0; padding-left: .2em; font-size: 32px; letter-spacing: .2em; color: var(--amber); font-weight: 600; }

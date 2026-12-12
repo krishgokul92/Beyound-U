@@ -1,7 +1,7 @@
 // Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
-// The opening as a short film, and the title screen behind the menu. Four shots tell the story the cards speak:
-// Earth dying; the arks leaving it, each for a different star; the Halcyon reaching four worlds round one small sun; the
-// Halcyon breaking apart over Nerith while your pod falls. The title screen is the fifth: the four worlds turning.
+// The opening as a short film. Four shots tell the story the cards speak: Earth dying; the arks leaving it, each for a
+// different star; the Halcyon reaching four worlds round one small sun; the Halcyon breaking apart over Nerith while
+// your pod falls.
 // Everything here is the game's own: the worlds are the star map's globes, the ships are the rocket. Draws only.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -99,7 +99,7 @@ export async function createStory(canvas, { low = false, materials = null, plane
   pod.trail = Array.from({ length: 14 }, (_, i) => { const s = glow('#ff6a20', 4.4 - i * 0.26, 0.6 - i * 0.04); scene.add(s); return s; });
 
   const all = [earth, sunCore, sunGlow, ...worlds.map((o) => o.w)];
-  let shot = 'title', t = 0;
+  let shot = 'earth', t = 0;
   const hideMoving = () => {
     for (const s of [...arks, halcyon]) { s.g.visible = false; s.past = []; s.trail.forEach((k) => (k.visible = false)); }
     pod.g.visible = false; pod.past = []; pod.trail.forEach((k) => (k.visible = false));
@@ -110,13 +110,6 @@ export async function createStory(canvas, { low = false, materials = null, plane
   let podFrom = new THREE.Vector3(), podTo = new THREE.Vector3();
 
   const SHOT = {
-    // the title screen: the four worlds round their sun, slowly turning
-    title(dt) {
-      placeWorlds(t);
-      const a = 2.6 + t * 0.02;
-      camera.position.set(SUN.x + Math.cos(a) * 980, 330, SUN.z + Math.sin(a) * 980);
-      camera.lookAt(SUN.x + Math.cos(a + 1.9) * 160, -40, SUN.z + Math.sin(a + 1.9) * 160);
-    },
     // Earth: a hundred years of thinning air and rising seas, then nothing would grow
     earth() {
       earth.rotation.y = 0.6 + t * 0.05;
@@ -191,7 +184,7 @@ export async function createStory(canvas, { low = false, materials = null, plane
   const lightFor = (name) => { earthLight.visible = name === 'earth' || name === 'exodus'; };
 
   return {
-    /** Cut to a shot: 'title', 'earth', 'exodus', 'halcyon' or 'fall'. */
+    /** Cut to a shot: 'earth', 'exodus', 'halcyon' or 'fall'. */
     show(name) { shot = name; t = 0; hideMoving(); lightFor(name); all.forEach((o) => (o.visible = true)); if (name === 'fall') worlds.slice(1).forEach((o) => (o.w.visible = false)); },   // over Nerith: Nerith alone
     update(dt) { t += dt; SHOT[shot](dt); },
     render() { resize(); stars.position.copy(camera.position); composer ? composer.render() : renderer.render(scene, camera); },
