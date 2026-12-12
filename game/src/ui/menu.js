@@ -74,7 +74,7 @@ export function createMenu(opts) {
       el.innerHTML = `<div class="panel"><h2>Start a new game?</h2><p>Your game so far is replaced by the new one.</p>
         <div class="row">${button('new-yes', 'Start a new game', 'class="go"')}${button('new-no', 'Back', 'class="back"')}</div></div>`;
     } else if (mode === 'title') {
-      el.innerHTML = `<div class="titleblock"><div><h1>BEYOUND-U</h1><p class="by">a game by ${maker().by}</p></div><div class="buttons">
+      el.innerHTML = `<div class="titleblock"><h1>BEYOUND-U</h1><div class="buttons">
         ${opts.hasSave ? button('continue', 'Continue', 'class="go"') : ''}${button('new', 'New game', opts.hasSave ? '' : 'class="go"')}<i class="line"></i>
         ${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}</div></div>`;
     } else {
