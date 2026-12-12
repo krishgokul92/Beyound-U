@@ -13,7 +13,7 @@ const SHARDS = [['glow_heat', '#FF8A3A'], ['glow_water', '#7FD8FF'], ['glow_life
 
 /**
  * opts: { seed, stage, propParts (the loaded prop meshes by name), propMats, fx, remake(stage) (redraws the ground for a stage),
- * setLook(look, seconds) (moves the sky and light to a stage's colours) }.
+ * setLook(look, seconds) (moves the sky and light to a stage's colours), addLight(light) (the Engine lamp joins the view's lights) }.
  */
 export function createEarthView(scene, opts) {
   const { seed, propParts, propMats, fx } = opts;
@@ -74,7 +74,7 @@ export function createEarthView(scene, opts) {
   // ---- the Engine's light: its shards, a lamp over it, and once Earth breathes a beam up into the sky
   const lamp = new THREE.PointLight(C('#ffe2a8'), 0, 26, 1.4);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.4, 90, 10, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 1.6, 1.4), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending }));
-  if (plaza) { const y = heightAt(seed, plaza.x, plaza.z); lamp.position.set(plaza.x, y + 4.5, plaza.z); beam.position.set(plaza.x, y + 47, plaza.z); scene.add(lamp, beam); }
+  if (plaza) { const y = heightAt(seed, plaza.x, plaza.z); lamp.position.set(plaza.x, y + 4.5, plaza.z); beam.position.set(plaza.x, y + 47, plaza.z); opts.addLight(lamp); scene.add(beam); }
   let t = 0;
   function shards(s) {
     const e = s.earth, work = e && e.work;

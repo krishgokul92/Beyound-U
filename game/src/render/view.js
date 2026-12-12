@@ -138,7 +138,9 @@ export async function createView(canvas, state, opts = {}) {
   const seed = state.seed, earthHere = kindOf(seed) === 'earth', look = earthHere ? earthLook(state.earth.stage) : PALETTES[kindOf(seed)];
   for (const k of ['ground', 'groundLt', 'groundDk', 'dust', 'mtn', 'mtnDk']) PAL[k] = C(look[k]);
   const low = !!opts.low;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
+  // no antialiasing on the canvas itself: the scene is drawn into the glow effect's buffer, which smooths edges on its own (4 samples),
+  // and the low setting has no glow and no smoothing; a multisampled canvas would only cost a resolve every frame
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, low ? 1 : 1.75));
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = !low;
@@ -250,7 +252,11 @@ export async function createView(canvas, state, opts = {}) {
   }
 
   // ---- characters
-  const dress = (root) => root.traverse((o) => { if (o.isMesh) { o.material = charMats[o.material.name] || charMats.matte; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  // A character is culled like anything else: each part against a sphere round it at rest, half again as big plus 0.6 m. Its moves
+  // stay well inside (measured over every creature and the astronaut: no part reaches more than 0.41 m past its rest sphere), so a
+  // character off screen is not drawn, and in the shadow pass only one whose shadow can fall in the shadow map is.
+  const restSphere = (o) => { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const g = o.geometry.boundingSphere; return new THREE.Sphere(g.center.clone(), g.radius * 1.5 + 0.6); };
+  const dress = (root) => root.traverse((o) => { if (o.isMesh) { o.material = charMats[o.material.name] || charMats.matte; o.castShadow = true; o.receiveShadow = true; if (o.isSkinnedMesh) o.boundingSphere = restSphere(o); } });
   function actor(gltf, root, mats) {
     dress(root);
     if (mats) root.traverse((o) => { if (o.isMesh) o.material = mats[o.material.name] || mats.matte; });
@@ -439,7 +445,20 @@ export async function createView(canvas, state, opts = {}) {
   const wreckDrop = prep(siteGltf.wreck_1, 1.6, 'wreck_1'); wreckDrop.visible = false; scene.add(wreckDrop);
   const beaconMesh = prep(beaconGltf, 0.6, 'beacon'); beaconMesh.visible = false; scene.add(beaconMesh);
   const stranded = actor(astroGltf, cloneSkinned(astroGltf.scene), tinted('#ff8a3a', 0.35)); stranded.root.visible = false;
-  const light = (color) => { const l = new THREE.PointLight(C(color), 0, 14, 1.6); scene.add(l); return l; };
+  // Point lights are costly: every lit surface works each one out on every pixel, lit or not. The game's lights (flares, the
+  // pod's floodlight, the beacon, Earth's Engine lamp) are kept off the scene, and each frame the two that matter most to what
+  // the camera looks at are copied onto two real lights. The count never changes, so no shader is rebuilt mid-game.
+  const wanted = [], slots = [0, 1].map(() => { const l = new THREE.PointLight(0xffffff, 0, 14, 1.6); scene.add(l); return l; });
+  const light = (color) => { const l = new THREE.PointLight(C(color), 0, 14, 1.6); wanted.push(l); return l; };
+  const weight = (l, x, z) => (l.intensity > 0 ? l.intensity / (1 + (Math.hypot(l.position.x - x, l.position.z - z) / (l.distance || 30)) ** 2) : 0);
+  function assignLights(x, z) {
+    const best = wanted.filter((l) => l.intensity > 0).sort((a, b) => weight(b, x, z) - weight(a, x, z));
+    slots.forEach((r, i) => {
+      const l = best[i];
+      if (!l) { r.intensity = 0; return; }
+      r.color.copy(l.color); r.intensity = l.intensity; r.distance = l.distance; r.decay = l.decay; r.position.copy(l.position);
+    });
+  }
   const flareLights = [light('#ff2410'), light('#ff2410')], podLight = light('#ffe2a8'), beaconLight = light('#ff2a2a');
   podLight.distance = 26;
   const lightRing = new THREE.Mesh(new THREE.RingGeometry(11.4, 12.2, 64), new THREE.MeshBasicMaterial({ color: C('#ffe2a8'), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, fog: false }));
@@ -536,6 +555,7 @@ export async function createView(canvas, state, opts = {}) {
 
   // ---- the warden of this planet
   const bossDefV = BOSSES[kindOf(seed)], bossActor = actor(bossGltf, cloneSkinned(bossGltf.scene));      // Earth has no warden: its stand-in is never shown
+  bossActor.root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });          // a warden's attacks reach far past its rest pose: always drawn
   const bossScale = bossDefV && missing.includes(cap(bossDefV.kind)) ? 3.2 : 1;
   bossActor.root.scale.setScalar(bossScale);
   const BOSS_CLIP = { spines: 'Roar', charge: 'Charge', slam: 'Slam', erupt: 'Burrow', spray: 'Spray', bloom: 'Bloom', whip: 'Whip', pound: 'Pound', breath: 'Breath' };
@@ -755,7 +775,7 @@ export async function createView(canvas, state, opts = {}) {
   }
 
   const fx = createFx(scene, low);
-  const earthView = earthHere ? createEarthView(scene, { seed, stage: state.earth.stage, propParts, propMats, fx, remake: remakeTerrain, setLook }) : null;
+  const earthView = earthHere ? createEarthView(scene, { seed, stage: state.earth.stage, propParts, propMats, fx, remake: remakeTerrain, setLook, addLight: (l) => wanted.push(l) }) : null;
   // weather: blizzard snow, night spores and eruption ash are flecks drifting round the camera, with the haze closing in
   const FLECKS = low ? 250 : 700, fleckPos = new Float32Array(FLECKS * 3);
   for (let i = 0; i < FLECKS * 3; i++) fleckPos[i] = (Math.random() - 0.5) * 44;
@@ -977,6 +997,7 @@ export async function createView(canvas, state, opts = {}) {
     const thick = WEATHER[env.hazard] ? 1 - storm * (1 - WEATHER[env.hazard].fog) : 1;      // a storm pulls the haze in close
     scene.fog.near = (70 + cam.dist * 2) * thick * thick; scene.fog.far = (400 + cam.dist * 4) * thick;
     applyDay(s, focus);
+    assignLights(focus.x, focus.z);
     if (cine) { cam.dist = savedDist; cam.pitch = savedPitch; }
     fx.update(dt);
   }
