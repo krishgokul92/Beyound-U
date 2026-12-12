@@ -697,17 +697,25 @@ export function createHud(root, state, on) {
   ];
   const introEl = q('.opening');
   function playIntro(done) {
-    let i = -1, timer = 0, over = false;
-    const finish = () => { if (over) return; over = true; clearTimeout(timer); introEl.classList.remove('open'); removeEventListener('keydown', finish); introEl.removeEventListener('pointerdown', finish); done(); };
+    let i = -1, shown = 0, last = 0, frame = 0, over = false;
+    const finish = () => { if (over) return; over = true; cancelAnimationFrame(frame); introEl.classList.remove('open'); removeEventListener('keydown', finish); introEl.removeEventListener('pointerdown', finish); done(); };
     const next = () => {
       if (++i >= INTRO.length) return finish();
       introEl.querySelector('h2').textContent = INTRO[i][0]; introEl.querySelector('p').textContent = INTRO[i][1];
       const card = introEl.querySelector('.card'); card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
-      timer = setTimeout(next, 4200);
+      shown = 0;
+    };
+    // each card stays 4.2 s on screen: the time counts only in frames that are drawn, so a hidden tab or window holds the story where it is
+    const tick = (now) => {
+      if (over) return;
+      shown += last ? Math.min(50, now - last) : 0; last = now;
+      if (shown >= 4200) next();
+      if (!over) frame = requestAnimationFrame(tick);
     };
     introEl.classList.add('open');
     addEventListener('keydown', finish); introEl.addEventListener('pointerdown', finish);
     next();
+    frame = requestAnimationFrame(tick);
   }
   const bossbar = q('.bossbar'), jetbar = q('.jetbar'), scanchip = q('.scanchip'), stambar = q('.stambar'), restveil = q('.restveil');
 
