@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The Silent Signal: the crash-landing opening, places to discover and what is in them, the scanner,
 // gear that changes how you move, the guardian of each planet, and the ending. Game rules only: no drawing.
 import { rng } from './noise.js';

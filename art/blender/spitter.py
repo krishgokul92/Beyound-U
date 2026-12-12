@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Six-legged fire spitter: squat body low at the back, tall arched neck with a glowing bellows
 throat sac, frilled head with a tube snout, heavy dragging tail.
 Rig, Idle, Walk, Spit and Death."""

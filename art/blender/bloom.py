@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Bloom Mother: apex creature of the jungle planet and guardian of a signal shard.
 A bulbous body armoured in overlapping bracts, raised on six arching root-legs and
 crowned by a heavy six-petal flower with the shard glowing in its heart.

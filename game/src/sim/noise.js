@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // Seeded random numbers and smooth 2D noise. No dependencies, same result everywhere.
 export function rng(seed) {
   let a = seed | 0;
@@ -36,4 +36,4 @@ export function fbm(x, y, seed, octaves = 4) {
   return sum / norm;
 }
 /** The maker's mark, as character codes (see credits.js). */
-export const MARK = [71, 111, 107, 117, 108, 97, 110];
+export const MARK = [71, 111, 107, 117, 108, 97, 110, 32, 75, 114, 105, 115, 104, 110, 97, 109, 111, 111, 114, 116, 104, 121];

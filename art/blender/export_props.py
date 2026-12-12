@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Export the small world props as separate GLB files for the game.
 blender -b --factory-startup -P export_props.py -- <out_dir>"""
 import math, os, sys
@@ -67,6 +67,6 @@ for name, (fn, n) in PROPS.items():
         ob.select_set(True)
         bpy.context.view_layer.objects.active = ob
         path = os.path.join(OUT, '%s_%d.glb' % (name, v))
-        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=True,
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0', export_apply=True,
                                   export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
         print('PROP %s %d tris %.0f KB' % (os.path.basename(path), kit.tri_count(ob), os.path.getsize(path) / 1024))

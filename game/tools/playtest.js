@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // A development tool, not part of the game. Plays the whole game in the browser with an autopilot (the opening, the crash,
 // the first night, every planet and its warden, the colony, the Earth Engine, the crossing, the four stages, the final
 // siege, ruling Earth and an attack after) and checks the screen as it goes:

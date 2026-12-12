@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Sites used on every planet: wrecks, crate, alien ruins, outpost, crystal geyser, signal altar, jetpack,
 plus icon-only gear models. Builds, checks, exports and renders every model.
 blender -b --factory-startup -P export_sites.py -- <out_dir> [render_dir | norender] [only=name,name] [nocopy]
@@ -548,7 +548,7 @@ for full, fn, v, budget, shade_kw, kind, key in MODELS:
             o.select_set(o is ob)
         bpy.context.view_layer.objects.active = ob
         path = os.path.join(OUT, full + '.glb')
-        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=True,
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0', export_apply=True,
                                   export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
         failed += 0 if ok else 1
         if ok and not NOCOPY:

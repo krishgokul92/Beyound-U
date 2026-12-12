@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Planet 'earth' (the dying home world): harvestables, ruins, ground cover, the sapling and the Earth Engine.
 Builds, checks, exports and renders every model.
 blender -b --factory-startup -P export_earth.py -- <out_dir> [render_dir | norender] [only=name,name] [icons]
@@ -985,7 +985,7 @@ for name, fn, nv, budget, shade_kw, key in MODELS:
             for o in bpy.data.objects:
                 o.select_set(o is ob)
             bpy.context.view_layer.objects.active = ob
-            bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=True,
+            bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0', export_apply=True,
                                       export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
         tris = kit.tri_count(ob)
         rad = max(math.hypot(c.x, c.y) for c in co)

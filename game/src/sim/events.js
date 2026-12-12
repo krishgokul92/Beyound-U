@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // Something new each day: a meteor shower, a ship coming down, a settler in trouble, a trader's caravan.
 // Also the codex (every creature you have scanned) and the rewards for finishing a collection. Game rules only: no drawing.
 import { envOf, kindOf, lavaAt, standable, sites, PLAY_RADIUS, POD, NATURAL } from './world.js';

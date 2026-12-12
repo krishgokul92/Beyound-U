@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Magma Colossus: apex creature of the dark volcanic planet. A hunched six-limbed brute built like a
 walking volcano: cooled-lava plates over a magma body with glowing cracks between them, a small
 armoured head low between huge shoulders, club-fisted arms it knuckle-walks on, four short thick

@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, tick, nearestNode, useItem, serialize, deserialize, nodeReady, HARVEST_TIME, openObjectives, craft, craftCheck, placeProblem, placementSpot,
@@ -2210,9 +2210,9 @@ test('a deck is laid over plants: they are cleared for good, so nothing grows th
 });
 
 import { CREDIT, maker, creditLine } from '../src/credits.js';
-test('the credit: Beyound-U by Gokulan, in the credits and in every save', () => {
-  assert.equal(CREDIT.by, 'Gokulan');
-  assert.equal(maker().by, 'Gokulan', 'the maker\'s marks agree with the credit');
-  assert.equal(creditLine(), 'Beyound-U · a game by Gokulan');
-  assert.equal(JSON.parse(serialize(newGame(7))).madeIn, 'Beyound-U by Gokulan');
+test('the credit: Beyound-U by Gokulan Krishnamoorthy, in the credits and in every save', () => {
+  assert.equal(CREDIT.by, 'Gokulan Krishnamoorthy');
+  assert.equal(maker().by, 'Gokulan Krishnamoorthy', 'the maker\'s marks agree with the credit');
+  assert.equal(creditLine(), 'Beyound-U · a game by Gokulan Krishnamoorthy');
+  assert.equal(JSON.parse(serialize(newGame(7))).madeIn, 'Beyound-U by Gokulan Krishnamoorthy');
 });

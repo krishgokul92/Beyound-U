@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """The small supply crate the astronaut carries in the Carry clip, and where it rides on the chest bone.
 blender -b --factory-startup -P carry_crate.py -- [out_dir] [nocopy]
 
@@ -92,7 +92,7 @@ if __name__ == '__main__':
         o.select_set(o is ob)
     bpy.context.view_layer.objects.active = ob
     path = os.path.join(out, 'carry_crate.glb')
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=True,
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0', export_apply=True,
                               export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
     print('GLB %s %.1f KB' % (path, os.path.getsize(path) / 1024))
     if ok and 'nocopy' not in args:

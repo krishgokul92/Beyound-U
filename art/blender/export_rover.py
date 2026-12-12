@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Build, check, export and render the six-wheeled rover.
 blender -b --factory-startup -P export_rover.py -- <out_dir> [render_dir | norender]
 
@@ -260,7 +260,7 @@ def main():
     bpy.context.view_layer.objects.active = body_ob
     path = os.path.join(out, 'rover.glb')
     # objects stay separate and keep their own origins; export_apply only applies modifiers
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan · CC BY-NC 4.0', export_apply=True,
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_copyright='Beyound-U · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0', export_apply=True,
                               export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_yup=True)
     if renders:
         os.makedirs(renders, exist_ok=True)

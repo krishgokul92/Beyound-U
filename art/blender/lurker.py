@@ -1,4 +1,4 @@
-# Beyound-U art · © 2026 Gokulan · CC BY-NC 4.0 · credit "Beyound-U by Gokulan", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
+# Beyound-U art · © 2026 Gokulan Krishnamoorthy · CC BY-NC 4.0 · credit "Beyound-U by Gokulan Krishnamoorthy", no commercial use, keep this line (see LICENSE-ASSETS.md and NOTICE).
 """Six-legged jungle pack hunter: slim cat-lizard, raised S-neck, four-petal flower jaw, stilt legs
 tucked under the body, leaf frills down the spine, whip tail with a leaf tip.
 Rig, Idle, Walk, Run, Attack and Death."""

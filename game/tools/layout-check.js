@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // A development tool, not part of the game. Paste into the browser console with the game open (or eval it), then call
 // __overlap() on any screen: it lists the parts of the HUD that overlap each other, run off the screen edge or cut their
 // text off, and counts what an open menu covers (expected). Used for the layout play-test of 2026-12-12 at 1920x1080,

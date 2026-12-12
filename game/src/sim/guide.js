@@ -1,4 +1,4 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The guide: at any moment, the one thing the player most needs to know, how to deal with it, and where to go.
 // Pure game logic (no drawing), so it can be tested.
 import { envOf, lavaAt, POD } from './world.js';

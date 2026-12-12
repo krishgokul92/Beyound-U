@@ -1,7 +1,7 @@
-// Beyound-U · © 2026 Gokulan · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+// Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
 // The menus: the title screen (over the film's four worlds), the pause menu over the game, and what both open: settings
 // (sound, graphics), the controls and the credits. The game itself waits while a menu is open.
-import { maker } from '../credits.js';
+import { maker, PROFILE } from '../credits.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
 /** The graphics the player chose: 'full', 'light', or null (not chosen: phones and tablets start light, computers full). */
 export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
@@ -29,9 +29,12 @@ export function createMenu(opts) {
         <div class="row">${back}</div></div>`;
     } else if (view === 'credits') {
       const m = maker();
-      el.innerHTML = `<div class="panel credits"><h2>Credits</h2>
-        <div class="profile"><div class="avatar">${m.by[0]}</div><div><h3>${m.by}</h3><p class="job">${m.role}</p><p class="from">${m.from}</p></div></div>
-        <p class="skill"><span>Expertise</span>${m.expertise}</p>
+      el.innerHTML = `<div class="panel wide credits"><h2>Credits</h2>
+        <div class="profile"><div class="avatar">${m.initials}</div><div><h3>${m.by}</h3><p class="job">${m.roles.join(' · ')}</p><p class="from">${m.from}</p></div></div>
+        <p class="summary">${PROFILE.summary}</p>
+        <div class="stats">${PROFILE.stats.map(([n, what]) => `<div><b>${n}</b><span>${what}</span></div>`).join('')}</div>
+        <h4>Technical profile</h4>
+        <div class="skills">${PROFILE.skills.map(([title, text]) => `<div><b>${title}</b><p>${text}</p></div>`).join('')}</div>
         <p class="made">${m.made}: <b>${m.by}</b></p>
         <h4>Licence</h4><p class="note">${m.licence}. Share it and change it, keeping the credit "${m.game} by ${m.by}" (see NOTICE).</p>
         <h4>Built with</h4><p class="note">three.js (MIT licence)</p>
