@@ -8,6 +8,7 @@
     "ember_night": "./audio/music/ember_night.m4a",
     "frost_day": "./audio/music/ember_day.m4a",
     "frost_night": "./audio/music/ember_night.m4a",
+    "title": "./audio/music/title.m4a",
     "verdant_day": "./audio/music/ember_day.m4a",
     "verdant_night": "./audio/music/ember_night.m4a"
   },

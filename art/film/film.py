@@ -3,7 +3,7 @@
 
 Run from the repository root: python art/film/film.py --game          (the game's two copies, in game/public/film/)
                           or: python art/film/film.py <out.mp4> [--words]
-Needs opencv, numpy and ffmpeg. Reads art/film/shots/ and the game's own sounds (game/public/audio/); --words draws the
+Needs opencv, numpy and ffmpeg. Reads art/film/shots/, the title theme (art/music/title.flac) and the game's own sounds (game/public/audio/); --words draws the
 opening line into the picture (the game writes it itself, so it can be read in any language).
 """
 import pathlib
@@ -112,10 +112,14 @@ def sound(to):
         g = np.interp(np.arange(m) / R, np.arange(0, (b - a) + 1, .7), 1 - gust * rng.random(len(np.arange(0, (b - a) + 1, .7))))[:, None]
         mix[int(a * R):int(a * R) + m] += x * g * shape(m, points)
     boom, rocket, jump = sfx('boom_1'), sfx('rocket_1'), sfx('jump_1')
-    # music: the night theme under the farewell, the voyage and the altars; silence for the disaster; the day theme for the hand in the sand
-    night, day = load(AUDIO / 'music' / 'ember_night.m4a'), load(AUDIO / 'music' / 'ember_day.m4a')
-    a = night[int(14 * R):int((14 + 28.2) * R)]; mix[:len(a)] += a * shape(len(a), [(0, 0), (2.5, .55), (6, .55), (7, .22), (11, .22), (12.5, .62), (22, .62), (24, .4), (27.4, .25), (27.6, 0)])
-    b = day[int(6.2 * R):int((6.2 + 6.4) * R)]; s = int(44.4 * R); b = b[:n - s]; mix[s:s + len(b)] += b * shape(len(b), [(0, 0), (1.6, .9), (5.2, .9), (6.3, 0)])
+    # music, the title theme. Its melody alone under the farewell; from the launch one unbroken run, hushed while Earth is left behind,
+    # whole as the new worlds come into view, and torn off by the disaster. Then the melody alone once more, for the drawing in the sand
+    theme = load(HERE.parent / 'music' / 'title.flac')
+    def music(since, at, until, points):                     # the theme from its second `since` on, heard from `at` to `until`
+        x = theme[int(since * R):int((since + until - at) * R)]; a = int(at * R); x = x[:n - a]; mix[a:a + len(x)] += x * shape(len(x), points)
+    music(0, .3, 6.3, [(0, 1.1), (5.7, 1.1), (6, 0)])
+    music(38, 6.3, 27.5, [(0, 0), (.35, .95), (4.5, .95), (6, .85), (9.5, .7), (15.8, .7), (16.6, .5), (21.12, .5), (21.2, 0)])
+    music(0, 44.3, END, [(0, 1.25), (6.4, 1.25)])
     # 1 the sea floor, 2 the launch
     air(0, 11.6, 180, 700, [(0, 0), (1.5, .12), (6, .14), (8.5, .34), (10.6, .3), (11.6, 0)])
     put(rocket, 6.35, .95, .82, fade=1.2, until=11.4); put(rocket, 6.6, 1.15, .55, fade=1.5, until=11.7); put(boom, 6.3, .5, .6)

@@ -16,8 +16,10 @@ export function createSound() {
   const files = { music: {}, amb: {}, sfx: {} }, buffers = {};
   fetch('./audio/manifest.json').then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null)).then((m) => { if (m) { Object.assign(files, m); loadEffects(); } }).catch(() => {});
 
-  function start() {                                   // browsers only allow sound after the player does something
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  /** Browsers only allow sound after the player does something. What was already set going waits until then. */
+  function start() { make(); if (ctx && ctx.state === 'suspended') ctx.resume(); }
+  function make() {
+    if (ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
@@ -43,7 +45,7 @@ export function createSound() {
       fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { buffers[url] = buf; }).catch(() => {});
     }
   }
-  for (const type of ['pointerdown', 'keydown', 'touchstart']) addEventListener(type, start, { passive: true });
+  for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchstart', 'touchend']) addEventListener(type, start, { passive: true });      // a finger counts only once it is lifted
 
   /** One tone: from f0 to f1 Hz over `dur` seconds. */
   function tone(f0, f1, dur, vol = 0.3, type = 'sine', delay = 0) {
@@ -179,8 +181,13 @@ export function createSound() {
     s.connect(g).connect(bus.effects); s.start(ctx.currentTime + at);
     return true;
   }
-  let lastStep = 0, lastMood = '';
+  let lastStep = 0, lastMood = '', away = false;        // away: on the title screen, where nothing of the world is heard
+  function leave(on) { if (away !== on) { away = on; bus.ambience.gain.setTargetAtTime(on ? 0 : volume.ambience, ctx.currentTime, on ? 0.4 : 0.05); } }
   return {
+    /** The title screen is up: its theme plays. Called for as long as it is. */
+    title() { make(); if (ctx) { leave(true); music.title(); } },
+    /** Let the music go, soon: the opening film brings its own. */
+    hush() { if (ctx) music.stop(); },
     handle(ev, state) {
       const cue = CUES[ev.type];
       if (!ctx || !cue) return;
@@ -199,6 +206,7 @@ export function createSound() {
     /** Footsteps and the rover's motor, driven by how the player is moving. */
     update(state) {
       if (!ctx) return;
+      leave(false);
       const p = state.player, now = ctx.currentTime, kind = kindOf(state.seed);
       const hunted = state.predators.some((c) => (c.state === 'chase' || c.state === 'attack' || c.state === 'spit') && Math.hypot(c.x - p.x, c.z - p.z) < 30)
         || state.raids.some((r) => r.to === 'player');
@@ -216,7 +224,7 @@ export function createSound() {
       else if (p.speed > 0 && p.dead <= 0 && now - lastStep > (p.speed > 2 ? 0.3 : 0.52)) { lastStep = now; if (!recordedCue('step_' + kind, 0.5)) hiss(STEP[0] * (0.9 + Math.random() * 0.2), 0.09, STEP[2], 0, STEP[1]); }
     },
     /** Volume of one part of the sound, 0..1: music, ambience or effects. Saved for next time. */
-    setVolume(part, v) { volume[part] = v; localStorage.setItem(VOLUME_KEY, JSON.stringify(volume)); if (bus[part]) bus[part].gain.setTargetAtTime(v, ctx.currentTime, 0.05); },
+    setVolume(part, v) { volume[part] = v; localStorage.setItem(VOLUME_KEY, JSON.stringify(volume)); if (bus[part] && !(away && part === 'ambience')) bus[part].gain.setTargetAtTime(v, ctx.currentTime, 0.05); },
     get volume() { return { ...volume }; },
     toggle() { return this.setMuted(!muted); },
     setMuted(on) {

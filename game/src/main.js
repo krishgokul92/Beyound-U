@@ -126,7 +126,7 @@ function wakeUp() {
   view.wake().then(() => { cinematic = false; state.story.hold = false; });
 }
 function playOpening() {
-  intro = true;
+  intro = true; sound.hush();
   const v = sound.volume;
   playFilm(document.body, { small: low || Math.min(innerWidth, innerHeight) < 520, volume: sound.muted ? 0 : Math.max(v.music, v.effects), done: () => { intro = false; wakeUp(); } });
 }
@@ -146,7 +146,7 @@ const menu = createMenu({
   hasSave, low, controls: CONTROLS, volume: () => sound.volume, setVolume: (k, v) => sound.setVolume(k, v),
   onContinue: () => { input.read(); if (!started) begin(); },
   onNew: () => { if (hasSave || started) { save(); location.replace(location.pathname + '?new'); } else begin(); },
-  onMainMenu: () => { save(); menu.title(); },
+  onMainMenu: () => { save(); menu.hasSave = true; menu.title(); },          // also in the very first game: it can be continued, and a new one asks first
   onRestart: () => { save(); location.reload(); },
   muted: () => sound.muted, setMuted: (on) => sound.setMuted(on),
   canBackup: () => hasSave || started,
@@ -182,7 +182,7 @@ function frame(dt) {
   if (intro) { input.read(); return; }                 // the opening's film has the screen
   if (menu.open) {                                     // a menu: the world waits behind it (the title screen covers it all)
     input.read();
-    if (menu.mode !== 'title') view.render();
+    if (menu.mode !== 'title') view.render(); else sound.title();
     return;
   }
   if (flying) { input.read(); return; }

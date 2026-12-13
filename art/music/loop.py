@@ -4,7 +4,8 @@
 Run from the repository root: python art/music/loop.py
 Needs ffmpeg and numpy. Reads art/music/<key>.flac (the track as it was made), writes
 game/public/audio/music/<key>.m4a, and lists it in game/public/audio/manifest.json.
-A key is <world>_<day|night|danger>, the names the game looks for (see game/src/ui/music.js).
+A key is title (the title screen, and the opening film by way of art/film/film.py) or <world>_<day|night|danger>, the names the
+game looks for (see game/src/ui/music.js).
 """
 import json
 import pathlib
@@ -14,8 +15,10 @@ import subprocess
 import numpy as np
 
 # key: title, where the loop ends (seconds), and how long the ending blends into the opening (seconds).
-# The end comes before any fade-out, at a point whose chords match the opening's.
+# The end comes before any fade-out, at a point whose chords match the opening's. A blend of 0 is for a track that comes to rest
+# by itself: it starts again on the beat after its last chord, with that chord still ringing.
 TRACKS = {
+    'title': ('Beyound-U - Title Theme', 116.65, 0),
     'ember_day': ('Ember - Day', 113.0, 8.0),
     'ember_night': ('Ember - Night', 104.0, 8.0),
 }
@@ -40,6 +43,10 @@ def loop(x, end, blend):
     """The opening's first `blend` seconds fade in under the ending, which fades out: the last sample leads straight into the first."""
     e, b = int(end * RATE), int(blend * RATE)
     out = x[:e - b].copy()
+    if not b:
+        ring = x[e:]
+        out[:len(ring)] += ring * np.linspace(1, 0, len(ring))[:, None]
+        return out
     t = np.linspace(0, np.pi / 2, b, endpoint=False)[:, None]
     out[:b] = x[e - b:e] * np.cos(t) + x[:b] * np.sin(t)
     return out

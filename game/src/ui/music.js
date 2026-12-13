@@ -44,6 +44,7 @@ export function createMusic(ctx, out, files) {
 
   function schedule() {
     const now = ctx.currentTime, slow = mood.night ? 1.35 : 1, danger = mood.danger;
+    if (nextBar < now - 1) nextBar = nextNote = now;                   // the first time, or after a wait: go on from here, not through all that was missed
     while (nextBar < now + 0.3) {                                      // a chord: pad and bass
       const chord = style.chords[bar % style.chords.length], len = style.bar * slow * (danger ? 0.6 : 1);
       for (const d of chord) for (const detune of [-4, 4]) { const o = hz(note(d, 0)) * 2 ** (detune / 1200); voice(o, nextBar, len, 0.028, style.wave, len * 0.35); }
@@ -65,7 +66,8 @@ export function createMusic(ctx, out, files) {
 
   function heartbeat(on) {                                             // danger: a low heartbeat drum
     const now = ctx.currentTime;
-    if (!on) { nextBeat = now; return; }
+    if (!on || nextBeat < now - 1) nextBeat = now;
+    if (!on) return;
     while (nextBeat < now + 0.3) {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.setValueAtTime(95, nextBeat); o.frequency.exponentialRampToValueAtTime(42, nextBeat + 0.18);
@@ -75,22 +77,26 @@ export function createMusic(ctx, out, files) {
     }
   }
 
-  async function playFile(url) {                                     // by file, so worlds that share a track keep it playing
+  /** By file, so worlds that share a track keep it playing. It rises out of the one before, or (whole) begins after it, from its first note. */
+  async function playFile(url, { whole = false, fade = 1.2 } = {}) {
     if (recordedUrl === url) return;
     recordedUrl = url;
-    if (recorded) { const old = recorded; old.gain.gain.setTargetAtTime(0, ctx.currentTime, 1.2); setTimeout(() => old.src.stop(), 5000); recorded = null; }
+    const after = whole ? ctx.currentTime + (recorded ? 2 : 0.3) : 0;
+    if (recorded) { const old = recorded; old.gain.gain.setTargetAtTime(0, ctx.currentTime, fade); setTimeout(() => old.src.stop(), 5000); recorded = null; }
     if (!url) return;
     try {
       const buf = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
       if (recordedUrl !== url) return;
       const src = ctx.createBufferSource(), gain = ctx.createGain();
-      src.buffer = buf; src.loop = true; gain.gain.value = 0; gain.gain.setTargetAtTime(0.9, ctx.currentTime, 1.5);
-      src.connect(gain).connect(out); src.start();
+      src.buffer = buf; src.loop = true; gain.gain.value = whole ? 0.9 : 0; if (!whole) gain.gain.setTargetAtTime(0.9, ctx.currentTime, 1.5);
+      src.connect(gain).connect(out); src.start(Math.max(after, ctx.currentTime));
       recorded = { src, gain };
     } catch { failed.add(url); recordedUrl = ''; }
   }
 
   return {
+    title() { const url = files.music.title; bus.gain.value = 0; playFile(url && !failed.has(url) ? url : '', { whole: true }); },
+    stop() { playFile('', { fade: 0.25 }); bus.gain.value = 0; },
     set(next) {
       if (next.kind !== mood.kind) { style = STYLE[next.kind] || STYLE.ember; bar = 0; }
       mood = next;
