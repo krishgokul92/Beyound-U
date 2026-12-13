@@ -3,6 +3,7 @@
 // any recorded file listed in /audio/manifest.json is played instead of its generated stand-in.
 import { createMusic, createAmbience } from './music.js';
 import { recordingsOf } from './recordings.js';
+import { load, store } from './storage.js';
 import { kindOf, envOf, lavaAt, heartOf, LAVA_LEVEL } from '../sim/world.js';
 import { isNight } from '../sim/sim.js';
 const MUTE_KEY = 'beyound-u-mute', VOLUME_KEY = 'beyound-u-volume';
@@ -19,9 +20,9 @@ export function inDanger(state) {
 
 export function createSound() {
   let ctx = null, master = null, noise = null, meter = null, bus = {}, music = null, ambience = null;
-  let muted = localStorage.getItem(MUTE_KEY) === '1';
+  let muted = load(MUTE_KEY) === '1';
   let volume = { ...DEFAULT_VOLUME };
-  try { volume = { ...volume, ...JSON.parse(localStorage.getItem(VOLUME_KEY) || '{}') }; } catch { /* keep defaults */ }
+  try { volume = { ...volume, ...JSON.parse(load(VOLUME_KEY) || '{}') }; } catch { /* keep defaults */ }
   const files = { music: {}, amb: {}, sfx: {} }, buffers = {};
   fetch('./audio/manifest.json').then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null)).then((m) => { if (m) { Object.assign(files, m); loadEffects(); } }).catch(() => {});
 
@@ -232,12 +233,12 @@ export function createSound() {
       else if (p.speed > 0 && p.dead <= 0 && now - lastStep > (p.speed > 2 ? 0.3 : 0.52)) { lastStep = now; if (!recordedCue('step_' + kind, 0.5)) hiss(STEP[0] * (0.9 + Math.random() * 0.2), 0.09, STEP[2], 0, STEP[1]); }
     },
     /** Volume of one part of the sound, 0..1: music, ambience or effects. Saved for next time. */
-    setVolume(part, v) { volume[part] = v; localStorage.setItem(VOLUME_KEY, JSON.stringify(volume)); if (bus[part] && !(away && part === 'ambience')) bus[part].gain.setTargetAtTime(v, ctx.currentTime, 0.05); },
+    setVolume(part, v) { volume[part] = v; store(VOLUME_KEY, JSON.stringify(volume)); if (bus[part] && !(away && part === 'ambience')) bus[part].gain.setTargetAtTime(v, ctx.currentTime, 0.05); },
     get volume() { return { ...volume }; },
     toggle() { return this.setMuted(!muted); },
     setMuted(on) {
       muted = on;
-      localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+      store(MUTE_KEY, muted ? '1' : '0');
       if (master) master.gain.value = muted ? 0 : 1;
       return muted;
     },

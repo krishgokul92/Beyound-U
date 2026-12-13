@@ -25,6 +25,7 @@ Every key can be changed in Settings. A controller works too: left stick moves, 
     cd game
     npm test           # game rules
     npm run build      # production build into game/dist
+    python tools/pack_itch.py    # the build, packed and checked for itch.io: release/beyound-u-web.zip
 
 ## Layout
 
@@ -33,6 +34,7 @@ Every key can be changed in Settings. A controller works too: left stick moves, 
 - `game/src/ui` — on-screen display and controls
 - `game/public/models` — models exported from Blender
 - `art/blender` — Blender scripts that build every model
+- `release/itch` — the itch.io page: its text and settings, cover, banner and screenshots
 
 ## Credits and licence
 

@@ -4,18 +4,20 @@
 // itself waits while a menu is open.
 import { maker } from '../credits.js';
 import { createTitleScene } from '../render/titlescene.js';
+import { load, store } from './storage.js';
 import { ACTIONS, PAD_CONTROLS, actionOfEvent, controlRows, keyName, keyOf, keysChanged, resetKeys, setKey, cameraSpeed, setCameraSpeed, usingPad } from './controls.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
 const TITLE_PIC = './title.webp';                 // the title screen as a still picture: shown only where the living one cannot be drawn
 /** The graphics the player chose: 'full', 'light', or null (not chosen: phones and tablets start light, computers full). */
-export const graphicsChoice = () => localStorage.getItem(GRAPHICS_KEY);
+export const graphicsChoice = () => load(GRAPHICS_KEY);
 
 /**
  * opts: { hasSave, low (the graphics now), controls ([[key, what]]), volume() and setVolume(part, v) for the sound,
- * muted() and setMuted(on), canBackup() (there is a game to copy), onContinue(), onNew(), onMainMenu(),
+ * muted() and setMuted(on), canBackup() (there is a game to copy), keeps() (the browser has the game when it is closed), onContinue(), onNew(), onMainMenu(),
  * onRestart() (save and load the page again, for a graphics change), backup() (a copy of the game, as a file),
  * readBackup(text) (what a copy holds, or null if it is not one), onRestore(text) }.
  */
+const NOT_KEPT = '<b class="bad">This browser is not keeping your game.</b> It is gone when you close this page. Save a copy first (in Settings), and load it when you come back.';
 const escaped = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export function createMenu(opts) {
   const el = document.createElement('div');
@@ -49,7 +51,7 @@ export function createMenu(opts) {
         ${choice('Graphics', [['gfx-full', 'Full', gfx === 'full'], ['gfx-light', 'Light', gfx === 'light']])}
         <p class="note">Light: no glow and no shadows, for slower graphics. ${changed ? `It takes effect when the game starts again. ${button('restart', 'Restart now', 'class="inline"')}` : ''}</p>
         <h4>Saved game</h4><div class="row two">${button('backup', 'Save a copy', opts.canBackup() ? '' : 'disabled')}${button('restore', 'Load a copy')}</div>
-        <p class="note">${said || 'The game saves itself in this browser. A copy is a file you keep: clearing the browser does not touch it, and it moves your game to another computer.'}</p>
+        <p class="note">${said || (opts.keeps() ? 'The game saves itself in this browser. A copy is a file you keep: clearing the browser does not touch it, and it moves your game to another computer.' : NOT_KEPT)}</p>
         <input type="file" accept=".json,application/json" hidden>
         <div class="row">${back}</div></div>`;
     } else if (view === 'keys') {
@@ -78,7 +80,7 @@ export function createMenu(opts) {
         ${opts.hasSave ? button('continue', 'Continue', 'class="go"') : ''}${button('new', 'New game', opts.hasSave ? '' : 'class="go"')}<i class="line"></i>
         ${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}</div></div>`;
     } else {
-      el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${button('mainmenu', 'Main menu')}</div></div>`;
+      el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${button('mainmenu', 'Main menu')}</div>${opts.keeps() ? '' : `<p class="note">${NOT_KEPT}</p>`}</div>`;
     }
     if (canvas) el.prepend(canvas);                                      // the living picture stays behind every page of the title screen
     const panel = el.querySelector('.panel'); if (panel && kept) panel.scrollTop = kept;
@@ -137,7 +139,7 @@ export function createMenu(opts) {
     else if (act === 'restore-yes') opts.onRestore(copy.text);
     else if (act === 'restore-no') { copy = null; draw('[data-act="restore"]'); }
     else if (act === 'mainmenu') opts.onMainMenu();
-    else if (act === 'gfx-full' || act === 'gfx-light') { localStorage.setItem(GRAPHICS_KEY, act.slice(4)); draw(`[data-act="${act}"]`); }
+    else if (act === 'gfx-full' || act === 'gfx-light') { store(GRAPHICS_KEY, act.slice(4)); draw(`[data-act="${act}"]`); }
     else if (act === 'restart') opts.onRestart();
   });
   el.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) opts.setVolume(k, e.target.value / 100); if ('camera' in e.target.dataset) setCameraSpeed(e.target.value / 100); });

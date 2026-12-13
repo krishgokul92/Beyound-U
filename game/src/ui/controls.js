@@ -2,9 +2,8 @@
 // The player's keys. The game knows every control by the key it has at first (KeyE harvests); here the key the player
 // chose is turned into that one, so nothing else needs to know. Also the names shown for keys and controller buttons,
 // in prompts ("Press E"), on the buttons and in the list of controls; and the camera speed.
+import { load, store } from './storage.js';
 const KEYS_KEY = 'beyound-u-keys', CAMERA_KEY = 'beyound-u-camera';
-const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-const store = (key, value) => { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* blocked: the choice lasts until the game closes */ } };
 
 /** Every control that can be given another key: [its first key, what it does]. Esc always closes and pauses. */
 export const ACTIONS = [
@@ -27,7 +26,7 @@ export function readKeys(text) {
   const used = ACTIONS.map(([a]) => out[a] || a);
   return new Set(used).size === used.length ? out : {};
 }
-let custom = readKeys(stored(KEYS_KEY)), back = new Map();
+let custom = readKeys(load(KEYS_KEY)), back = new Map();
 const index = () => { back = new Map(ACTIONS.map(([a]) => [custom[a] || a, a])); };
 index();
 
@@ -99,6 +98,6 @@ export const PAD_CONTROLS = [['Left stick', 'Move'], ['Right stick', 'Look aroun
   ['In menus', 'Left stick or D-pad moves · A picks · B goes back · right stick scrolls'], ['In the colony view', 'Left stick pans · right stick points · LT and RT turn · hold A and move to pick guards']];
 
 // ---- the camera
-let camera = Math.min(2, Math.max(0.2, Number(stored(CAMERA_KEY)) || 1));
+let camera = Math.min(2, Math.max(0.2, Number(load(CAMERA_KEY)) || 1));
 export const cameraSpeed = () => camera;
 export function setCameraSpeed(v) { camera = Math.min(2, Math.max(0.2, v)); store(CAMERA_KEY, camera === 1 ? null : String(camera)); }

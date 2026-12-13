@@ -10,3 +10,5 @@ __pycache__/
 Thumbs.db
 # logo and title screen drafts that were not chosen (art/logo/title-screen.png is the one in the game)
 art/logo/options/
+# what is uploaded to itch.io: made by game/tools/pack_itch.py
+release/*.zip

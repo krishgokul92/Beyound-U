@@ -23,6 +23,12 @@ export function createInput(canvas) {
   addEventListener('blur', () => keys.clear());                            // a key held while the game loses the keyboard would stay held
   document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 
+  // the page round the game (itch.io shows it in a frame) must not scroll when a key or the wheel is meant for the game
+  const SCROLLERS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
+  const scrolls = (el) => { while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement; return !!el && el !== document.body; };
+  addEventListener('keydown', (e) => { if (SCROLLERS.has(e.code) && !e.target.closest?.('button, input, select, textarea, a') && !scrolls(e.target)) e.preventDefault(); });
+  addEventListener('wheel', (e) => { if (!e.ctrlKey && !scrolls(e.target)) e.preventDefault(); }, { passive: false });
+
   let drag = null, down = null, box = null, boxMode = false;     // boxMode (the colony view): the left button draws a selection box, the right one turns the camera
   const pointer = { x: 0, y: 0 };
   canvas.addEventListener('pointerdown', (e) => {

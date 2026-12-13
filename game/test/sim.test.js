@@ -2279,3 +2279,29 @@ test('a saved game has no page code in it, so a copy that does can be refused', 
   const s = newGame(1337); for (let i = 0; i < 200; i++) tick(s, 0.05, {});
   assert.ok(!/<[a-z!/]/i.test(serialize(s)));
 });
+
+test('storage: a full or refused browser storage still carries the game over a page load, and says it is not kept', async () => {
+  const shelf = (room) => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { if (v.length > room) throw new Error('QuotaExceededError'); m.set(k, v); }, removeItem: (k) => m.delete(k) }; };
+  const before = ['window', 'localStorage', 'sessionStorage'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const set = (k, get) => Object.defineProperty(globalThis, k, { configurable: true, get });
+  const refuse = () => { throw new Error('SecurityError'); };
+  let page = 0; const loadPage = () => import(`../src/ui/storage.js?page=${page++}`);      // a fresh copy of the module, as after loading the page
+  try {
+    const win = { name: '' }, local = shelf(10), tab = shelf(1e6); set('window', () => win); set('localStorage', () => local); set('sessionStorage', () => tab);
+    let s = await loadPage();
+    assert.equal(s.store('save', 'small'), true); assert.equal(s.keeps(), true); assert.equal(tab.m.size + win.name.length, 0);
+    assert.equal(s.store('save', 'much too big for it'), false); assert.equal(s.keeps(), false);
+    s = await loadPage();
+    assert.equal(s.load('save'), 'much too big for it', 'the newer game, not the old one in the full storage'); assert.equal(s.keeps(), false);
+    assert.equal(s.store('save', 'fits'), true); assert.equal(s.keeps(), true);
+    s = await loadPage(); assert.equal(s.load('save'), 'fits');
+
+    set('localStorage', refuse); set('sessionStorage', refuse);
+    s = await loadPage(); assert.equal(s.load('save'), null); assert.equal(s.keeps(), false);
+    s.store('save', '{"a":1}'); s.store('mute', '1');
+    s = await loadPage(); assert.equal(s.load('save'), '{"a":1}'); assert.equal(s.load('mute'), '1'); s.store('mute', null);
+    s = await loadPage(); assert.equal(s.load('mute'), null); assert.equal(s.load('save'), '{"a":1}');
+    win.name = 'beyound-u-note:{"save":"<img src=x>"}'; s = await loadPage(); assert.equal(s.load('save'), null, 'page code is never read from a note');
+    win.name = 'beyound-u-note:{"save":"from another site"}'; set('localStorage', () => local); s = await loadPage(); assert.equal(s.load('save'), 'fits', 'where there is storage the note is not read');
+  } finally { for (const [k, d] of before) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+});

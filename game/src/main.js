@@ -14,6 +14,7 @@ import { createInput } from './ui/input.js';
 import { createSound } from './ui/sound.js';
 import { createMenu, graphicsChoice } from './ui/menu.js';
 import { createPad } from './ui/pad.js';
+import { load, store, keeps } from './ui/storage.js';
 import { announce } from './credits.js';
 import { playFilm } from './ui/film.js';
 import { CONTROLS } from './sim/guide.js';
@@ -24,20 +25,21 @@ const SAVE_KEY = 'beyound-u-save-v1';
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('game');
 
-const raw = localStorage.getItem(SAVE_KEY) || '';
+const raw = load(SAVE_KEY) || '';
 let state = params.has('new') ? null : deserialize(raw);
-if (!state && raw && !params.has('new')) localStorage.setItem(SAVE_KEY + '-unreadable', raw);   // never overwrite a save we could not read
+if (!state && raw && !params.has('new')) store(SAVE_KEY + '-unreadable', raw);   // never overwrite a save we could not read
 let started = false;                              // the player is in the game, past the title screen
 const hasSave = !!state;                          // a game to continue, from the title screen
 if (!state) state = newGame(Number(params.get('seed')) || 1337, { opening: !params.has('skipintro') });
 if (params.has('new') || params.has('play')) history.replaceState(null, '', location.pathname);     // started: loading the page again continues this game
 /** Nothing is saved before a game has begun: the title screen alone leaves no game to continue. */
 let restoring = false;                            // a copy was loaded and the page is about to start on it: this game no longer saves over it
-const save = () => { if (restoring || !(hasSave || started)) return; try { localStorage.setItem(SAVE_KEY, serialize(state)); } catch { /* storage full or blocked: keep playing */ } };
+const save = () => { if (restoring || !(hasSave || started)) return; store(SAVE_KEY, serialize(state)); };
 
 const choice = graphicsChoice();                 // Settings: full or light; not chosen, phones and tablets start light
 const low = params.get('q') === 'low' || (params.get('q') !== 'high' && (choice ? choice === 'light' : /Android|iPhone|iPad/i.test(navigator.userAgent)));
 const input = createInput(canvas);
+window.focus();                                  // in a frame on another page (itch.io): the keys are for the game
 const sound = createSound();
 /**
  * Fly to another planet: lift off, fly the jumps or the wormhole (the player steers; what happens decides the hull and
@@ -63,6 +65,7 @@ async function fly(id, kind = 'jump') {
   location.replace(location.pathname);
   return true;
 }
+let warned = false;                              // told that this browser keeps no saved game
 let flying = false;                              // in space: the flight has the screen, and the world below waits
 let lastDanger = '', pickingSpot = null, cinematic = false;     // cinematic: a launch or landing is playing; the player waits               // pickingSpot: waiting for a click on the ground, then calls back with it
 let colony = false;                             // looking down on the colony instead of over the astronaut's shoulder
@@ -149,11 +152,11 @@ const menu = createMenu({
   onMainMenu: () => { save(); menu.hasSave = true; menu.title(); },          // also in the very first game: it can be continued, and a new one asks first
   onRestart: () => { save(); location.reload(); },
   muted: () => sound.muted, setMuted: (on) => sound.setMuted(on),
-  canBackup: () => hasSave || started,
+  canBackup: () => hasSave || started, keeps,
   backup: () => ({ name: `beyound-u-day-${dayOf(state)}-${new Date().toLocaleDateString('sv')}.json`, text: serialize(state) }),
   readBackup,
   // the time since the copy was made does not count as time away
-  onRestore: (text) => { restoring = true; localStorage.setItem(SAVE_KEY, JSON.stringify({ ...JSON.parse(text), savedAt: Date.now() })); location.replace(location.pathname + '?play'); },
+  onRestore: (text) => { restoring = true; store(SAVE_KEY, JSON.stringify({ ...JSON.parse(text), savedAt: Date.now() })); location.replace(location.pathname + '?play'); },
 });
 const pad = createPad({ colony: () => colony, canClose: () => !!(placing || flying || intro) });
 // a page loaded to go on after a flight, or to start at once (?new, ?play), skips the title screen
@@ -281,7 +284,10 @@ function loop(now) {
   const slow = hitstop > 0 ? 0.08 : 1;                // a hit-stop: the world nearly halts for a moment
   hitstop = Math.max(0, hitstop - dt);
   frame(dt * slow);
-  if ((sinceSave += dt) > 10) { sinceSave = 0; save(); }
+  if ((sinceSave += dt) > 10) {
+    sinceSave = 0; save();
+    if (!warned && !keeps() && started && !cinematic && !intro && !menu.open && state.played > 45) { warned = true; hud.toast('This browser is not keeping your game: save a copy in Settings', 'war'); }
+  }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
