@@ -3,10 +3,19 @@
 // any recorded file listed in /audio/manifest.json is played instead of its generated stand-in.
 import { createMusic, createAmbience } from './music.js';
 import { recordingsOf } from './recordings.js';
-import { kindOf, envOf, lavaAt, LAVA_LEVEL } from '../sim/world.js';
+import { kindOf, envOf, lavaAt, heartOf, LAVA_LEVEL } from '../sim/world.js';
 import { isNight } from '../sim/sim.js';
 const MUTE_KEY = 'beyound-u-mute', VOLUME_KEY = 'beyound-u-volume';
 export const DEFAULT_VOLUME = { music: 0.55, ambience: 0.7, effects: 0.85 };
+
+/** Something is after the player: a hunter on their heels, a raid on their base, a warden awake, or an army at the altar they are standing by. */
+export function inDanger(state) {
+  const p = state.player, b = state.boss, close = (c, r) => !!c && Math.hypot(c.x - p.x, c.z - p.z) < r;
+  return p.dead <= 0 && (state.predators.some((c) => (c.state === 'chase' || c.state === 'attack' || c.state === 'spit') && close(c, 30))
+    || state.raids.some((r) => r.to === 'player')
+    || !!b && b.state !== 'dormant' && b.state !== 'dead'
+    || state.attacks.some((a) => a.state === 'siege' && a.target === state.planet) && close(heartOf(state.seed), 60));
+}
 
 export function createSound() {
   let ctx = null, master = null, noise = null, meter = null, bus = {}, music = null, ambience = null;
@@ -208,8 +217,7 @@ export function createSound() {
       if (!ctx) return;
       leave(false);
       const p = state.player, now = ctx.currentTime, kind = kindOf(state.seed);
-      const hunted = state.predators.some((c) => (c.state === 'chase' || c.state === 'attack' || c.state === 'spit') && Math.hypot(c.x - p.x, c.z - p.z) < 30)
-        || state.raids.some((r) => r.to === 'player');
+      const hunted = inDanger(state);
       const night = isNight(state), storm = !!state.weather.storm && envOf(state.seed).hazard !== 'spores';
       let nearLava = 0;
       if (kind === 'ash') for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) if (lavaAt(state.seed, p.x + dx, p.z + dz)) nearLava += 0.2;

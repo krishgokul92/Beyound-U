@@ -10,6 +10,7 @@ const STYLE = {
   ash: { root: 45, scale: [0, 1, 3, 5, 7, 8, 10], chords: [[0, 2, 4], [1, 3, 5], [5, 0, 2], [6, 1, 3]], bar: 9, pluck: 0.4, wave: 'sawtooth', bright: 900 },       // A phrygian: dark, heavy
   earth: { root: 48, scale: [0, 2, 3, 5, 7, 8, 10], chords: [[0, 2, 4], [5, 0, 2], [3, 5, 0], [6, 1, 3]], bar: 10, pluck: 0.45, wave: 'triangle', bright: 1100 },  // C aeolian: home, and a long way gone
 };
+const CALM_AFTER = 5;                                // seconds the danger music goes on once nothing hunts you: a beast that loses you for a moment does not stop it
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
 export function createMusic(ctx, out, files) {
@@ -27,7 +28,9 @@ export function createMusic(ctx, out, files) {
   echo.connect(fb).connect(echo); echo.connect(bus);
 
   let style = STYLE.ember, mood = { kind: 'ember', night: false, danger: false }, nextBar = 0, nextNote = 0, bar = 0, nextBeat = 0;
-  let recorded = null, recordedUrl = '';
+  let recorded = null, recordedUrl = '', dangerTill = 0;
+  const places = {}, ready = {};                                     // where each file was left, to go on from there; danger's file, decoded ahead of time
+  const decode = async (url) => ready[url] || ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
   const failed = new Set();                                          // files that would not load: the generated music plays instead
 
   function voice(freq, t, dur, vol, type, attack, to = bus) {
@@ -77,25 +80,32 @@ export function createMusic(ctx, out, files) {
     }
   }
 
-  /** By file, so worlds that share a track keep it playing. It rises out of the one before, or (whole) begins after it, from its first note. */
-  async function playFile(url, { whole = false, fade = 1.2 } = {}) {
+  /**
+   * By file, so worlds that share a track keep it playing. whole: from its first note, else it rises from where it was last left.
+   * wait: how long before it begins, fade: how fast the one before goes.
+   */
+  async function playFile(url, { whole = false, wait = 0, fade = 1.2 } = {}) {
     if (recordedUrl === url) return;
     recordedUrl = url;
-    const after = whole ? ctx.currentTime + (recorded ? 2 : 0.3) : 0;
-    if (recorded) { const old = recorded; old.gain.gain.setTargetAtTime(0, ctx.currentTime, fade); setTimeout(() => old.src.stop(), 5000); recorded = null; }
+    const after = ctx.currentTime + wait;
+    if (recorded) {
+      const old = recorded; recorded = null;
+      places[old.url] = Math.max(0, ctx.currentTime - old.from) % old.src.buffer.duration;
+      old.gain.gain.cancelScheduledValues(ctx.currentTime); old.gain.gain.setTargetAtTime(0, ctx.currentTime, fade); setTimeout(() => old.src.stop(), 5000 + fade * 2000);
+    }
     if (!url) return;
     try {
-      const buf = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      const buf = await decode(url);
       if (recordedUrl !== url) return;
-      const src = ctx.createBufferSource(), gain = ctx.createGain();
-      src.buffer = buf; src.loop = true; gain.gain.value = whole ? 0.9 : 0; if (!whole) gain.gain.setTargetAtTime(0.9, ctx.currentTime, 1.5);
-      src.connect(gain).connect(out); src.start(Math.max(after, ctx.currentTime));
-      recorded = { src, gain };
+      const src = ctx.createBufferSource(), gain = ctx.createGain(), at = Math.max(after, ctx.currentTime), place = whole ? 0 : places[url] || 0;
+      src.buffer = buf; src.loop = true; gain.gain.value = whole ? 0.9 : 0; if (!whole) gain.gain.setTargetAtTime(0.9, at, 1.5);
+      src.connect(gain).connect(out); src.start(at, place);
+      recorded = { src, gain, url, from: at - place };
     } catch { failed.add(url); recordedUrl = ''; }
   }
 
   return {
-    title() { const url = files.music.title; bus.gain.value = 0; playFile(url && !failed.has(url) ? url : '', { whole: true }); },
+    title() { const url = files.music.title; bus.gain.value = 0; playFile(url && !failed.has(url) ? url : '', { whole: true, wait: recorded ? 2 : 0.3 }); },
     stop() { playFile('', { fade: 0.25 }); bus.gain.value = 0; },
     set(next) {
       if (next.kind !== mood.kind) { style = STYLE[next.kind] || STYLE.ember; bar = 0; }
@@ -104,9 +114,16 @@ export function createMusic(ctx, out, files) {
     },
     update() {
       // danger, else night or day; a world without that track plays the calmer one it has, and danger keeps its heartbeat over it
-      const calm = `${mood.kind}_${mood.night ? 'night' : 'day'}`, key = mood.danger ? `${mood.kind}_danger` : calm;
+      const now = ctx.currentTime, calm = `${mood.kind}_${mood.night ? 'night' : 'day'}`, alarm = files.music[`${mood.kind}_danger`];
+      if (alarm && !(alarm in ready)) { ready[alarm] = null; decode(alarm).then((b) => { ready[alarm] = b; }).catch(() => {}); }      // it must strike at once, so it is kept ready
+      if (mood.danger) dangerTill = now + CALM_AFTER;
+      const danger = now < dangerTill, key = danger ? `${mood.kind}_danger` : calm;
       const file = [key, calm, `${mood.kind}_day`].find((k) => files.music[k] && !failed.has(files.music[k]));
-      if (file) { playFile(files.music[file]); bus.gain.value = 0; heartbeat(mood.danger && file !== key); } else { if (recordedUrl) playFile(''); bus.gain.value = 1; schedule(); }
+      if (file) {
+        const url = files.music[file];
+        playFile(url, url === alarm ? { whole: true, fade: 0.35 } : recordedUrl && recordedUrl === alarm ? { fade: 2 } : {});
+        bus.gain.value = 0; heartbeat(mood.danger && file !== key);
+      } else { if (recordedUrl) playFile(''); bus.gain.value = 1; schedule(); }
     },
   };
 }

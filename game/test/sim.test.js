@@ -2224,6 +2224,7 @@ test('recorded sound: every file listed is there, and every recording the game a
   const list = JSON.parse(readFileSync(file('audio/manifest.json'), 'utf8'));
   for (const path of [...Object.values(list.music), ...Object.values(list.sfx).flat()]) assert.ok(existsSync(file(path)), path);
   for (const kind of Object.keys(KINDS)) assert.ok(list.sfx['step_' + kind], 'footsteps on ' + kind);
+  for (const key of ['title', ...Object.keys(KINDS).flatMap((kind) => ['day', 'night', 'danger'].map((mood) => `${kind}_${mood}`))]) assert.ok(list.music[key], 'music for ' + key);
   const names = (ev, kind = 'ember') => recordingsOf(ev, kind).map((r) => { assert.ok(list.sfx[r.name], r.name); return r.name; });
   for (const kind of Object.keys(KINDS)) for (const item of Object.keys(KINDS[kind].nodes)) assert.equal(names({ type: 'harvest', item }, kind).length, 1, item);
   assert.deepEqual(names({ type: 'harvest', item: 'oxy' }), ['harvest_plant']);
@@ -2234,6 +2235,24 @@ test('recorded sound: every file listed is there, and every recording the game a
   assert.deepEqual(names({ type: 'kill' }), ['kill']);
   assert.deepEqual(names({ type: 'kill', colonist: 4 }), ['hurt'], 'a person who falls does not growl');
   assert.deepEqual(names({ type: 'crafted' }), [], 'chimes stay as they are');
+});
+
+test('the danger music: a hunter close behind, a raid on you, a warden awake or a siege beside you, and never once you are down', async () => {
+  const { inDanger } = await import('../src/ui/sound.js');
+  const s = newGame(7), p = s.player, heart = heartOf(s.seed);
+  s.predators.length = 0;
+  assert.equal(inDanger(s), false);
+  const c = { state: 'prowl', x: p.x + 8, z: p.z }; s.predators.push(c);
+  assert.equal(inDanger(s), false, 'it has not seen you');
+  c.state = 'chase'; assert.equal(inDanger(s), true);
+  p.dead = 3; assert.equal(inDanger(s), false); p.dead = 0;
+  c.x = p.x + 40; assert.equal(inDanger(s), false, 'it is far off');
+  s.raids.push({ to: 2 }); assert.equal(inDanger(s), false, 'someone else\'s raid');
+  s.raids[0].to = 'player'; assert.equal(inDanger(s), true); s.raids.length = 0;
+  for (const [state, on] of [['dormant', false], ['roar', true], ['fight', true], ['attack', true], ['dead', false]]) { s.boss.state = state; assert.equal(inDanger(s), on, 'warden ' + state); }
+  s.attacks.push({ state: 'siege', target: s.planet });
+  p.x = heart.x + 100; p.z = heart.z; assert.equal(inDanger(s), false, 'the siege is far away');
+  p.x = heart.x + 20; assert.equal(inDanger(s), true);
 });
 
 test('changing keys: prompts say the new key, two controls swap, and kept keys are refused', async () => {

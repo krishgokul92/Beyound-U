@@ -22,6 +22,10 @@ TRACKS = {
     'ember_day': ('Ember - Day', 113.0, 8.0),
     'ember_night': ('Ember - Night', 104.0, 8.0),
 }
+# A track played in another order than it was made: its pieces (from, to: seconds). Each ends on the beat the next begins on, and the
+# last one ends where the first begins. Danger begins on its strongest stretch, because most chases are short; its first 4.8 s (one
+# blow, then near silence) are left out.
+PIECES = {'ember_danger': ('Ember - Danger', [(33.63, 55.35), (4.836, 33.63)])}
 # For now every world plays Ember's music (decided 2026-12-13). A world's own track, once made, is used instead.
 SHARED = {'frost': 'ember', 'verdant': 'ember', 'ash': 'ember', 'earth': 'ember'}
 MOODS = ('day', 'night', 'danger')
@@ -52,6 +56,19 @@ def loop(x, end, blend):
     return out
 
 
+def pieces(x, parts, blend=0.02):
+    """The pieces one after the other, each running into the next over its last `blend` seconds. The end leads into the first as it was played."""
+    out, b = np.zeros((0, 2), np.float32), int(blend * RATE)
+    for start, end in parts:
+        piece = x[int(start * RATE) - (b if len(out) else 0):int(end * RATE)].copy()
+        if len(out):
+            t = np.linspace(0, np.pi / 2, b)[:, None]
+            piece[:b] = out[-b:] * np.cos(t) + piece[:b] * np.sin(t)
+            out = out[:-b]
+        out = np.concatenate([out, piece])
+    return out
+
+
 def loudness(x):
     log = subprocess.run(['ffmpeg', '-v', 'info', '-f', 'f32le', '-ar', str(RATE), '-ac', '2', '-i', '-', '-af', 'ebur128', '-f', 'null', '-'],
                          input=x.astype(np.float32).tobytes(), capture_output=True, check=True).stderr.decode()
@@ -71,8 +88,10 @@ def main():
     manifest_path = OUT / 'manifest.json'
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     music = {}                                                  # rebuilt each run; the effects and ambience lists are kept
-    for key, (title, end, blend) in TRACKS.items():
-        x = loop(read(SRC / f'{key}.flac'), end, blend)
+    made = {**{key: (title, lambda x, end=end, blend=blend: loop(x, end, blend)) for key, (title, end, blend) in TRACKS.items()},
+            **{key: (title, lambda x, parts=parts: pieces(x, parts)) for key, (title, parts) in PIECES.items()}}
+    for key, (title, build) in made.items():
+        x = build(read(SRC / f'{key}.flac'))
         gain = 10 ** ((LOUDNESS - loudness(x)) / 20)
         x = x * min(gain, 0.98 / np.abs(x).max())             # never clip
         write(x, OUT / 'music' / f'{key}.m4a', title)
@@ -81,7 +100,7 @@ def main():
     for world, source in SHARED.items():
         for mood in MOODS:
             key, src = f'{world}_{mood}', f'{source}_{mood}'
-            if key in TRACKS:
+            if key in made:
                 continue
             if src in music:
                 music[key] = music[src]

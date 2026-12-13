@@ -1,14 +1,19 @@
 {
   "music": {
+    "ash_danger": "./audio/music/ember_danger.m4a",
     "ash_day": "./audio/music/ember_day.m4a",
     "ash_night": "./audio/music/ember_night.m4a",
+    "earth_danger": "./audio/music/ember_danger.m4a",
     "earth_day": "./audio/music/ember_day.m4a",
     "earth_night": "./audio/music/ember_night.m4a",
+    "ember_danger": "./audio/music/ember_danger.m4a",
     "ember_day": "./audio/music/ember_day.m4a",
     "ember_night": "./audio/music/ember_night.m4a",
+    "frost_danger": "./audio/music/ember_danger.m4a",
     "frost_day": "./audio/music/ember_day.m4a",
     "frost_night": "./audio/music/ember_night.m4a",
     "title": "./audio/music/title.m4a",
+    "verdant_danger": "./audio/music/ember_danger.m4a",
     "verdant_day": "./audio/music/ember_day.m4a",
     "verdant_night": "./audio/music/ember_night.m4a"
   },
