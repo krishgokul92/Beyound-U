@@ -1,51 +1,96 @@
-<h1 align="center"><img src="art/logo/logo-wide.png" alt="Beyound-U" width="720"></h1>
+<h1 align="center"><img src="art/logo/logo-wide.png" alt="Beyound-U" width="760"></h1>
 
-Exoplanet survival and colony game. Planning and decisions: `docs/DESIGN.md`. Art rules: `docs/MODELING_GUIDE.md`.
+<p align="center"><b>Crash on an alien world, survive four planets, and bring Earth back to life.</b><br>
+A free 3D survival, colony and strategy game that runs in your browser, made by one person.</p>
 
-**A game by Gokulan Krishnamoorthy** (India): solo developer and lead technical artist, specialist in AI automation pipeline development.
-Design, code, art, worlds and sound by Gokulan Krishnamoorthy. Credits: `CREDITS.md`.
+<h3 align="center"><a href="https://krishgokul.itch.io/beyound-u">▶&nbsp; Play it now on itch.io</a></h3>
+<p align="center">Free · nothing to install · best on a computer, in Chrome or Edge<br>
+A Windows version to download is on its way.</p>
 
-## Run the game
+<p align="center"><a href="https://krishgokul.itch.io/beyound-u"><img src="release/itch/screenshot-1-nerith-herd.jpg" alt="The astronaut on Nerith, beside a herd of grazers" width="760"></a></p>
+
+## The game
+
+Earth is dying. You left it on one of the last ships, and the ship broke apart over an alien world. You wake beside a burning pod, with a leaking suit and a child's drawing of a blue sky.
+
+| | |
+|---|---|
+| **Survive five worlds.** Red plains, a mushroom forest, a frozen waste, a land of lava and the ruins of Earth. Each has its own ground, plants, animals, weather and dangers. | <img src="release/itch/screenshot-4-ysolde-snowfield.jpg" alt="The snow world Ysolde, with a herd of woolbacks" width="420"> |
+| **Build a colony.** Shelter, power, walls and turrets. Invite settlers, train guards, drive a rover. | <img src="release/itch/screenshot-5-colony.jpg" alt="A colony with a shelter, solar panel and rocket" width="420"> |
+| **Face the wardens.** A giant guards the shard of each world. Beat it and the world's power is yours. | <img src="release/itch/screenshot-2-vohl-magma-colossus.jpg" alt="The Magma Colossus on the lava world Vohl" width="420"> |
+| **Hold what you win.** Three rival factions, run by the computer, want the same planets. Trade, make a pact, or fight. | <img src="release/itch/screenshot-6-colony-view.jpg" alt="The colony seen from above, with guards and the build bar" width="420"> |
+| **Fly between the stars.** Steer your rocket through asteroid fields and wormholes. | <img src="release/itch/screenshot-7-wormhole.jpg" alt="A rocket heading into a wormhole" width="420"> |
+| **Bring Earth back.** Heat, water, life and air, one stage at a time. Then defend it. | <img src="release/itch/screenshot-8-earth-alive.jpg" alt="Earth, green again, with the Earth Engine at work" width="420"> |
+
+## How it is made
+
+No game engine: the game is JavaScript on [three.js](https://threejs.org), about 8,700 lines, with its rules kept apart from its graphics.
+
+- **The rules** (`game/src/sim`) know nothing about the screen. The same seed always makes the same world, so they can be tested without a browser: 124 tests play through survival, fights, colonies, factions, travel and saved games. An autopilot (`game/tools/playtest.js`) plays the whole game and checks every screen for overlaps at nine sizes.
+- **The worlds** are made from a seed: each planet has its own ground, plants, creatures and weather, never a recoloured copy of another.
+- **The models** (141 of them) are all built by 35 Blender scripts in `art/blender`, then measured for floating parts and bad geometry before they go into the game.
+- **The pictures** use flat-shaded low-poly colours, real shadows and a glow pass. Light graphics keep the same colours and run about three times as fast on a laptop's built-in graphics. The game measures its own speed and offers them when it runs slowly.
+- **It works on** keyboard and mouse, touch screens and controllers, with every key open to change. It saves by itself, and a saved game can be kept as a file.
+
+The design decisions are in [docs/DESIGN.md](docs/DESIGN.md), and the rules for the models in [docs/MODELING_GUIDE.md](docs/MODELING_GUIDE.md).
+
+**Made with AI tools.** I designed and directed the game, and built the pipeline that makes it. AI tools were used to write the code, the Blender scripts and the text, and to generate the title art, the opening film, the music and many of the sound effects. Every piece was reviewed, tested and often sent back before it went in.
+
+## Run it yourself
+
+You need [Node.js](https://nodejs.org).
 
     cd game
     npm install
-    npm run dev        # then open http://localhost:5183
+    npm run dev                  # then open http://localhost:5183
+    npm test                     # the game's rules
+    npm run build                # the finished game, in game/dist
+    python tools/pack_itch.py    # the finished game as one zip, checked against itch.io's limits
 
-The game opens on its title screen, a living picture (`game/src/render/titlescene.js`, its layers made by `art/logo/title_layers.py`): Continue, New game, Settings (sound, camera speed, changing the keys, full screen, Full or Light graphics, and saving or loading a copy of your game as a file), Controls and Credits. A new game plays the opening film (51 seconds: a child's drawing of a blue sky, carried from dying Earth to the crash on Nerith; `art/film/` has its storyboard, its shots and the scripts that make it), then you get up beside your burning pod. Esc or Skip goes straight there. Esc pauses, or the pause button beside the clock (beside Help on a touch screen); the gear opens Settings. Add `?new` to the address to start a fresh game at once, `?q=low` for the low-quality mode.
+Add `?new` to the address to start a fresh game at once, or `?q=low` for Light graphics.
 
-Controls: WASD or arrows to move (hold Shift to sprint, which uses stamina; X walks on hands-free, and W, S or X stops it), Space to jump (or fly, with a jetpack), drag to turn the camera, wheel to zoom,
-hold E to harvest or mine (at a rover bay, hold E to call your rover home; on Earth, hold E at the Engine to wake its next stage), 1 / 2 / 3 / 4 to use whatever you carry for air, food, water and healing (each planet has its own plants), C to craft, E to place a
-building (Esc cancels), F to fire the blaster (or, without one, swing your pickaxe: timed as a hunter lunges, it breaks the bite), G to throw a flare, 5 6 7 8 to use the powers of the worlds you hold (Heat, Water, Life, Energy), Q to scan for places and new creatures, R to get in or out of the rover, T to talk to a colonist or the trader (or, at your rocket, to open the star map), J for the star map anywhere (the galaxy, your four worlds, who holds them, the jump routes and wormholes between them, and Sol, where the crossing to Earth goes once the Earth Engine is built; fly from it while you stand at your rocket, then steer the flight with the mouse, WASD or a finger), V for the colony view (move pans it, click the ground to place a building, drag a box to pick guards and click to send them, right-drag to turn), M for the map (click it to set a marker the guide leads you to), N to turn sound off or on, H for help (controls and what to do next), B to be guided back to your shelter or landing pod. Storage is in the craft panel while you stand at your shelter. On a phone: left stick, a large Harvest
-button with Use, Craft, Map, Jump, Scan, Sprint, Flare and Fire around it, and a Walk button on the stick that walks on. Click an item in the hotbar to find the nearest one (gems, ore, and anything you have none of; right-click, or hold a finger on it, for the rest): the guide leads you there. A hunter you bring down pays credits and the ore it swallowed, now and then a gem. Add `?skipintro` to start a new game further on, without the film and the leaking suit.
+<details><summary><b>Controls</b></summary>
 
-Every key can be changed in Settings. A controller works too: left stick moves, right stick looks, X harvests, A jumps, Y crafts, RT fires, LT sprints, LB scans, RB throws a flare, the D-pad uses air, food, water and healing, and holding LB gives the second set (talk, rover, star map, powers). In menus and panels it moves a pointer. The full list is under Controls, and prompts on screen name the buttons of whatever you used last.
+| | |
+|---|---|
+| Move, sprint, jump (or fly, with a jetpack) | W A S D or arrows, Shift, Space |
+| Look, zoom | drag the mouse, wheel |
+| Harvest, mine, use | hold E |
+| Fire, or swing the pickaxe | F |
+| Throw a flare | G |
+| Use air, food, water, healing | 1 2 3 4 |
+| Use the worlds' powers | 5 6 7 8 |
+| Craft and build | C |
+| Scan | Q |
+| Rover, talk | R, T |
+| Map, star map, colony view | M, J, V |
+| Walk on hands-free, guide me home | X, B |
+| Sound, help, pause | N, H, Esc |
 
-## Check it
+Every key can be changed in Settings. On a touch screen a stick and buttons take their place, and a controller works too: the full list is under Controls in the game.
+</details>
 
-    cd game
-    npm test           # game rules
-    npm run build      # production build into game/dist
-    python tools/pack_itch.py    # the build, packed and checked for itch.io: release/beyound-u-web.zip
+<details><summary><b>What is where</b></summary>
 
-## Layout
-
-- `game/src/sim` — game rules, no graphics (moves to a server later)
-- `game/src/render` — Three.js view
-- `game/src/ui` — on-screen display and controls
-- `game/public/models` — models exported from Blender
-- `art/blender` — Blender scripts that build every model
-- `release/itch` — the itch.io page: its text and settings, cover, banner and screenshots
+- `game/src/sim`: the rules of the game, with no graphics
+- `game/src/render`: the view, in three.js
+- `game/src/ui`: the screens, controls, sound and menus
+- `game/public`: models, icons, sound and the film, as the game loads them
+- `game/test`, `game/tools`: the tests, the autopilot and the itch.io packer
+- `art/blender`: the scripts that build every model
+- `art/film`, `art/music`, `art/sfx`, `art/trailer`: the opening film, the music, the sound effects and the trailer, with the scripts that cut them
+- `docs`: the design, the art rules and screenshots
+- `release/itch`: the itch.io page
+</details>
 
 ## Credits and licence
 
-Beyound-U is by **Gokulan Krishnamoorthy** (India), solo developer and lead technical artist. You are welcome to play it, study it, change
-it and share it, with the credit kept:
+**Beyound-U is a game by Gokulan Krishnamoorthy**, solo developer and lead technical artist, India, specialist in AI automation pipeline development. See [CREDITS.md](CREDITS.md).
 
-- **Code** (`game/src`, `game/tools`, `game/test`, the build files): Apache License 2.0, in `LICENSE`.
-- **Art, models, icons, sound and documents** (`art/`, `game/public/`, `docs/`): CC BY-NC 4.0, in `LICENSE-ASSETS.md`:
-  share and change them with credit, but not commercially.
-- **The credit**: keep `NOTICE`, the copyright line at the top of each file and the game's Credits screen, and credit
-  "Beyound-U by Gokulan Krishnamoorthy" in anything made from it. `NOTICE` has the details; `THIRD_PARTY_NOTICES.md` lists three.js.
+You are welcome to play it, study it, change it and share it, with the credit kept:
 
-Using an AI assistant on this code? `AGENTS.md` has the rules it should follow here: keep the credit.
+- **Code** (`game/src`, `game/tools`, `game/test`, the build files): [Apache License 2.0](LICENSE).
+- **Art, models, icons, sound and documents** (`art/`, `game/public/`, `docs/`, `media/`): [CC BY-NC 4.0](LICENSE-ASSETS.md). Share and change them with credit, but not commercially.
+- **The credit**: keep [NOTICE](NOTICE), the copyright line at the top of each file and the game's Credits screen, and credit "Beyound-U by Gokulan Krishnamoorthy" in anything made from it. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists three.js.
 
+Using an AI assistant on this code? [AGENTS.md](AGENTS.md) has the rules it should follow here: keep the credit.

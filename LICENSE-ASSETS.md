@@ -9,6 +9,7 @@ International License (CC BY-NC 4.0)**: <https://creativecommons.org/licenses/by
 - `art/`: the Blender scripts that build every model, the concept art and the renders
 - `game/public/`: the models, the icons and the sound
 - `docs/`: the design documents, concept sheets and screenshots
+- `media/` and `release/itch/`: the trailer, and the pictures and text of the game's page
 
 You may copy, share and change them, as long as you:
 
