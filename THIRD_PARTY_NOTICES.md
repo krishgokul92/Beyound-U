@@ -26,3 +26,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Only in the Windows version
+
+The Windows version runs the game in **Electron**, © Electron contributors and GitHub Inc., under the MIT License, which
+includes Chromium, Node.js and FFmpeg (FFmpeg under the LGPL 2.1, in `ffmpeg.dll`). Their licences come with the game, in its
+`licences` folder: `ELECTRON-LICENSE.txt` and `CHROMIUM-LICENSES.html`. Electron's source: <https://github.com/electron/electron>.

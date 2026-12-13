@@ -1,11 +1,11 @@
 <h1 align="center"><img src="art/logo/logo-wide.png" alt="Beyound-U" width="760"></h1>
 
 <p align="center"><b>Crash on an alien world, survive four planets, and bring Earth back to life.</b><br>
-A free 3D survival, colony and strategy game that runs in your browser, made by one person.</p>
+A free 3D survival, colony and strategy game for the browser and Windows, made by one person.</p>
 
 <h3 align="center"><a href="https://krishgokul.itch.io/beyound-u">▶&nbsp; Play it now on itch.io</a></h3>
 <p align="center">Free · nothing to install · best on a computer, in Chrome or Edge<br>
-A Windows version to download is on its way.</p>
+<b><a href="https://github.com/krishgokul92/Beyound-U/releases/latest/download/beyound-u-windows.zip">Download it for Windows</a></b> (187 MB): unzip it and open <code>Beyound-U.exe</code>. It plays without internet.</p>
 
 <p align="center"><a href="media/trailer.mp4"><img src="media/trailer.gif" alt="The trailer: the opening film, five worlds, a colony, the wardens, a wormhole, and Earth turning green" width="760"></a><br>
 <a href="media/trailer.mp4">Watch the one-minute trailer</a></p>
@@ -48,6 +48,12 @@ You need [Node.js](https://nodejs.org).
     npm run build                # the finished game, in game/dist
     python tools/pack_itch.py    # the finished game as one zip, checked against itch.io's limits
 
+The Windows version is the same game in a window of its own ([Electron](https://www.electronjs.org)). To make it, on Windows:
+
+    cd desktop
+    npm install
+    python ../game/tools/pack_windows.py
+
 Add `?new` to the address to start a fresh game at once, or `?q=low` for Light graphics.
 
 <details><summary><b>Controls</b></summary>
@@ -77,7 +83,8 @@ Every key can be changed in Settings. On a touch screen a stick and buttons take
 - `game/src/render`: the view, in three.js
 - `game/src/ui`: the screens, controls, sound and menus
 - `game/public`: models, icons, sound and the film, as the game loads them
-- `game/test`, `game/tools`: the tests, the autopilot and the itch.io packer
+- `game/test`, `game/tools`: the tests, the autopilot and the packers for itch.io and Windows
+- `desktop`: the window of the Windows version
 - `art/blender`: the scripts that build every model
 - `art/film`, `art/music`, `art/sfx`, `art/trailer`: the opening film, the music, the sound effects and the trailer, with the scripts that cut them
 - `docs`: the design, the art rules and screenshots
@@ -90,8 +97,8 @@ Every key can be changed in Settings. On a touch screen a stick and buttons take
 
 You are welcome to play it, study it, change it and share it, with the credit kept:
 
-- **Code** (`game/src`, `game/tools`, `game/test`, the build files): [Apache License 2.0](LICENSE).
+- **Code** (`game/src`, `game/tools`, `game/test`, `desktop`, the build files): [Apache License 2.0](LICENSE).
 - **Art, models, icons, sound and documents** (`art/`, `game/public/`, `docs/`, `media/`): [CC BY-NC 4.0](LICENSE-ASSETS.md). Share and change them with credit, but not commercially.
-- **The credit**: keep [NOTICE](NOTICE), the copyright line at the top of each file and the game's Credits screen, and credit "Beyound-U by Gokulan Krishnamoorthy" in anything made from it. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists three.js.
+- **The credit**: keep [NOTICE](NOTICE), the copyright line at the top of each file and the game's Credits screen, and credit "Beyound-U by Gokulan Krishnamoorthy" in anything made from it. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists three.js and Electron.
 
 Using an AI assistant on this code? [AGENTS.md](AGENTS.md) has the rules it should follow here: keep the credit.

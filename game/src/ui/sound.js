@@ -4,6 +4,7 @@
 import { createMusic, createAmbience } from './music.js';
 import { recordingsOf } from './recordings.js';
 import { load, store } from './storage.js';
+import { desktop } from './desktop.js';
 import { kindOf, envOf, lavaAt, heartOf, LAVA_LEVEL } from '../sim/world.js';
 import { isNight } from '../sim/sim.js';
 const MUTE_KEY = 'beyound-u-mute', VOLUME_KEY = 'beyound-u-volume';
@@ -56,6 +57,7 @@ export function createSound() {
     }
   }
   for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchstart', 'touchend']) addEventListener(type, start, { passive: true });      // a finger counts only once it is lifted
+  if (desktop) start();                              // the Windows version's window has no such rule: the title theme plays at once
 
   /** One tone: from f0 to f1 Hz over `dur` seconds. */
   function tone(f0, f1, dur, vol = 0.3, type = 'sine', delay = 0) {

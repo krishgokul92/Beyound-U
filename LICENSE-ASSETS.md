@@ -8,6 +8,7 @@ International License (CC BY-NC 4.0)**: <https://creativecommons.org/licenses/by
 
 - `art/`: the Blender scripts that build every model, the concept art and the renders
 - `game/public/`: the models, the icons and the sound
+- `desktop/icon.ico`: the icon of the Windows version
 - `docs/`: the design documents, concept sheets and screenshots
 - `media/` and `release/itch/`: the trailer, and the pictures and text of the game's page
 
@@ -16,7 +17,7 @@ You may copy, share and change them, as long as you:
 - **give credit**: name "Beyound-U by Gokulan Krishnamoorthy", point to this project, show the licence, and say what you changed;
 - **do not use them commercially**: no selling them, and no selling a game or anything else made with them.
 
-The code (`game/src`, `game/tools`, `game/test` and the build files) is licensed separately, under the
+The code (`game/src`, `game/tools`, `game/test`, `desktop` and the build files) is licensed separately, under the
 Apache License 2.0: see `LICENSE`. Both need the credit kept: see `NOTICE`.
 
 To use the art, models, icons or sound commercially, ask Gokulan Krishnamoorthy for permission first.

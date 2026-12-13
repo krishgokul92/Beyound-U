@@ -1,6 +1,8 @@
 # installed packages and build output: recreated by npm install / npm run build
 game/node_modules/
 game/dist/
+desktop/node_modules/
+desktop/build/
 # Blender's automatic backup copies and Python caches
 *.blend1
 __pycache__/
@@ -10,5 +12,5 @@ __pycache__/
 Thumbs.db
 # logo and title screen drafts that were not chosen (art/logo/title-screen.png is the one in the game)
 art/logo/options/
-# what is uploaded to itch.io: made by game/tools/pack_itch.py
+# what is uploaded to itch.io and GitHub: made by game/tools/pack_itch.py and pack_windows.py
 release/*.zip

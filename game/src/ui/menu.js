@@ -5,6 +5,7 @@
 import { maker } from '../credits.js';
 import { createTitleScene } from '../render/titlescene.js';
 import { load, store } from './storage.js';
+import { desktop } from './desktop.js';
 import { ACTIONS, PAD_CONTROLS, actionOfEvent, controlRows, keyName, keyOf, keysChanged, resetKeys, setKey, cameraSpeed, setCameraSpeed, usingPad } from './controls.js';
 const GRAPHICS_KEY = 'beyound-u-graphics';
 const TITLE_PIC = './title.webp';                 // the title screen as a still picture: shown only where the living one cannot be drawn
@@ -28,7 +29,7 @@ export function createMenu(opts) {
   const button = (act, label, extra = '') => `<button data-act="${act}" ${extra}>${label}</button>`;
   const choice = (label, options) => `<div class="pick"><span>${label}</span><div class="choice">${options.map(([act, name, on]) => button(act, name, on ? 'class="picked" aria-pressed="true"' : 'aria-pressed="false"')).join('')}</div></div>`;
   const slider = (label, data, value, min = 0, max = 100) => `<label>${label}<input type="range" min="${min}" max="${max}" ${data} value="${Math.round(value)}"></label>`;
-  const full = () => !!document.fullscreenElement;
+  const full = () => (desktop ? desktop.isFull() : !!document.fullscreenElement);
   let drawn = '';
   /** focus: the button to stay on, when only part of a page changed. */
   function draw(focus = '') {
@@ -50,12 +51,12 @@ export function createMenu(opts) {
         <div class="volumes${opts.muted() ? ' off' : ''}">${[['music', 'Music'], ['ambience', 'Surroundings'], ['effects', 'Effects']].map(([k, label]) => slider(label, `data-vol="${k}"`, (v[k] ?? 0.7) * 100)).join('')}</div>
         <h4>Camera and controls</h4><div class="volumes">${slider('Camera speed', 'data-camera', cameraSpeed() * 100, 20, 200)}</div>
         <div class="row keysrow">${button('keys', 'Change keys')}</div>
-        <h4>Screen</h4>${document.fullscreenEnabled ? choice('Show the game', [['screen-full', 'Full screen', full()], ['screen-window', 'In a window', !full()]]) : ''}
+        <h4>Screen</h4>${desktop || document.fullscreenEnabled ? choice('Show the game', [['screen-full', 'Full screen', full()], ['screen-window', 'In a window', !full()]]) : ''}
         ${refused ? '<p class="note"><b class="bad">Full screen is not allowed here.</b> Open the game in your own browser to use it.</p>' : ''}
         ${choice('Graphics', [['gfx-full', 'Full', gfx === 'full'], ['gfx-light', 'Light', gfx === 'light']])}
         <p class="note">Light: no glow and no shadows, for slower graphics. ${changed ? `It takes effect when the game starts again. ${button('restart', 'Restart now', 'class="inline"')}` : ''}</p>
         <h4>Saved game</h4><div class="row two">${button('backup', 'Save a copy', opts.canBackup() ? '' : 'disabled')}${button('restore', 'Load a copy')}</div>
-        <p class="note">${said || (opts.keeps() ? 'The game saves itself in this browser. A copy is a file you keep: clearing the browser does not touch it, and it moves your game to another computer.' : NOT_KEPT)}</p>
+        <p class="note">${said || (!opts.keeps() ? NOT_KEPT : desktop ? 'The game saves itself on this computer. A copy is a file you keep. It also moves your game to another computer, or to and from the browser version.' : 'The game saves itself in this browser. A copy is a file you keep: clearing the browser does not touch it, and it moves your game to another computer.')}</p>
         <input type="file" accept=".json,application/json" hidden>
         <div class="row">${back}</div></div>`;
     } else if (view === 'keys') {
@@ -80,9 +81,9 @@ export function createMenu(opts) {
       el.innerHTML = `<div class="panel"><h2>Start a new game?</h2><p>Your game so far is replaced by the new one.</p>
         <div class="row">${button('new-yes', 'Start a new game', 'class="go"')}${button('new-no', 'Back', 'class="back"')}</div></div>`;
     } else if (mode === 'title') {
-      el.innerHTML = `<div class="titleblock"><h1>BEYOUND-U</h1><div class="buttons">
+      el.innerHTML = `<div class="titleblock${desktop && opts.hasSave ? ' six' : ''}"><h1>BEYOUND-U</h1><div class="buttons">
         ${opts.hasSave ? button('continue', 'Continue', 'class="go"') : ''}${button('new', 'New game', opts.hasSave ? '' : 'class="go"')}<i class="line"></i>
-        ${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}</div></div>`;
+        ${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${desktop ? button('quit', 'Quit') : ''}</div></div>`;
     } else {
       el.innerHTML = `<div class="panel"><h2>Paused</h2><div class="buttons">${button('continue', 'Resume', 'class="go"')}${button('settings', 'Settings')}${button('controls', 'Controls')}${button('credits', 'Credits')}${button('mainmenu', 'Main menu')}</div>${opts.keeps() ? '' : `<p class="note">${NOT_KEPT}</p>`}</div>`;
     }
@@ -111,7 +112,7 @@ export function createMenu(opts) {
     const { name, text } = opts.backup(), a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    said = `Saved as ${name}, where your browser puts downloads.`; draw('[data-act="backup"]');
+    said = `Saved as ${name}, ${desktop ? 'in your Downloads folder' : 'where your browser puts downloads'}.`; draw('[data-act="backup"]');
   }
   async function openCopy(file) {
     const text = await file.text().catch(() => ''), about = opts.readBackup(text);
@@ -120,6 +121,7 @@ export function createMenu(opts) {
   }
   function screen(on) {
     refused = false;
+    if (desktop) return desktop.setFull(on);
     (on ? document.documentElement.requestFullscreen() : full() ? document.exitFullscreen() : Promise.resolve())?.catch?.(() => {});
     if (on) setTimeout(() => { if (!full() && mode && view === 'settings') { refused = true; draw('[data-act="screen-full"]'); } }, 900);       // some browsers say no, some say nothing at all
   }
@@ -146,6 +148,7 @@ export function createMenu(opts) {
     else if (act === 'restore-yes') opts.onRestore(copy.text);
     else if (act === 'restore-no') { copy = null; draw('[data-act="restore"]'); }
     else if (act === 'mainmenu') opts.onMainMenu();
+    else if (act === 'quit') desktop.quit();
     else if (act === 'gfx-full' || act === 'gfx-light') { store(GRAPHICS_KEY, act.slice(4)); draw(`[data-act="${act}"]`); }
     else if (act === 'restart') opts.onRestart();
     else if (act === 'slow-light') { store(GRAPHICS_KEY, 'light'); opts.onRestart(); }
@@ -153,7 +156,8 @@ export function createMenu(opts) {
   });
   el.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) opts.setVolume(k, e.target.value / 100); if ('camera' in e.target.dataset) setCameraSpeed(e.target.value / 100); });
   el.addEventListener('change', (e) => { if (e.target.type === 'file' && e.target.files[0]) openCopy(e.target.files[0]); });
-  document.addEventListener('fullscreenchange', () => { if (mode && view === 'settings' && !copy) draw(full() ? '[data-act="screen-full"]' : '[data-act="screen-window"]'); });
+  const turned = () => { if (mode && view === 'settings' && !copy) draw(full() ? '[data-act="screen-full"]' : '[data-act="screen-window"]'); };
+  document.addEventListener('fullscreenchange', turned); addEventListener('beyound-full', turned);
   addEventListener('beyound-keys', () => { if (mode && view === 'controls') draw(); });
   // the new key for a control: taken before anything else hears it
   addEventListener('keydown', (e) => {
@@ -162,7 +166,7 @@ export function createMenu(opts) {
     const a = waiting, name = (x) => ACTIONS.find(([k]) => k === x)[1];
     if (e.code === 'Escape' || e.padAction) { waiting = ''; return draw(`[data-bind="${a}"]`); }
     const got = setKey(a, e.code);
-    if (!got) { said = '<b class="bad">That key belongs to the browser or the game. Press another one.</b>'; return draw(`[data-bind="${a}"]`); }
+    if (!got) { said = '<b class="bad">That key cannot be used. Press another one.</b>'; return draw(`[data-bind="${a}"]`); }
     waiting = ''; said = got === 'ok' ? `${name(a)}: ${escaped(keyName(keyOf(a)))}.` : `${name(a)}: ${escaped(keyName(keyOf(a)))}. ${name(got)} used that key and has ${escaped(keyName(keyOf(got)))} now.`;
     draw(`[data-bind="${a}"]`);
   }, true);
