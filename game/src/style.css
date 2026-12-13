@@ -865,8 +865,9 @@ body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(-
 .menu h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* for screen readers */
 /* the title's own menu: a column in the middle, under the title, written like it: no boxes, and a shard on each side of the one picked.
    the rows share the room under the title, so they fit any screen */
-.menu .titleblock { --top: calc(var(--ih) * .386 + 6px); --row: clamp(34px, calc((100vh - var(--top) - 18px) / 5.2), max(62px, 6.2vh)); }
-.menu .titleblock .buttons { position: absolute; left: 50%; top: calc(var(--top) + (100vh - var(--top) - var(--row) * 5) * .34); transform: translateX(-50%); width: auto; gap: 0; justify-items: center; }
+.menu .titleblock { --rows: 5; --top: calc(var(--ih) * .386 + 6px); --row: clamp(34px, calc((100vh - var(--top) - 18px) / (var(--rows) + .2)), max(62px, 6.2vh)); }
+.menu .titleblock.six { --rows: 6; }
+.menu .titleblock .buttons { position: absolute; left: 50%; top: calc(var(--top) + (100vh - var(--top) - var(--row) * var(--rows)) * .34); transform: translateX(-50%); width: auto; gap: 0; justify-items: center; }
 .menu .titleblock .buttons::before { content: ''; position: absolute; inset: -34px -110px; z-index: -1; background: radial-gradient(closest-side, rgba(66, 16, 18, .6), rgba(66, 16, 18, .36) 55%, transparent); }   /* dusk behind the words, so they read over the sun */
 .menu .titleblock .buttons button { position: relative; height: var(--row); min-width: 190px; padding: 0 46px; border: 0; background: none; text-align: center; white-space: nowrap;
   font-size: clamp(15px, calc(var(--row) * .37), 33px); font-weight: 600; letter-spacing: .2em; text-indent: .2em; text-transform: uppercase; color: #fbeedd; text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 14px rgba(0, 0, 0, .7); transition: color .15s, letter-spacing .2s, text-shadow .15s; }
@@ -881,7 +882,7 @@ body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(-
 .menu button { font: inherit; font-size: 17px; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: left; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { border-color: var(--amber); outline: none; }
 .menu button.go { background: var(--amber); color: #1a1d24; border-color: transparent; font-weight: 600; }
-.menu .panel { place-self: center; background: rgba(22, 26, 34, .94); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; width: min(420px, 92vw); max-height: 88vh; overflow: auto; box-sizing: border-box; }
+.menu .panel { position: relative; place-self: center; background: rgba(22, 26, 34, .94); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; width: min(420px, 92vw); max-height: 88vh; overflow: auto; box-sizing: border-box; }
 .menu .panel.wide { width: min(640px, 94vw); }
 .menu .panel .buttons { width: auto; }
 .menu h2 { margin: 0 0 14px; color: var(--amber); font-weight: 600; letter-spacing: .04em; font-size: 24px; }
@@ -906,8 +907,8 @@ body.walking-on #t-walk { border-color: var(--cyan); box-shadow: 0 0 0 2px var(-
 }
 @media (max-aspect-ratio: 11/10) {   /* narrow screens: the whole picture across the top, the menu under it */
   .menu.title { background: linear-gradient(#381b13 45%, #160b10); background-size: auto; --ih: max(66.667vw, min(100vw, 62vh)); }      /* as large as lets the whole title show */
-  .menu .titleblock { --row: clamp(40px, calc((100vh - var(--ih)) / 6.4), 66px); }
-  .menu .titleblock .buttons { top: calc(var(--ih) + (100vh - var(--ih) - var(--row) * 5) * .4); }
+  .menu .titleblock { --row: clamp(40px, calc((100vh - var(--ih)) / (var(--rows) + 1.4)), 66px); }
+  .menu .titleblock .buttons { top: calc(var(--ih) + (100vh - var(--ih) - var(--row) * var(--rows)) * .4); }
   .menu .titleblock .buttons::before { display: none; }
   #titlescene { mask-image: linear-gradient(#000 82%, transparent); -webkit-mask-image: linear-gradient(#000 82%, transparent); }
 }
