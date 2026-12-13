@@ -54,6 +54,8 @@ The Windows version is the same game in a window of its own ([Electron](https://
     npm install
     python ../game/tools/pack_windows.py
 
+A version tag, such as `v1.0.0`, makes GitHub run the tests, build the Windows version from the code and publish it as a release ([windows.yml](.github/workflows/windows.yml)).
+
 Add `?new` to the address to start a fresh game at once, or `?q=low` for Light graphics.
 
 <details><summary><b>Controls</b></summary>

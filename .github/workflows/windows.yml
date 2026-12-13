@@ -1,0 +1,26 @@
+# Beyound-U · © 2026 Gokulan Krishnamoorthy · Apache-2.0 · keep this line, NOTICE and the in-game credit (see LICENSE and NOTICE).
+# A version tag (v1.0.0) makes a release: the tests, then the Windows version built from that code, with release/windows-notes.md as its text.
+name: Windows version
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+        working-directory: game
+      - run: npm test
+        working-directory: game
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - run: python game/tools/pack_windows.py
+      - run: gh release create $env:GITHUB_REF_NAME release/beyound-u-windows.zip --title "Beyound-U $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file release/windows-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
