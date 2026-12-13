@@ -7,7 +7,8 @@ A free 3D survival, colony and strategy game that runs in your browser, made by 
 <p align="center">Free · nothing to install · best on a computer, in Chrome or Edge<br>
 A Windows version to download is on its way.</p>
 
-<p align="center"><a href="https://krishgokul.itch.io/beyound-u"><img src="release/itch/screenshot-1-nerith-herd.jpg" alt="The astronaut on Nerith, beside a herd of grazers" width="760"></a></p>
+<p align="center"><a href="media/trailer.mp4"><img src="media/trailer.gif" alt="The trailer: the opening film, five worlds, a colony, the wardens, a wormhole, and Earth turning green" width="760"></a><br>
+<a href="media/trailer.mp4">Watch the one-minute trailer</a></p>
 
 ## The game
 
