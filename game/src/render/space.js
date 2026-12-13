@@ -11,11 +11,11 @@ import { rng, fbm } from '../sim/noise.js';
 
 const C = (hex) => new THREE.Color(hex);
 
-/** The renderer for space, made once and kept. `render(scene, camera)` draws with bloom unless the game runs on low. */
+/** The renderer for space, made once and kept. `render(scene, camera)` draws with bloom unless the game runs on low; both end in the same tone mapping pass, so both have the same colours. */
 let shared = null;
 export function spaceRenderer(canvas, low) {
   if (shared) return shared;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.75));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   let composer = null, pass = null, bloom = null, size = [0, 0];
@@ -24,16 +24,16 @@ export function spaceRenderer(canvas, low) {
     if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
     if (w === size[0] && h === size[1]) return;
     size = [w, h]; renderer.setSize(w, h, false);
-    if (composer) { composer.setSize(w, h); bloom.setSize(w, h); }
+    if (composer) { composer.setSize(w, h); bloom?.setSize(w, h); }
   };
   shared = {
     renderer,
     render(scene, camera) {
       resize(camera);
-      if (low) return renderer.render(scene, camera);
       if (!composer) {
         composer = new EffectComposer(renderer); pass = new RenderPass(scene, camera); composer.addPass(pass);
-        bloom = new UnrealBloomPass(new THREE.Vector2(size[0], size[1]), 0.6, 0.45, 0.7); composer.addPass(bloom); composer.addPass(new OutputPass());
+        if (!low) { bloom = new UnrealBloomPass(new THREE.Vector2(size[0], size[1]), 0.6, 0.45, 0.7); composer.addPass(bloom); }
+        composer.addPass(new OutputPass());
         composer.setSize(size[0], size[1]);
       }
       pass.scene = scene; pass.camera = camera;

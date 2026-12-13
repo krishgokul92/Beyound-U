@@ -2305,3 +2305,14 @@ test('storage: a full or refused browser storage still carries the game over a p
     win.name = 'beyound-u-note:{"save":"from another site"}'; set('localStorage', () => local); s = await loadPage(); assert.equal(s.load('save'), 'fits', 'where there is storage the note is not read');
   } finally { for (const [k, d] of before) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
 });
+
+test('light graphics are offered after two slow stretches in a row, never for a hitch or a covered window', async () => {
+  const { createPace, SLOW } = await import('../src/ui/pace.js');
+  const play = (p, seconds, fps) => { let said = false; for (let t = 0; t < seconds; t += 1 / fps) said = p.add(1 / fps); return said; };
+  const two = SLOW.warm + 2 * SLOW.stretch + 1;
+  assert.equal(play(createPace(), two, 20), true, 'a laptop at 20 frames a second');
+  assert.equal(play(createPace(), 600, 60), false); assert.equal(play(createPace(), 600, 30), false, 'thirty is fine');
+  assert.equal(play(createPace(), SLOW.warm + SLOW.stretch + 1, 20), false, 'one slow stretch is not enough');
+  const p = createPace(); play(p, two, 60); assert.equal(play(p, SLOW.stretch, 15), false); assert.equal(play(p, SLOW.stretch, 60), false); assert.equal(play(p, SLOW.stretch * 0.9, 15), false, 'a busy moment now and then');
+  const hidden = createPace(); for (let i = 0; i < 300; i++) assert.equal(hidden.add(1), false, 'a covered window draws once a second');
+});

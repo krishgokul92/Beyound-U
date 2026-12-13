@@ -14,7 +14,7 @@ export const graphicsChoice = () => load(GRAPHICS_KEY);
 /**
  * opts: { hasSave, low (the graphics now), controls ([[key, what]]), volume() and setVolume(part, v) for the sound,
  * muted() and setMuted(on), canBackup() (there is a game to copy), keeps() (the browser has the game when it is closed), onContinue(), onNew(), onMainMenu(),
- * onRestart() (save and load the page again, for a graphics change), backup() (a copy of the game, as a file),
+ * onRestart() (save and load the page again, for a graphics change; a game being played goes on), backup() (a copy of the game, as a file),
  * readBackup(text) (what a copy holds, or null if it is not one), onRestore(text) }.
  */
 const NOT_KEPT = '<b class="bad">This browser is not keeping your game.</b> It is gone when you close this page. Save a copy first (in Settings), and load it when you come back.';
@@ -39,6 +39,10 @@ export function createMenu(opts) {
     if (copy) {
       el.innerHTML = `<div class="panel"><h2>Load this copy?</h2><p>${copy.about}</p><p>It replaces the game you have now. To keep that one too, go back and save a copy of it first.</p>
         <div class="row">${button('restore-yes', 'Load the copy', 'class="go"')}${button('restore-no', 'Back', 'class="back"')}</div></div>`;
+    } else if (view === 'slow') {
+      el.innerHTML = `<div class="panel"><h2>The game is running slowly</h2><p>Light graphics run much faster on this computer. The worlds stay the same: only the long shadows and the glow go.</p>
+        <p class="note">Switching takes a few seconds, and you go on from here. You can change it back at any time in Settings.</p>
+        <div class="buttons">${button('slow-light', 'Switch to Light', 'class="go"')}${button('slow-keep', 'Keep Full')}</div></div>`;
     } else if (view === 'settings') {
       const v = opts.volume(), gfx = graphicsChoice() || (opts.low ? 'light' : 'full'), changed = (gfx === 'light') !== opts.low;
       el.innerHTML = `<div class="panel settings"><h2>Settings</h2>
@@ -120,6 +124,9 @@ export function createMenu(opts) {
     if (on) setTimeout(() => { if (!full() && mode && view === 'settings') { refused = true; draw('[data-act="screen-full"]'); } }, 900);       // some browsers say no, some say nothing at all
   }
 
+  /** Stay on full graphics: a choice like one made in Settings, so it is not offered again. */
+  function keepFull() { store(GRAPHICS_KEY, 'full'); close(); opts.onContinue(); }
+
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const act = b.dataset.act;
@@ -141,6 +148,8 @@ export function createMenu(opts) {
     else if (act === 'mainmenu') opts.onMainMenu();
     else if (act === 'gfx-full' || act === 'gfx-light') { store(GRAPHICS_KEY, act.slice(4)); draw(`[data-act="${act}"]`); }
     else if (act === 'restart') opts.onRestart();
+    else if (act === 'slow-light') { store(GRAPHICS_KEY, 'light'); opts.onRestart(); }
+    else if (act === 'slow-keep') keepFull();
   });
   el.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (k) opts.setVolume(k, e.target.value / 100); if ('camera' in e.target.dataset) setCameraSpeed(e.target.value / 100); });
   el.addEventListener('change', (e) => { if (e.target.type === 'file' && e.target.files[0]) openCopy(e.target.files[0]); });
@@ -160,6 +169,7 @@ export function createMenu(opts) {
   addEventListener('keydown', (e) => {
     if (!mode || actionOfEvent(e) !== 'Escape') return;
     if (copy) { copy = null; draw('[data-act="restore"]'); }
+    else if (view === 'slow') keepFull();
     else if (view !== 'main' || confirmNew) goBack();
     else if (mode === 'pause') { close(); opts.onContinue(); }
   });

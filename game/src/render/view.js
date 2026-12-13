@@ -14,6 +14,7 @@ import { heightAt, REGION_HALF, PLAY_RADIUS, LAVA_LEVEL, SEA_LEVEL, lavaAt, envO
 import { createEarthView, earthLook } from './earthview.js';
 import { wetAt, ENGINE_AT_POD } from '../sim/earth.js';
 import { createFx } from './fx.js';
+import { createSpots } from './spots.js';
 import { PALETTES } from './palette.js';
 import { kindOf } from '../sim/world.js';
 import { colonyBuildings, LAND, shielded } from '../sim/society.js';
@@ -80,12 +81,12 @@ function buildTerrain(seed, stage = 0) {
     }
     for (const v of [a, b, d]) { pos.set(v, o); col.set([c.r, c.g, c.b], o); o += 3; }
   };
+  // which way a square is split into its two facets; in the mountains, along the big facet's own diagonal
+  const alongMain = (i, j) => (Math.hypot(-REGION_HALF + i * cell, -REGION_HALF + j * cell) > 226 ? !((Math.floor(i / G) + Math.floor(j / G)) & 1) : (i + j) % 2 === 1);
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     const P = (di, dj) => [-REGION_HALF + (i + di) * cell, hs[(i + di) * (N + 1) + j + dj], -REGION_HALF + (j + dj) * cell];
     const p00 = P(0, 0), p10 = P(1, 0), p11 = P(1, 1), p01 = P(0, 1);
-    const far = Math.hypot(p00[0], p00[2]) > 226;                 // in the mountains, split along the facet's own diagonal
-    const alongMain = far ? !((Math.floor(i / G) + Math.floor(j / G)) & 1) : (i + j) % 2 === 1;
-    if (alongMain) { tri(p00, p01, p11); tri(p00, p11, p10); } else { tri(p00, p01, p10); tri(p10, p01, p11); }
+    if (alongMain(i, j)) { tri(p00, p01, p11); tri(p00, p11, p10); } else { tri(p00, p01, p10); tri(p10, p01, p11); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -93,6 +94,13 @@ function buildTerrain(seed, stage = 0) {
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 }));
   mesh.receiveShadow = true;
+  /** The height of the ground as drawn: on its flat facets, up to a hand's width off heightAt. */
+  mesh.userData.at = (x, z) => {
+    const u = Math.max(0, Math.min(N - 1e-6, (x + REGION_HALF) / cell)), v = Math.max(0, Math.min(N - 1e-6, (z + REGION_HALF) / cell)), i = Math.floor(u), j = Math.floor(v), fx = u - i, fz = v - j;
+    const h = (di, dj) => hs[(i + di) * (N + 1) + j + dj], h00 = h(0, 0), h10 = h(1, 0), h01 = h(0, 1), h11 = h(1, 1);
+    if (alongMain(i, j)) return fx > fz ? h00 + (h10 - h00) * fx + (h11 - h10) * fz : h00 + (h11 - h01) * fx + (h01 - h00) * fz;
+    return fx + fz < 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+  };
   return mesh;
 }
 
@@ -256,11 +264,13 @@ export async function createView(canvas, state, opts = {}) {
   }
 
   // ---- characters
+  let deckState = null;                                  // the state, for standing people on decks
   // A character is culled like anything else: each part against a sphere round it at rest, half again as big plus 0.6 m. Its moves
   // stay well inside (measured over every creature and the astronaut: no part reaches more than 0.41 m past its rest sphere), so a
   // character off screen is not drawn, and in the shadow pass only one whose shadow can fall in the shadow map is.
   const restSphere = (o) => { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const g = o.geometry.boundingSphere; return new THREE.Sphere(g.center.clone(), g.radius * 1.5 + 0.6); };
   const dress = (root) => root.traverse((o) => { if (o.isMesh) { o.material = charMats[o.material.name] || charMats.matte; o.castShadow = true; o.receiveShadow = true; if (o.isSkinnedMesh) o.boundingSphere = restSphere(o); } });
+  const spots = low ? createSpots(scene, (x, z) => { const y = terrain.userData.at(x, z), deck = deckState ? standAt(deckState, x, z) : y; return deck > heightAt(seed, x, z) + 0.01 ? deck : y; }) : null;      // round shadows in place of real ones
   function actor(gltf, root, mats) {
     dress(root);
     if (mats) root.traverse((o) => { if (o.isMesh) o.material = mats[o.material.name] || mats.matte; });
@@ -283,6 +293,7 @@ export async function createView(canvas, state, opts = {}) {
     const again = (name, timeScale = 1) => { const a = actions[name]; if (!a) return; a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.reset().fadeIn(0.08).play(); a.timeScale = timeScale; if (current && current !== a) current.fadeOut(0.08); current = a; };
     const speedOf = (name) => actions[name]?.getClip().userData?.speed || 0;
     scene.add(root);
+    spots?.add(root, gltf.scene);
     return { root, mixer, play, again, speedOf, has: (name) => !!actions[name] };
   }
   const astro = actor(astroGltf, astroGltf.scene);
@@ -303,7 +314,6 @@ export async function createView(canvas, state, opts = {}) {
   const trader = actor(astroGltf, cloneSkinned(astroGltf.scene), tinted('#8a5cff', 0.1));
   const beast = actor(grazerGltf, cloneSkinned(grazerGltf.scene));
   const beastH = HERD[env.herd.kind];
-  let deckState = null;                                  // the state, for standing people on decks
   function person(a, c, dt, px, pz) {
     const near = c.state !== 'away' && (c.x - px) ** 2 + (c.z - pz) ** 2 < 130 * 130;
     a.root.visible = near;
@@ -406,7 +416,7 @@ export async function createView(canvas, state, opts = {}) {
   const rover = roverGltf.scene, wheels = [];
   rover.traverse((o) => { if (o.isMesh) { o.material = o.userData.real = propMats[o.material.name] || propMats.matte; o.castShadow = true; o.receiveShadow = true; } if (o.name.startsWith('wheel_')) wheels.push(o); });
   let roverDone = true;
-  rover.visible = false; rover.rotation.order = 'YXZ';
+  rover.visible = false; rover.rotation.order = 'YXZ'; spots?.add(rover, roverGltf.scene);
   scene.add(rover);
   let roverT = 0;
   function syncRover(s, dt) {
@@ -722,19 +732,18 @@ export async function createView(canvas, state, opts = {}) {
   for (const [name, parts] of Object.entries(propParts)) { let h = 0; for (const { geometry } of parts) { geometry.computeBoundingBox(); h = Math.max(h, geometry.boundingBox.max.y); } topOf[name] = h; }
   scene.add(marker);
 
-  // ---- post-processing: bloom on the glowing parts, then tone mapping
-  let composer = null;
-  if (!low) {
-    // The glow effect draws into its own buffer, which skips the canvas's antialiasing; this buffer smooths edges itself (4 samples).
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 1.0));
-    composer.addPass(new OutputPass());
-  }
+  // ---- post-processing: bloom on the glowing parts (not on the low setting), then tone mapping
+  // The scene is drawn into its own buffer, which skips the canvas's antialiasing; on full this buffer smooths edges itself (4 samples).
+  // The low setting keeps the buffer and the tone mapping pass: drawn straight to the screen, the haze and the sky miss the tone
+  // mapping, and the same world comes out in other colours.
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 0 : 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  if (!low) composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 1.0));
+  composer.addPass(new OutputPass());
   function resize() {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
     renderer.setSize(w, h, false);
-    composer?.setSize(w, h);
+    composer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -1007,6 +1016,7 @@ export async function createView(canvas, state, opts = {}) {
     const thick = WEATHER[env.hazard] ? 1 - storm * (1 - WEATHER[env.hazard].fog) : 1;      // a storm pulls the haze in close
     scene.fog.near = (70 + cam.dist * 2) * thick * thick; scene.fog.far = (400 + cam.dist * 4) * thick;
     applyDay(s, focus);
+    spots?.update(focus.x, focus.z, 1 - sky.u.night.value);
     assignLights(focus.x, focus.z);
     if (cine) { cam.dist = savedDist; cam.pitch = savedPitch; }
     fx.update(dt);
@@ -1037,6 +1047,6 @@ export async function createView(canvas, state, opts = {}) {
   }
   renderer.info.autoReset = false;
   let stats = { calls: 0, triangles: 0 };
-  const render = () => { renderer.info.reset(); composer ? composer.render() : renderer.render(scene, camera); stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
+  const render = () => { renderer.info.reset(); composer.render(); stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
   return { update, render, orbit, cam, renderer, scene, camera, onEvent, project, fx, setGhost, setGuide, launch, landing, wake, setSelected, get busy() { return !!cine || !!pendingLanding; }, setColony, pan, pick, groundAt: (x, z) => heightAt(seed, x, z), info: () => stats };
 }

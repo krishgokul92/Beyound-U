@@ -11,9 +11,10 @@ import { createSpaceUi } from './ui/spaceui.js';
 import { flown, rocketHere } from './sim/travel.js';
 import { createHud } from './ui/hud.js';
 import { createInput } from './ui/input.js';
-import { createSound } from './ui/sound.js';
+import { createSound, inDanger } from './ui/sound.js';
 import { createMenu, graphicsChoice } from './ui/menu.js';
 import { createPad } from './ui/pad.js';
+import { createPace } from './ui/pace.js';
 import { load, store, keeps } from './ui/storage.js';
 import { announce } from './credits.js';
 import { playFilm } from './ui/film.js';
@@ -150,7 +151,7 @@ const menu = createMenu({
   onContinue: () => { input.read(); if (!started) begin(); },
   onNew: () => { if (hasSave || started) { save(); location.replace(location.pathname + '?new'); } else begin(); },
   onMainMenu: () => { save(); menu.hasSave = true; menu.title(); },          // also in the very first game: it can be continued, and a new one asks first
-  onRestart: () => { save(); location.reload(); },
+  onRestart: () => { save(); location.replace(location.pathname + (started ? '?play' : '')); },
   muted: () => sound.muted, setMuted: (on) => sound.setMuted(on),
   canBackup: () => hasSave || started, keeps,
   backup: () => ({ name: `beyound-u-day-${dayOf(state)}-${new Date().toLocaleDateString('sv')}.json`, text: serialize(state) }),
@@ -275,9 +276,19 @@ function frame(dt) {
   view.render();
 }
 
+// Full graphics, and not by the player's own choice: if the game runs slowly, light graphics are offered once, at a quiet moment
+const pace = low || choice || params.has('q') ? null : createPace();
+let offered = false;
+function watchPace(dt) {
+  if (!pace || offered || !started || intro || cinematic || flying || menu.open || space.mapOpen || !document.hasFocus() || !pace.add(dt)) return;
+  if (placing || colony || state.player.dead > 0 || state.player.harvest || state.player.driving || state.story.step === 'leak' || hud.panelOpen || inDanger(state)) return;      // asked when the player has a hand free
+  offered = true; if (!graphicsChoice()) menu.pause('slow');
+}
+
 let last = performance.now(), sinceSave = 0;
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
+  watchPace((now - last) / 1000);
   last = now;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   pad.poll(now);
